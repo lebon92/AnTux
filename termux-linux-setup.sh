@@ -701,6 +701,185 @@ esac
 exec "$T/usr/bin/termux-open" "$@"
 PXDGOPEN
 chmod +x /usr/local/bin/xdg-open
+
+# Ensure /etc/machine-id is populated (required by several desktop apps & Citrix)
+if [ ! -s /etc/machine-id ]; then
+    if [ -s /var/lib/dbus/machine-id ]; then
+        cp /var/lib/dbus/machine-id /etc/machine-id
+    else
+        od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > /etc/machine-id
+        printf '\n' >> /etc/machine-id
+    fi
+fi
+
+# Automatic post-install PRoot compatibility hook (zero-cost no-op unless target app is installed)
+cat > /usr/local/bin/droiddesk-post-install-fix.sh << 'DDFIXEOF'
+#!/bin/bash
+# DroidDesk automatic post-install fixes for apps that hit Android/PRoot quirks.
+# Triggered by /etc/dpkg/dpkg.cfg.d/99-droiddesk-app-fixes on apt/dpkg operations.
+# Exits immediately (<1ms) if none of the handled apps are installed.
+
+# ---- Citrix Workspace app for Linux (icaclient) ----
+if [ ! -x /opt/Citrix/ICAClient/wfica ]; then
+    if [ -f /usr/local/bin/citrix-selfservice ] || [ -f /usr/local/bin/citrix-wfica ]; then
+        rm -f /usr/local/bin/citrix-selfservice /usr/local/bin/citrix-wfica 2>/dev/null || true
+    fi
+    exit 0
+fi
+
+# 1. Ensure /etc/machine-id exists
+if [ ! -s /etc/machine-id ]; then
+    if [ -s /var/lib/dbus/machine-id ]; then
+        cp /var/lib/dbus/machine-id /etc/machine-id 2>/dev/null || true
+    else
+        od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > /etc/machine-id 2>/dev/null || true
+        printf '\n' >> /etc/machine-id 2>/dev/null || true
+    fi
+fi
+
+# 2. Fix /etc/icalicense/clientlicense ("Invalid serial number." when PRoot/Android yields 00000000)
+CUR_ID=$(tr -d ' \r\n' < /etc/icalicense/clientlicense 2>/dev/null || true)
+if [ "${#CUR_ID}" -lt 8 ] || [ "$CUR_ID" = "00000000" ]; then
+    CLIENT_ID=$(head -c 8 /etc/machine-id 2>/dev/null | tr 'A-F' 'a-f' | tr -cd '0-9a-f')
+    if [ "${#CLIENT_ID}" -lt 8 ] || [ "$CLIENT_ID" = "00000000" ]; then
+        CLIENT_ID=$(od -An -tx4 -N4 /dev/urandom | tr -d ' \n')
+        [ "$CLIENT_ID" = "00000000" ] && CLIENT_ID="25cc09be"
+    fi
+    mkdir -p /etc/icalicense 2>/dev/null || true
+    chmod 755 /etc/icalicense 2>/dev/null || true
+    chmod 644 /etc/icalicense/clientlicense 2>/dev/null || true
+    printf '%s\n' "$CLIENT_ID" > /etc/icalicense/clientlicense 2>/dev/null || true
+    chmod 444 /etc/icalicense/clientlicense 2>/dev/null || true
+    chmod 555 /etc/icalicense 2>/dev/null || true
+fi
+
+# 3. Link Mozilla root CA certs into Citrix keystore to prevent SSL Error 61 (only if not yet populated)
+if [ -d /usr/share/ca-certificates/mozilla ] && [ -d /opt/Citrix/ICAClient/keystore/cacerts ]; then
+    CERT_COUNT=$(find /opt/Citrix/ICAClient/keystore/cacerts -maxdepth 1 -name '*.0' 2>/dev/null | wc -l)
+    if [ "${CERT_COUNT:-0}" -lt 50 ]; then
+        ln -sf /usr/share/ca-certificates/mozilla/*.crt /opt/Citrix/ICAClient/keystore/cacerts/ 2>/dev/null || true
+        if [ -x /opt/Citrix/ICAClient/util/ctx_rehash ]; then
+            /opt/Citrix/ICAClient/util/ctx_rehash /opt/Citrix/ICAClient/keystore/cacerts >/dev/null 2>&1 || true
+        fi
+    fi
+fi
+
+# 4. Patch Citrix INI configs for PRoot + Termux-X11 compatibility:
+#    - HDXWebCamEnablePnp=False / HDXWebCamEnabled=False: avoids UdevDeviceMonitor::Init SIGABRT (no udev in PRoot)
+#    - LocalDisplayNames=none: disables MIT-SHM (avoids proot --sysvipc perm 666 / E_NOT_ALLOWED RC=63 on window resize)
+#    - EnhancedResizingEnabled=False & GtkFrameSyncEnabled=False: clean fullscreen <-> windowed toggling on XFCE/X11
+for ini in \
+    /etc/icaclient/config/All_Regions.ini \
+    /etc/icaclient/config/usertemplate/All_Regions.ini \
+    /opt/Citrix/ICAClient/config/All_Regions_desktoplock.ini \
+    /root/.ICAClient/All_Regions.ini \
+    /home/*/.ICAClient/All_Regions.ini; do
+    [ -f "$ini" ] || continue
+    sed -i \
+        -e 's|^HDXWebCamEnabled=\*$|HDXWebCamEnabled=False|' \
+        -e 's|^HDXWebCamEnablePnp=\*$|HDXWebCamEnablePnp=False|' \
+        -e 's|^LocalDisplayNames=$|LocalDisplayNames=none|' \
+        -e 's|^EnhancedResizingEnabled=\*$|EnhancedResizingEnabled=False|' \
+        -e 's|^GtkFrameSyncEnabled=\*$|GtkFrameSyncEnabled=False|' \
+        "$ini" 2>/dev/null || true
+done
+
+for wfini in /root/.ICAClient/wfclient.ini /home/*/.ICAClient/wfclient.ini; do
+    [ -f "$wfini" ] || continue
+    sed -i \
+        -e 's|^EnhancedResizingEnabled=True$|EnhancedResizingEnabled=False|' \
+        -e 's|^MultiMonitorSelectionEnabled=True$|MultiMonitorSelectionEnabled=False|' \
+        -e 's|^DesiredHRES = 640$|DesiredHRES = 1920|' \
+        -e 's|^DesiredVRES = 480$|DesiredVRES = 1080|' \
+        "$wfini" 2>/dev/null || true
+    if ! grep -q '^HDXWebCamEnablePnp=' "$wfini" 2>/dev/null; then
+        sed -i '/^\[WFClient\]/a HDXWebCamEnabled=False\nHDXWebCamEnablePnp=False' "$wfini" 2>/dev/null || true
+    fi
+    if ! grep -q '^LocalDisplayNames=' "$wfini" 2>/dev/null; then
+        sed -i '/^\[Thinwire3\.0\]/a LocalDisplayNames=none' "$wfini" 2>/dev/null || true
+    fi
+done
+
+if [ -f /opt/Citrix/ICAClient/config/module.ini ]; then
+    sed -i \
+        -e 's|^EnableCeip=Enable$|EnableCeip=Disable|' \
+        -e 's|^DisableHeartBeat=False$|DisableHeartBeat=True|' \
+        -e 's|^EnableSendNetworkInfoToCAS=Enable$|EnableSendNetworkInfoToCAS=Disable|' \
+        /opt/Citrix/ICAClient/config/module.ini 2>/dev/null || true
+fi
+
+# 5. Create PRoot-safe WebKitGTK & foreground wfica wrappers
+cat > /usr/local/bin/citrix-selfservice << 'CSSEOF'
+#!/bin/bash
+export DISPLAY="${DISPLAY:-:0}"
+export PULSE_SERVER="${PULSE_SERVER:-127.0.0.1}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+export NO_AT_BRIDGE=1
+export GTK_A11Y=none
+export MESA_NO_ERROR=1
+if [ -z "${GALLIUM_DRIVER:-}" ]; then
+    export LIBGL_ALWAYS_SOFTWARE=1
+    export GALLIUM_DRIVER=llvmpipe
+fi
+export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+export WEBKIT_DISABLE_DMABUF_RENDERER=1
+export ICAROOT=/opt/Citrix/ICAClient
+
+if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    exec /opt/Citrix/ICAClient/selfservice --icaroot /opt/Citrix/ICAClient "$@"
+else
+    exec dbus-run-session -- /opt/Citrix/ICAClient/selfservice --icaroot /opt/Citrix/ICAClient "$@"
+fi
+CSSEOF
+chmod +x /usr/local/bin/citrix-selfservice
+
+cat > /usr/local/bin/citrix-wfica << 'CWFEOF'
+#!/bin/bash
+export DISPLAY="${DISPLAY:-:0}"
+export PULSE_SERVER="${PULSE_SERVER:-127.0.0.1}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+export NO_AT_BRIDGE=1
+export GTK_A11Y=none
+export MESA_NO_ERROR=1
+if [ -z "${GALLIUM_DRIVER:-}" ]; then
+    export LIBGL_ALWAYS_SOFTWARE=1
+    export GALLIUM_DRIVER=llvmpipe
+fi
+export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+export WEBKIT_DISABLE_DMABUF_RENDERER=1
+export ICAROOT=/opt/Citrix/ICAClient
+export LD_LIBRARY_PATH="/opt/Citrix/ICAClient/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+ARGS=()
+for arg in "$@"; do
+    ARGS+=("${arg#file://}")
+done
+
+if [ "${#ARGS[@]}" -eq 1 ] && [ -f "${ARGS[0]}" ]; then
+    CMD=(/opt/Citrix/ICAClient/wfica -file "${ARGS[0]}")
+else
+    CMD=(/opt/Citrix/ICAClient/wfica "${ARGS[@]}")
+fi
+
+if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    exec "${CMD[@]}"
+else
+    exec dbus-run-session -- "${CMD[@]}"
+fi
+CWFEOF
+chmod +x /usr/local/bin/citrix-wfica
+
+if [ -f /usr/share/applications/selfservice.desktop ]; then
+    sed -i 's|^Exec=/opt/Citrix/ICAClient/selfservice.*|Exec=/usr/local/bin/citrix-selfservice|' /usr/share/applications/selfservice.desktop 2>/dev/null || true
+fi
+
+exit 0
+DDFIXEOF
+chmod +x /usr/local/bin/droiddesk-post-install-fix.sh
+
+mkdir -p /etc/dpkg/dpkg.cfg.d
+echo 'post-invoke=if [ -x /usr/local/bin/droiddesk-post-install-fix.sh ]; then /usr/local/bin/droiddesk-post-install-fix.sh || true; fi' > /etc/dpkg/dpkg.cfg.d/99-droiddesk-app-fixes
+/usr/local/bin/droiddesk-post-install-fix.sh || true
 CFGEOF
     chmod +x "$usercfg_host"
     run_logged "Configuring ${PROOT_LABEL} user & Mali gpu-run helper..." \
@@ -847,9 +1026,13 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
 
     APP_CMD="$CLEAN_EXEC"
     USE_GPU_RUN="false"
+    USE_CITRIX_BINDS="false"
 
     if echo "$appname" | grep -qiE "libreoffice|soffice"; then
         APP_CMD="$CLEAN_EXEC --norestore --nofirststartwizard"
+    fi
+    if echo "$appname $CLEAN_EXEC" | grep -qiE "(selfservice|citrix|wfica)"; then
+        USE_CITRIX_BINDS="true"
     fi
     # Chromium/Electron apps refuse to run as root in PRoot without --no-sandbox
     if echo "$appname $CLEAN_EXEC" | grep -qiE "(chromium|google-chrome|brave|microsoft-edge|code|discord|obsidian|cursor|electron)"; then
@@ -867,7 +1050,50 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
         PROOT_LAUNCH_CMD="export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD"
     fi
 
-    cat > "$wrapper" << WRAPEOF
+    if [ "$USE_CITRIX_BINDS" = "true" ]; then
+        cat > "$wrapper" << WRAPEOF
+#!/data/data/com.termux/files/usr/bin/bash
+PROOT_BIN="${PROOT_BIN}"
+PROOT_DISTRO="${PROOT_DISTRO}"
+TERMUX_PREFIX="${TERMUX_PREFIX}"
+TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
+LOG="\$TERMUX_TMP/proot-${appname}.log"
+
+# Bind empty dir over SELinux-blocked /sys dirs so Citrix GPU/network telemetry doesn't abort
+SYS_EMPTY="\${TERMUX_PREFIX}/var/lib/proot-distro/containers/\${PROOT_DISTRO}/sysdata/sys_empty"
+if [ ! -d "\$SYS_EMPTY" ]; then
+    SYS_EMPTY="\$TERMUX_TMP/proot-sys-empty"
+    mkdir -p "\$SYS_EMPTY"
+fi
+EXTRA_BINDS=()
+for _sysdir in /sys/class/drm /sys/bus/pci/devices /sys/class/net; do
+    if [ -d "\$_sysdir" ] && ! ls "\$_sysdir" >/dev/null 2>&1; then
+        EXTRA_BINDS+=(--bind "\${SYS_EMPTY}:\${_sysdir}")
+    fi
+done
+
+{
+echo "[+] Launching ${appname} at \$(date)"
+"\$PROOT_BIN" login "\$PROOT_DISTRO" --shared-tmp "\${EXTRA_BINDS[@]}" -- /bin/bash -s << 'PROOTCMD'
+export DISPLAY=:0
+export PULSE_SERVER=127.0.0.1
+export XDG_RUNTIME_DIR=/tmp
+export NO_AT_BRIDGE=1
+export GTK_A11Y=none
+export MESA_NO_ERROR=1
+${PROOT_LAUNCH_CMD}
+PROOTCMD
+EXIT_CODE=\$?
+echo "Exit: \$EXIT_CODE at \$(date)"
+} > "\$LOG" 2>&1
+
+if [ "\$EXIT_CODE" -ne 0 ]; then
+    xfce4-terminal --title="${appname} error" \
+        -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
+fi
+WRAPEOF
+    else
+        cat > "$wrapper" << WRAPEOF
 #!/data/data/com.termux/files/usr/bin/bash
 PROOT_BIN="${PROOT_BIN}"
 PROOT_DISTRO="${PROOT_DISTRO}"
@@ -894,6 +1120,7 @@ if [ "\$EXIT_CODE" -ne 0 ]; then
         -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
 fi
 WRAPEOF
+    fi
     chmod +x "$wrapper"
 
     cp "$desktop_file" "$output"
@@ -904,7 +1131,23 @@ WRAPEOF
         -e "s|^Icon=/opt/|Icon=${PROOT_ROOTFS}/opt/|" \
         -e '/^NoDisplay=/d' -e '/^Hidden=/d' \
         "$output"
-    echo "NoDisplay=false" >> "$output"
+    sed -i '0,/^\[Desktop Entry\]/{s|^\[Desktop Entry\]|[Desktop Entry]\nNoDisplay=false|}' "$output"
+
+    # Sync named hicolor app icons (e.g. LibreOffice) into Termux user icons if missing locally
+    ICON_NAME=$(grep "^Icon=" "$output" | head -1 | sed 's/^Icon=//')
+    if [ -n "$ICON_NAME" ] && [[ "$ICON_NAME" != /* ]]; then
+        if [ ! -f "$HOME/.local/share/icons/hicolor/48x48/apps/${ICON_NAME}.png" ] && \
+           [ ! -f "$HOME/.local/share/icons/hicolor/scalable/apps/${ICON_NAME}.svg" ]; then
+            for sz in 16x16 24x24 32x32 48x48 64x64 128x128 256x256 scalable; do
+                for icon_src in "$PROOT_ROOTFS/usr/share/icons/hicolor/$sz/apps/${ICON_NAME}".*; do
+                    [ -e "$icon_src" ] || continue
+                    mkdir -p "$HOME/.local/share/icons/hicolor/$sz/apps"
+                    cp -L "$icon_src" "$HOME/.local/share/icons/hicolor/$sz/apps/" 2>/dev/null || true
+                    ICONS_SYNCED=1
+                done
+            done
+        fi
+    fi
 
     APP_NAME=$(grep "^Name=" "$output" | head -1 | sed 's/^Name=//')
     if [[ "$APP_NAME" != \[P\]* ]]; then
@@ -913,6 +1156,90 @@ WRAPEOF
     fi
     SYNCED=$((SYNCED + 1))
 done
+
+# Refresh Termux user hicolor icon cache if new icons were copied
+if [ "${ICONS_SYNCED:-0}" -eq 1 ]; then
+    [ -f "${TERMUX_PREFIX}/share/icons/hicolor/index.theme" ] && \
+        cp -f "${TERMUX_PREFIX}/share/icons/hicolor/index.theme" "$HOME/.local/share/icons/hicolor/index.theme" 2>/dev/null || true
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && \
+        gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+fi
+
+# Citrix Workspace .ica MIME association (only when Citrix is installed in PRoot)
+WFICA_DESKTOP="$HOME/.local/share/applications/proot-wfica.desktop"
+WFICA_WRAPPER="$WRAPPER_DIR/proot-wfica.sh"
+if [ -x "$PROOT_ROOTFS/opt/Citrix/ICAClient/wfica" ]; then
+    cat > "$WFICA_WRAPPER" << WFWRAPEOF
+#!/data/data/com.termux/files/usr/bin/bash
+PROOT_BIN="${PROOT_BIN}"
+PROOT_DISTRO="${PROOT_DISTRO}"
+TERMUX_PREFIX="${TERMUX_PREFIX}"
+TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
+LOG="\$TERMUX_TMP/proot-wfica.log"
+
+SYS_EMPTY="\${TERMUX_PREFIX}/var/lib/proot-distro/containers/\${PROOT_DISTRO}/sysdata/sys_empty"
+if [ ! -d "\$SYS_EMPTY" ]; then
+    SYS_EMPTY="\$TERMUX_TMP/proot-sys-empty"
+    mkdir -p "\$SYS_EMPTY"
+fi
+EXTRA_BINDS=()
+for _sysdir in /sys/class/drm /sys/bus/pci/devices /sys/class/net; do
+    if [ -d "\$_sysdir" ] && ! ls "\$_sysdir" >/dev/null 2>&1; then
+        EXTRA_BINDS+=(--bind "\${SYS_EMPTY}:\${_sysdir}")
+    fi
+done
+
+{
+echo "[+] Launching wfica (\$*) at \$(date)"
+"\$PROOT_BIN" login "\$PROOT_DISTRO" --shared-tmp "\${EXTRA_BINDS[@]}" -- /usr/local/bin/citrix-wfica "\$@"
+EXIT_CODE=\$?
+echo "Exit: \$EXIT_CODE at \$(date)"
+} > "\$LOG" 2>&1
+
+if [ "\$EXIT_CODE" -ne 0 ]; then
+    xfce4-terminal --title="Citrix Workspace Engine error" \
+        -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
+fi
+WFWRAPEOF
+    chmod +x "$WFICA_WRAPPER"
+
+    cat > "$WFICA_DESKTOP" << WFDESKEOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=[P] Citrix Workspace Engine
+StartupWMClass=Wfica
+NoDisplay=true
+MimeType=application/x-ica;application/vnd.citrix.receiver.configure;
+Categories=Network;
+Icon=${PROOT_ROOTFS}/opt/Citrix/ICAClient/icons/receiver.png
+TryExec=${WFICA_WRAPPER}
+Exec=${WFICA_WRAPPER} %f
+Terminal=false
+WFDESKEOF
+
+    if [ -f "$PROOT_ROOTFS/usr/share/mime/packages/Citrix-mime_types.xml" ]; then
+        mkdir -p "$HOME/.local/share/mime/packages"
+        cp -f "$PROOT_ROOTFS/usr/share/mime/packages/Citrix-mime_types.xml" "$HOME/.local/share/mime/packages/"
+        command -v update-mime-database >/dev/null 2>&1 && \
+            update-mime-database "$HOME/.local/share/mime" >/dev/null 2>&1 || true
+    fi
+
+    MIMEAPPS="$HOME/.config/mimeapps.list"
+    mkdir -p "$HOME/.config"
+    if [ ! -f "$MIMEAPPS" ]; then
+        printf '[Default Applications]\napplication/x-ica=proot-wfica.desktop\napplication/vnd.citrix.receiver.configure=proot-wfica.desktop\n' > "$MIMEAPPS"
+    else
+        grep -q '^\[Default Applications\]' "$MIMEAPPS" || printf '\n[Default Applications]\n' >> "$MIMEAPPS"
+        grep -q '^application/x-ica=' "$MIMEAPPS" || sed -i '/^\[Default Applications\]/a application/x-ica=proot-wfica.desktop' "$MIMEAPPS"
+        grep -q '^application/vnd\.citrix\.receiver\.configure=' "$MIMEAPPS" || sed -i '/^\[Default Applications\]/a application/vnd.citrix.receiver.configure=proot-wfica.desktop' "$MIMEAPPS"
+    fi
+elif [ -f "$WFICA_DESKTOP" ] || [ -f "$WFICA_WRAPPER" ]; then
+    rm -f "$WFICA_DESKTOP" "$WFICA_WRAPPER"
+fi
+
+command -v update-desktop-database >/dev/null 2>&1 && \
+    update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
 
 echo "[+] Bridge: $SYNCED synced, $REMOVED removed."
 echo "    Rootfs: $PROOT_ROOTFS"

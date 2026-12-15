@@ -69,3 +69,30 @@ If you compile or install VLC manually, you can bypass the root check by patchin
 ```bash
 sed -i 's/geteuid/getppid/g' /path/to/your/vlc/binary
 ```
+
+## Citrix Workspace App for Linux (`icaclient` ARM64)
+
+If you use Citrix Workspace inside Ubuntu PRoot instead of the slower browser HTML5 client:
+
+1. Download the official **ARM 64 (`.deb`) Full Package** (`icaclient_<version>_arm64.deb`) from Citrix's Linux downloads page.
+2. Install it inside Ubuntu PRoot (choose **No** when prompted for *App Protection*, as it uses `/etc/ld.so.preload` hooks incompatible with PRoot):
+   ```bash
+   apt install ./icaclient_*_arm64.deb libwebkit2gtk-4.1-0 gstreamer1.0-libav libpulse0
+   ```
+3. In a **Termux** shell (or by restarting the desktop), sync it to your XFCE menu and `.ica` file associations:
+   ```bash
+   bash ~/proot-menu-sync.sh
+   ```
+
+### Automatic PRoot Fixes
+DroidDesk installs a lightweight `dpkg` post-invoke hook (`/etc/dpkg/dpkg.cfg.d/99-droiddesk-app-fixes` → `/usr/local/bin/droiddesk-post-install-fix.sh`) that is a no-op unless Citrix is installed. When `icaclient` is detected, it automatically fixes every Android/PRoot incompatibility:
+- **Invalid serial number:** Writes a valid non-zero 8-hex client ID to `/etc/icalicense/clientlicense` (when PRoot's `00000000` ID causes `wfica` to abort).
+- **SSL Error 61:** Symlinks Ubuntu's Mozilla root CAs into `/opt/Citrix/ICAClient/keystore/cacerts/` and runs `ctx_rehash`.
+- **Session-start crashes (`SIGABRT`):** Disables webcam `udev` PnP (`HDXWebCamEnablePnp=False`), disables telemetry, and binds an empty directory over SELinux-blocked `/sys` paths (`/sys/class/drm`, `/sys/bus/pci/devices`, `/sys/class/net`) via `proot-menu-sync.sh`.
+- **Fullscreen → Windowed crash (`Anomaly in MIT_SHM attach`, exit code `63`):** Sets `LocalDisplayNames=none`, `EnhancedResizingEnabled=False`, and `GtkFrameSyncEnabled=False` so `wfica` uses standard X11 blitting instead of emulated `proot --sysvipc` shared memory.
+- **Blank SSO/Okta login screen & `.ica` launch:** Configures WebKitGTK sandbox/DMABUF flags (`citrix-selfservice`) and registers `.ica` files in Termux (`proot-wfica.desktop`) so `.ica` files downloaded in Firefox open directly in native `wfica`.
+
+If you installed Citrix manually outside `apt`/`dpkg`, you can trigger the fix script anytime with:
+```bash
+/usr/local/bin/droiddesk-post-install-fix.sh
+```
