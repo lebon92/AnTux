@@ -1616,6 +1616,22 @@ NoDisplay=true
 X-GNOME-Autostart-enabled=true
 AREOF
 
+    # Android manages battery/display itself: xfce4-power-manager has no UPower/DPMS
+    # to talk to in Termux and only logs warnings while waiting on D-Bus timeouts.
+    # A per-user Hidden override disables its autostart (delete the file to re-enable).
+    cat > ~/.config/autostart/xfce4-power-manager.desktop << 'PMEOF'
+[Desktop Entry]
+Type=Application
+Name=Power Manager
+Exec=xfce4-power-manager
+OnlyShowIn=XFCE;
+Hidden=true
+PMEOF
+
+    # ssh-agent (started by xfce4-session) keeps its socket in ~/.ssh/agent and
+    # fails with "Couldn't prepare agent socket" if that folder is missing.
+    mkdir -p ~/.ssh/agent && chmod 700 ~/.ssh ~/.ssh/agent
+
     # ---- Wallpaper: optional custom URL -> native-res ImageMagick 7 dark gradient ----
     WALLPAPER_FILE="$HOME/.config/linux-wallpaper.jpg"
     WALLPAPER_OK=false
