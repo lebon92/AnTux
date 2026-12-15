@@ -499,6 +499,7 @@ step_desktop() {
         install_pkg "xfce4-terminal" "XFCE4 Terminal"
         install_pkg "xfce4-whiskermenu-plugin" "Whisker Menu"
         install_pkg "xfce4-notifyd" "XFCE Notifications"
+        install_pkg "xfce4-screenshooter" "XFCE Screenshot Tool (Print key)"
         install_pkg "thunar" "Thunar File Manager"
         install_pkg "mousepad" "Mousepad Editor"
     elif [ "$DE_CHOICE" == "2" ]; then
