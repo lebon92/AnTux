@@ -57,7 +57,7 @@ DroidDesk is also available as a standalone Android application that completely 
 - **Rendering:** Both modes connect directly to the embedded X11 server on `DISPLAY=:0`. Adreno devices use Turnip/Zink hardware acceleration when available; other GPUs fall back to Mesa software rendering.
 - **Automated setup:** The app extracts the bundled ARM64 Termux bootstrap, configures its private package prefix, and installs the selected desktop automatically.
 
-Download the latest release APK from the Releases tab and sideload it to begin.
+Download the latest release APK from the [upstream Releases tab](https://github.com/orailnoor/DroidDesk/releases) and sideload it to begin *(this fork's Releases publish the enhanced Termux setup script rather than rebuilt APKs)*.
 
 ## Requirements
 
@@ -99,7 +99,14 @@ Install it on your phone. This is the display server that renders the desktop.
 
 ### Step 3: Run the Setup Script
 
-Open Termux and run:
+Open Termux and run (latest stable release):
+
+```bash
+curl -sL https://github.com/lebon92/DroidDesk/releases/latest/download/termux-linux-setup.sh -o setup.sh
+bash setup.sh
+```
+
+Or, to test the latest development version directly from `main`:
 
 ```bash
 curl -sL https://raw.githubusercontent.com/lebon92/DroidDesk/main/termux-linux-setup.sh -o setup.sh
