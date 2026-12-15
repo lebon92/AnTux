@@ -683,6 +683,23 @@ export MESA_NO_ERROR=1
 exec "$@"
 PGPURUN
 chmod +x /usr/local/bin/gpu-run
+
+# Without this, PRoot falls back to Termux's xdg-open, which always opens Android's browser
+cat > /usr/local/bin/xdg-open << 'PXDGOPEN'
+#!/bin/bash
+# DroidDesk: open web links in the Linux desktop's Firefox (installed in Termux)
+# when Termux-X11 is running; everything else goes to Android via termux-open.
+T=/data/data/com.termux/files
+case "$1" in
+  http://*|https://*)
+    if [ -S /tmp/.X11-unix/X0 ] && [ -x "$T/usr/bin/firefox" ]; then
+      HOME=$T/home DISPLAY=:0 setsid "$T/usr/bin/firefox" "$1" >/dev/null 2>&1 &
+      exit 0
+    fi ;;
+esac
+exec "$T/usr/bin/termux-open" "$@"
+PXDGOPEN
+chmod +x /usr/local/bin/xdg-open
 CFGEOF
     chmod +x "$usercfg_host"
     run_logged "Configuring ${PROOT_LABEL} user & Mali gpu-run helper..." \
