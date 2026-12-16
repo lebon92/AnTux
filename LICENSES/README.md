@@ -6,6 +6,5 @@
   PRoot.
 
 These files do not override component-specific license notices. License and
-copyright files shipped inside the Termux bootstrap, native source trees,
-Flutter packages, Android dependencies, Debian root filesystem, and runtime
-packages remain applicable and must be preserved.
+copyright files shipped inside runtime Termux and Ubuntu packages remain
+applicable and must be preserved.
