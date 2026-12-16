@@ -101,12 +101,12 @@ curl -sL https://raw.githubusercontent.com/lebon92/DroidDesk/main/termux-linux-s
 bash setup.sh
 ```
 
-At startup, the script prompts you to pick your desktop environment (**XFCE4** is selected by default) and offers to run `termux-setup-storage` if Android storage access isn't granted yet (so **Android Storage** works in **Files**), then automatically:
+At startup, the script prompts you to pick your desktop environment (**XFCE4** is selected by default), offers to run `termux-setup-storage` if Android storage access isn't granted yet (so **Android Storage** works in **Files**), and offers to open Android's **Display over other apps** settings for Termux on Android 10+, then automatically:
 1. Detects your device form factor, SoC, GPU (Mali vs. Adreno), and keyboard locale
 2. Pins fast IPv4 Cloudflare mirrors, repairs `dpkg`, and enables `x11-repo` & `tur-repo`
 3. Installs the `termux-x11-nightly` CLI package, your chosen desktop, Mesa, and the matching GPU stack
 4. Installs Firefox, VS Code (`code-oss`), Git, Node.js, Python, and core utilities
-5. Sets up the Ubuntu PRoot container, PulseAudio, and the PRoot App Menu Bridge
+5. Sets up and upgrades the Ubuntu PRoot container, PulseAudio, and the PRoot App Menu Bridge
 6. Applies display/theme configuration, desktop shortcuts, and Android home-screen widget shortcuts
 7. Optionally configures TigerVNC for remote access or monitor-bridge output
 
@@ -195,6 +195,8 @@ Synced apps appear in your desktop application menu prefixed with `[P]`.
 - `XKB_LAYOUT=fr bash setup.sh` (or `XKB_LAYOUT=de bash ~/start-x11.sh`) — Override keyboard layout
 - `XFCE_DPI=144 bash setup.sh` — Override display DPI
 - `VIRGL_BACKEND=angle-vulkan|angle-gl|native|off bash ~/start-x11.sh` — Switch Mali VirGL backend
+- `DROIDDESK_SKIP_OVERLAY_PROMPT=1 bash setup.sh` — Skip Android "Display over other apps" settings prompt
+- `DROIDDESK_SKIP_PROOT_UPGRADE=1 bash setup.sh` — Skip automatic `apt-get upgrade` inside Ubuntu PRoot
 
 ---
 
@@ -210,7 +212,7 @@ Synced apps appear in your desktop application menu prefixed with `[P]`.
 3. Set battery usage for **Termux** and **Termux:X11** to **Unrestricted**.
 
 <details>
-<summary>Optional: Apply via ADB from a PC (Android 12–17 & Doze whitelist)</summary>
+<summary>Optional: Apply via ADB from a PC (Android 12–17, Doze whitelist & Display over other apps)</summary>
 
 ```bash
 adb shell device_config set_sync_disabled_for_tests persistent
@@ -218,6 +220,8 @@ adb shell device_config put activity_manager max_phantom_processes 2147483647
 adb shell settings put global settings_enable_monitor_phantom_procs false
 adb shell dumpsys deviceidle whitelist +com.termux
 adb shell dumpsys deviceidle whitelist +com.termux.x11
+adb shell cmd appops set --user 0 com.termux SYSTEM_ALERT_WINDOW allow
+adb shell cmd appops set --user 0 com.termux.widget SYSTEM_ALERT_WINDOW allow
 ```
 
 </details>

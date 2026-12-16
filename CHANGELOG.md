@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v1.3.1-lebon92.7] - 2026-12-16
+
+### Added
+- Guided Android **Display over other apps** (`MANAGE_OVERLAY_PERMISSION`) settings prompt in `setup_environment()` on Android 10+ (with `DROIDDESK_SKIP_OVERLAY_PROMPT=1` override), plus silent ADB `cmd appops` commands in `README.md`.
+- Automatic non-interactive `apt-get upgrade -y` inside Ubuntu PRoot during `step_proot()` (with `Dpkg::Options` confdef/confold guards, retry options, and `DROIDDESK_SKIP_PROOT_UPGRADE=1` override).
+
+### Fixed
+- Install `mesa-vulkan-icd-virtio` alongside `vulkan-loader-android` on Mali/non-Adreno devices in `step_desktop()` so Step 7 (`firefox` / `code-oss` → `ffmpeg` → `libplacebo` → `vulkan-icd`) no longer pulls in `mesa-vulkan-icd-swrast` + `vulkan-loader-generic` and silently removes `vulkan-loader-android`.
+- Preserve extra TUR components (`tur-nightly`, `tur-on-device`) in `configure_fast_mirrors()` instead of overwriting `tur.list` with only `tur`.
+- Fixed escaped `\$TERMUX_TMP` inside the single-quoted `proot-menu-sync.sh` heredoc so the actual log directory path is printed.
+
+---
+
 ## [v1.3.1-lebon92.6] - 2026-12-16
 
 ### Added
@@ -91,6 +104,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v1.3.1-lebon92.7]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.6...v1.3.1-lebon92.7
 [v1.3.1-lebon92.6]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.5...v1.3.1-lebon92.6
 [v1.3.1-lebon92.5]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.4...v1.3.1-lebon92.5
 [v1.3.1-lebon92.4]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.3...v1.3.1-lebon92.4

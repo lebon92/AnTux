@@ -213,7 +213,9 @@ configure_fast_mirrors() {
         echo "deb https://packages-cf.termux.dev/apt/termux-x11 x11 main" > "${apt_dir}/sources.list.d/x11.list"
     fi
     if [ -f "${apt_dir}/sources.list.d/tur.list" ]; then
-        echo "deb https://tur.kcubeterm.com tur-packages tur" > "${apt_dir}/sources.list.d/tur.list"
+        if ! grep -qE '^deb[[:space:]].*tur\.kcubeterm\.com' "${apt_dir}/sources.list.d/tur.list" 2>/dev/null; then
+            sed -i -E '/^deb[[:space:]]/s|https?://[^[:space:]]+|https://tur.kcubeterm.com|' "${apt_dir}/sources.list.d/tur.list"
+        fi
     fi
     # Point Termux `pkg` to Cloudflare mirror too when available
     local cf_mirror
@@ -533,6 +535,18 @@ setup_environment() {
         fi
     fi
 
+    if [ "${ANDROID_SDK:-0}" -ge 29 ] 2>/dev/null && [ -t 0 ] && [ "${DROIDDESK_SKIP_OVERLAY_PROMPT:-0}" != "1" ] && command -v am >/dev/null 2>&1; then
+        echo ""
+        echo -e "  ${YELLOW}[!] Android ${ANDROID_VERSION}: Termux needs 'Display over other apps' (Appear on top)${NC}"
+        echo -e "      ${GRAY}to start sessions from background (Termux:Widget / returning from Termux:X11).${NC}"
+        read -r -p "  Open Android 'Display over other apps' settings for Termux now? (Y/n): " OVERLAY_ANS
+        if [[ "${OVERLAY_ANS:-Y}" =~ ^[Yy]$ ]]; then
+            am start --user 0 -a android.settings.action.MANAGE_OVERLAY_PERMISSION -d "package:com.termux" >/dev/null 2>&1 || true
+            echo -e "  ${CYAN}[*] Enable 'Display over other apps' for Termux (and Termux:Widget if installed), then return here and press Enter...${NC}"
+            read -r _
+        fi
+    fi
+
     echo ""
     echo -e "  ${GREEN}[+] Desktop    : ${DE_NAME}${NC}"
     echo -e "  ${GREEN}[+] Proot User : ${SETUP_USERNAME}${NC}"
@@ -592,11 +606,14 @@ step_desktop() {
     # Always install official mesa + matching libc++ + the right Vulkan loader
     # upfront (vulkan-loader-android and vulkan-loader-generic conflict with each other:
     # Mali uses Android's vendor Vulkan via vulkan-loader-android; Adreno Turnip needs vulkan-loader-generic).
+    # On Mali/non-Adreno, also install mesa-vulkan-icd-virtio to satisfy the `vulkan-icd` metapackage
+    # (pulled in later by firefox/code-oss -> ffmpeg -> libplacebo) without pulling in mesa-vulkan-icd-swrast
+    # + vulkan-loader-generic, which would otherwise silently remove vulkan-loader-android.
     # Trailing '-' tells apt to atomically replace the conflicting loader if already installed.
     if [ "$GPU_DRIVER" = "freedreno" ]; then
         install_pkg "libc++ mesa vulkan-loader-generic vulkan-loader-android-" "Official Mesa, libc++ & Generic Vulkan Loader"
     else
-        install_pkg "libc++ mesa vulkan-loader-android vulkan-loader-generic-" "Official Mesa, libc++ & Android Vulkan Loader"
+        install_pkg "libc++ mesa vulkan-loader-android mesa-vulkan-icd-virtio vulkan-loader-generic-" "Official Mesa, libc++ & Android Vulkan Loader"
     fi
 
     if [ "$DE_CHOICE" == "1" ]; then
@@ -694,12 +711,23 @@ step_proot() {
     cat > "$bootstrap_host" << 'BOOTEOF'
 #!/bin/bash
 set -e
+SKIP_PROOT_UPGRADE="${1:-0}"
 export DEBIAN_FRONTEND=noninteractive
 mkdir -p /etc/apt/apt.conf.d
 echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-disable-sandbox
 echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99-force-ipv4
-apt-get -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update -y
-apt-get -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install -y --no-install-recommends \
+APT_OPTS=(
+    -o Acquire::http::Timeout=25
+    -o Acquire::https::Timeout=25
+    -o Acquire::Retries=3
+    -o Dpkg::Options::="--force-confdef"
+    -o Dpkg::Options::="--force-confold"
+)
+apt-get "${APT_OPTS[@]}" update -y
+if [ "$SKIP_PROOT_UPGRADE" != "1" ]; then
+    apt-get "${APT_OPTS[@]}" upgrade -y
+fi
+apt-get "${APT_OPTS[@]}" install -y --no-install-recommends \
     ca-certificates \
     mesa-utils libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libgles2 libvulkan1 mesa-vulkan-drivers \
     dbus-x11 x11-xserver-utils \
@@ -707,8 +735,8 @@ apt-get -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install -y --
 apt-get clean
 BOOTEOF
     chmod +x "$bootstrap_host"
-    run_logged "Bootstrapping ${PROOT_LABEL} packages (Mesa, D-Bus, tools)..." \
-        proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$bootstrap_guest"
+    run_logged "Updating, upgrading & bootstrapping ${PROOT_LABEL} packages..." \
+        proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$bootstrap_guest" "${DROIDDESK_SKIP_PROOT_UPGRADE:-0}"
     rm -f "$bootstrap_host"
 
     # Configure user, prompt, and PRoot gpu-run helper
@@ -1319,7 +1347,7 @@ command -v update-desktop-database >/dev/null 2>&1 && \
 
 echo "[+] Bridge: $SYNCED synced, $REMOVED removed."
 echo "    Rootfs: $PROOT_ROOTFS"
-echo "    Logs  : \$TERMUX_TMP/proot-<appname>.log"
+echo "    Logs  : $TERMUX_TMP/proot-<appname>.log"
 
 if pgrep -x "xfce4-panel" >/dev/null 2>&1; then
     xfce4-panel --restart >/dev/null 2>&1 &
@@ -2820,6 +2848,8 @@ main() {
             echo "  XKB_LAYOUT=fr                     Override X11 keyboard layout"
             echo "  XFCE_DPI=144                      Override display DPI"
             echo "  DROIDDESK_SKIP_VNC=1              Skip optional VNC prompt"
+            echo "  DROIDDESK_SKIP_OVERLAY_PROMPT=1   Skip Android overlay permission prompt"
+            echo "  DROIDDESK_SKIP_PROOT_UPGRADE=1    Skip apt upgrade inside Ubuntu PRoot"
             exit 0
             ;;
     esac
