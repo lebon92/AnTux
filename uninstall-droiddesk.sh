@@ -1,0 +1,273 @@
+#!/data/data/com.termux/files/usr/bin/bash
+#######################################################
+#  DroidDesk — Uninstaller
+#
+#  Stops running Linux sessions, removes DroidDesk
+#  scripts, desktop/widget shortcuts & configs, and
+#  optionally removes the Ubuntu PRoot container and
+#  Termux desktop/GUI packages.
+#######################################################
+
+set -u
+
+TERMUX_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+TERMUX_TMP="${TMPDIR:-${TERMUX_PREFIX}/tmp}"
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+CYAN='\033[0;36m'
+WHITE='\033[1;37m'
+NC='\033[0m'
+
+ASSUME_YES=false
+REMOVE_UBUNTU=""
+REMOVE_PACKAGES=""
+
+show_help() {
+    cat << 'HELPEOF'
+Usage: bash uninstall-droiddesk.sh [OPTIONS]
+
+Options:
+  -y, --yes              Run non-interactively (removes DroidDesk files & Ubuntu container)
+      --keep-ubuntu      Keep the Ubuntu PRoot container
+      --remove-packages  Also uninstall Termux desktop, X11, and GUI packages
+  -h, --help             Show this help message
+HELPEOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -y|--yes)
+            ASSUME_YES=true
+            ;;
+        --keep-ubuntu)
+            REMOVE_UBUNTU="no"
+            ;;
+        --remove-packages)
+            REMOVE_PACKAGES="yes"
+            ;;
+        -h|--help)
+            show_help
+            exit 0
+            ;;
+        *)
+            echo -e "${RED}[!] Unknown option: $1${NC}" >&2
+            show_help >&2
+            exit 1
+            ;;
+    esac
+    shift
+done
+
+echo -e "${CYAN}"
+cat << 'BANNER'
+    ╔══════════════════════════════════════════════╗
+    ║                                              ║
+    ║          DroidDesk Uninstaller               ║
+    ║     Clean Removal for Termux + Ubuntu        ║
+    ║                                              ║
+    ╚══════════════════════════════════════════════╝
+BANNER
+echo -e "${NC}"
+
+UBUNTU_EXISTS=false
+if [ -d "${TERMUX_PREFIX}/var/lib/proot-distro/containers/ubuntu/rootfs" ] || \
+   [ -d "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/ubuntu" ]; then
+    UBUNTU_EXISTS=true
+fi
+
+if [ "$ASSUME_YES" = true ]; then
+    [ -z "$REMOVE_UBUNTU" ] && REMOVE_UBUNTU="yes"
+    [ -z "$REMOVE_PACKAGES" ] && REMOVE_PACKAGES="no"
+else
+    if [ ! -t 0 ]; then
+        echo -e "${RED}[!] Non-interactive shell detected. Re-run with --yes to confirm removal.${NC}" >&2
+        exit 1
+    fi
+
+    echo -e "${WHITE}This will stop any active Linux desktop session and remove:${NC}"
+    echo "  - DroidDesk launcher scripts (~/start-x11.sh, ~/start-proot.sh, ~/stop-linux.sh, etc.)"
+    echo "  - Desktop shortcuts (~/Desktop/*.desktop) and Termux:Widget shortcuts (~/.shortcuts/)"
+    echo "  - DroidDesk configs, wallpaper, PRoot app menu bridge, and setup log"
+    echo ""
+
+    read -r -p "Proceed with uninstalling DroidDesk? (y/N): " CONFIRM
+    if [[ ! "${CONFIRM:-N}" =~ ^[Yy]$ ]]; then
+        echo -e "${YELLOW}[*] Uninstall cancelled.${NC}"
+        exit 0
+    fi
+    echo ""
+
+    if [ -z "$REMOVE_UBUNTU" ]; then
+        if [ "$UBUNTU_EXISTS" = true ]; then
+            echo -e "${YELLOW}[!] WARNING: Removing the Ubuntu PRoot container deletes all files & apps inside Ubuntu.${NC}"
+            read -r -p "Remove Ubuntu PRoot container? (Y/n): " ANS_UBUNTU
+            if [[ "${ANS_UBUNTU:-Y}" =~ ^[Yy]$ ]]; then
+                REMOVE_UBUNTU="yes"
+            else
+                REMOVE_UBUNTU="no"
+            fi
+        else
+            REMOVE_UBUNTU="no"
+        fi
+    fi
+
+    if [ -z "$REMOVE_PACKAGES" ]; then
+        read -r -p "Also uninstall Termux desktop/GUI packages (DE, Termux-X11, Firefox, VS Code, PRoot)? (y/N): " ANS_PKGS
+        if [[ "${ANS_PKGS:-N}" =~ ^[Yy]$ ]]; then
+            REMOVE_PACKAGES="yes"
+        else
+            REMOVE_PACKAGES="no"
+        fi
+    fi
+    echo ""
+fi
+
+# ---- 1. Stop running sessions ----
+echo -e "${CYAN}[1/4] Stopping active Linux desktop sessions...${NC}"
+if [ -x "$HOME/stop-linux.sh" ]; then
+    bash "$HOME/stop-linux.sh" >/dev/null 2>&1 || true
+else
+    pkill -TERM -f "proot " 2>/dev/null || true
+    sleep 0.3
+    pkill -9 -f "proot " 2>/dev/null || true
+    pkill -9 -f "termux.x11" 2>/dev/null || true
+    pkill -9 -f "virgl_test_server" 2>/dev/null || true
+    vncserver -kill :1 2>/dev/null || true
+    pkill -9 -f "Xvnc" 2>/dev/null || true
+    pkill -9 -x "pulseaudio" 2>/dev/null || true
+    pkill -9 -f "xfce4-session|xfwm4|xfdesktop|lxqt-session|openbox|mate-session|marco|startplasma-x11|plasmashell|kwin_x11" 2>/dev/null || true
+    pkill -9 -f "dbus-daemon" 2>/dev/null || true
+    rm -f "$TERMUX_TMP/.X0-lock" "$TERMUX_TMP/.X11-unix/X0" \
+          "$TERMUX_TMP/.X1-lock" "$TERMUX_TMP/.X11-unix/X1" \
+          "$TERMUX_TMP/.virgl_test" "$TERMUX_TMP"/.xfsm-ICE-* 2>/dev/null || true
+    command -v termux-wake-unlock >/dev/null 2>&1 && termux-wake-unlock >/dev/null 2>&1 || true
+fi
+echo -e "  ${GREEN}[+]${NC} Sessions stopped."
+
+# ---- 2. Remove Ubuntu PRoot container ----
+echo -e "${CYAN}[2/4] Handling Ubuntu PRoot container...${NC}"
+if [ "$REMOVE_UBUNTU" = "yes" ] && [ "$UBUNTU_EXISTS" = true ]; then
+    if command -v proot-distro >/dev/null 2>&1; then
+        if proot-distro remove ubuntu; then
+            echo -e "  ${GREEN}[+]${NC} Ubuntu PRoot container removed."
+        else
+            echo -e "  ${YELLOW}[!]${NC} proot-distro remove ubuntu returned an error; check manually."
+        fi
+    else
+        echo -e "  ${YELLOW}[!]${NC} proot-distro command not found; skipping container removal."
+    fi
+else
+    if [ "$UBUNTU_EXISTS" = true ]; then
+        echo -e "  [*] Kept Ubuntu PRoot container."
+    else
+        echo -e "  [*] No Ubuntu PRoot container found."
+    fi
+fi
+
+# ---- 3. Remove DroidDesk scripts, shortcuts, configs, and logs ----
+echo -e "${CYAN}[3/4] Removing DroidDesk scripts, shortcuts, and configuration...${NC}"
+rm -rf \
+    "$HOME/start-x11.sh" \
+    "$HOME/start-vnc.sh" \
+    "$HOME/start-proot.sh" \
+    "$HOME/proot-menu-sync.sh" \
+    "$HOME/stop-linux.sh" \
+    "$HOME/droiddesk-setup.log" \
+    "$HOME/setup.sh" \
+    "$HOME/bin/shutdown-desktop.sh" \
+    "$HOME/bin/test-mali-gpu.sh" \
+    "${TERMUX_PREFIX}/bin/gpu-run" \
+    "$HOME/Desktop/Firefox.desktop" \
+    "$HOME/Desktop/Files.desktop" \
+    "$HOME/Desktop/Terminal.desktop" \
+    "$HOME/Desktop/Proot.desktop" \
+    "$HOME/Desktop/GPU-Test.desktop" \
+    "$HOME/Desktop/Shutdown.desktop" \
+    "$HOME/.shortcuts/Ubuntu Desktop" \
+    "$HOME/.shortcuts/Ubuntu Shell" \
+    "$HOME/.shortcuts/Stop Linux Desktop" \
+    "$HOME/.shortcuts/icons/Ubuntu Desktop.png" \
+    "$HOME/.shortcuts/icons/Ubuntu Shell.png" \
+    "$HOME/.shortcuts/icons/Stop Linux Desktop.png" \
+    "$HOME/.local/share/applications/proot-bridge" \
+    "$HOME/.local/share/applications/proot-wfica.desktop" \
+    "$HOME/.local/share/proot-wrappers" \
+    "$HOME/.config/linux-gpu.sh" \
+    "$HOME/.config/linux-wallpaper.jpg" \
+    "$HOME/.config/xfce-ui-profile.sh" \
+    "$HOME/.config/xfce-first-run.sh" \
+    "$HOME/.config/autostart/xfce-first-run.desktop" \
+    "$HOME/.config/autostart/xfce4-power-manager.desktop" \
+    "$HOME/.config/fontconfig/conf.d/60-droiddesk-monospace.conf" \
+    "$HOME/.vnc" \
+    2>/dev/null || true
+
+rmdir "$HOME/Desktop" "$HOME/bin" 2>/dev/null || true
+
+# Remove DroidDesk-generated GTK panel CSS & Xresources only if created by DroidDesk
+if [ -f "$HOME/.config/gtk-3.0/gtk.css" ] && grep -q "DroidDesk responsive panel styling" "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null; then
+    rm -f "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null || true
+fi
+if [ -f "$HOME/.Xresources" ] && grep -q "DroidDesk HiDPI settings" "$HOME/.Xresources" 2>/dev/null; then
+    rm -f "$HOME/.Xresources" 2>/dev/null || true
+fi
+
+# Clean up the prompt line added to ~/.bashrc by termux-linux-setup.sh
+if [ -f "$HOME/.bashrc" ] && grep -q "SETUP_USERNAME_PROMPT" "$HOME/.bashrc" 2>/dev/null; then
+    _TMP_BASHRC=$(mktemp "${TERMUX_TMP}/dd_bashrc.XXXXXX")
+    awk '
+        /# SETUP_USERNAME_PROMPT/ { skip=2 }
+        skip > 0 { skip--; next }
+        { print }
+    ' "$HOME/.bashrc" > "$_TMP_BASHRC" && mv "$_TMP_BASHRC" "$HOME/.bashrc" || rm -f "$_TMP_BASHRC"
+fi
+
+if command -v update-desktop-database >/dev/null 2>&1 && [ -d "$HOME/.local/share/applications" ]; then
+    update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+fi
+echo -e "  ${GREEN}[+]${NC} Scripts, shortcuts, and configs removed."
+
+# ---- 4. Optionally uninstall Termux desktop/GUI packages ----
+echo -e "${CYAN}[4/4] Termux desktop & GUI packages...${NC}"
+if [ "$REMOVE_PACKAGES" = "yes" ]; then
+    if command -v dpkg-query >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+        PKGS_TO_REMOVE=$(dpkg-query -W -f='${Status}\t${Package}\n' \
+            xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter thunar mousepad \
+            lxqt qterminal pcmanfm-qt featherpad \
+            mate mate-tweak mate-terminal \
+            plasma-desktop konsole dolphin systemsettings \
+            termux-x11-nightly virglrenderer-android angle-android mesa-demos \
+            firefox code-oss tigervnc proot-distro proot 2>/dev/null \
+            | awk -F'\t' '$1 ~ /installed$/ {print $2}')
+        if [ -n "$PKGS_TO_REMOVE" ]; then
+            echo "  [*] Removing: $PKGS_TO_REMOVE"
+            DEBIAN_FRONTEND=noninteractive apt-get remove -y $PKGS_TO_REMOVE || true
+            DEBIAN_FRONTEND=noninteractive apt-get autoremove -y || true
+            apt-get clean || true
+            echo -e "  ${GREEN}[+]${NC} Termux GUI packages uninstalled."
+        else
+            echo -e "  [*] No DroidDesk Termux GUI packages found."
+        fi
+    else
+        echo -e "  ${YELLOW}[!]${NC} dpkg-query/apt-get not available; skipping package removal."
+    fi
+else
+    echo -e "  [*] Kept Termux packages (re-run with --remove-packages to uninstall them)."
+fi
+
+# Clean up the installed home copy of the uninstaller itself (keep if running from a git repo checkout)
+if [ -f "$HOME/uninstall-droiddesk.sh" ]; then
+    rm -f "$HOME/uninstall-droiddesk.sh" 2>/dev/null || true
+fi
+
+echo ""
+echo -e "${GREEN}============================================================${NC}"
+echo -e "${GREEN}  DroidDesk uninstall complete!${NC}"
+echo -e "${GREEN}============================================================${NC}"
+echo ""
+echo "  Optional: To completely remove everything from Android, you can now"
+echo "  uninstall Termux, Termux:X11, and Termux:Widget in Android Settings."
+echo ""
+exit 0

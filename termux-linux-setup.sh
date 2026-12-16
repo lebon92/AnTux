@@ -5,10 +5,11 @@
 #  Features:
 #  - Accurate GPU detection (ARM Mali / MediaTek / Exynos,
 #    Qualcomm Adreno, and generic GPUs)
-#  - ARM Mali: Official Mesa (llvmpipe for stable XFCE4) +
+#  - ARM Mali: Official Mesa (llvmpipe for stable desktop) +
 #    VirGL/ANGLE (`virgl_test_server_android`) + `gpu-run`
 #    for on-demand Mali 3D hardware acceleration
 #  - Qualcomm Adreno: Official Mesa Zink + Turnip (Freedreno)
+#  - Interactive Desktop selector (XFCE4 recommended, LXQt, MATE, KDE Plasma)
 #  - Fast Cloudflare CDN Termux mirrors + IPv4/timeout guards
 #  - Self-healing dpkg/apt recovery & clean Ctrl+C handling
 #  - Full installation logging (~/droiddesk-setup.log)
@@ -23,6 +24,7 @@ set -o pipefail
 # ============== CONFIGURATION ==============
 TOTAL_STEPS=12
 CURRENT_STEP=0
+DESKTOP_ENV="${DESKTOP_ENV:-}"
 DE_CHOICE="1"
 DE_NAME="XFCE4"
 VNC_ENABLED=false
@@ -79,7 +81,7 @@ BOLD='\033[1m'
 
 # ============== SIGNAL & CLEANUP TRAPS ==============
 sync_log() {
-    [ -d "/sdcard/Download" ] && cp "$LOG_FILE" "$SDCARD_LOG" 2>/dev/null || true
+    [ -f "$LOG_FILE" ] && [ -d "/sdcard/Download" ] && cp "$LOG_FILE" "$SDCARD_LOG" 2>/dev/null || true
 }
 
 kill_tree() {
@@ -117,14 +119,15 @@ cleanup_on_interrupt() {
 trap cleanup_on_interrupt INT TERM
 trap cleanup_on_exit EXIT
 
-# Initialize log file
-mkdir -p "$TERMUX_TMP"
-{
-    echo "============================================================"
-    echo "DroidDesk Setup Log - $(date)"
-    echo "PREFIX=$TERMUX_PREFIX HOME=$HOME TMPDIR=$TERMUX_TMP"
-    echo "============================================================"
-} > "$LOG_FILE"
+init_setup_log() {
+    mkdir -p "$TERMUX_TMP"
+    {
+        echo "============================================================"
+        echo "DroidDesk Setup Log - $(date)"
+        echo "PREFIX=$TERMUX_PREFIX HOME=$HOME TMPDIR=$TERMUX_TMP"
+        echo "============================================================"
+    } > "$LOG_FILE"
+}
 
 # ============== PROGRESS & LOGGING FUNCTIONS ==============
 update_progress() {
@@ -271,12 +274,88 @@ show_banner() {
     ╔══════════════════════════════════════════════╗
     ║                                              ║
     ║       DroidDesk Termux Linux Setup           ║
-    ║   X11 + Proot + XFCE4 + Mali/Adreno Support  ║
+    ║  X11 + PRoot + Multi-DE + Mali/Adreno Setup  ║
     ║                                              ║
     ╚══════════════════════════════════════════════╝
 BANNER
     echo -e "${NC}"
     echo -e "  ${GRAY}Full installation log: ${LOG_FILE}${NC}"
+    echo ""
+}
+
+# ============== DESKTOP ENVIRONMENT SELECTION ==============
+apply_desktop_choice() {
+    local raw="${1,,}"
+    case "$raw" in
+        ""|1|xfce|xfce4)
+            DE_CHOICE="1"
+            DE_NAME="XFCE4"
+            return 0
+            ;;
+        2|lxqt)
+            DE_CHOICE="2"
+            DE_NAME="LXQt"
+            return 0
+            ;;
+        3|mate)
+            DE_CHOICE="3"
+            DE_NAME="MATE"
+            return 0
+            ;;
+        4|kde|plasma|kde-plasma)
+            DE_CHOICE="4"
+            DE_NAME="KDE Plasma"
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+select_desktop() {
+    if [ -n "$DESKTOP_ENV" ]; then
+        if apply_desktop_choice "$DESKTOP_ENV"; then
+            echo -e "  ${GREEN}[+] Desktop selected via DESKTOP_ENV: ${DE_NAME}${NC}"
+            echo ""
+            return 0
+        else
+            echo -e "  ${YELLOW}[!] Unknown DESKTOP_ENV='${DESKTOP_ENV}' — falling back to interactive prompt.${NC}"
+            echo ""
+        fi
+    fi
+
+    if [ ! -t 0 ]; then
+        apply_desktop_choice "1"
+        echo -e "  ${CYAN}[*] Non-interactive shell detected — defaulting to ${DE_NAME} (Recommended).${NC}"
+        echo ""
+        return 0
+    fi
+
+    echo -e "${YELLOW}============================================================${NC}"
+    echo -e "${WHITE}  Choose your Desktop Environment${NC}"
+    echo -e "${YELLOW}============================================================${NC}"
+    echo ""
+    echo -e "  ${GREEN}1) XFCE4      [Recommended]${NC} - Lightweight, best HiDPI/tablet polish & full theming"
+    echo -e "  ${WHITE}2) LXQt${NC}                     - Ultra-lightweight Qt desktop"
+    echo -e "  ${WHITE}3) MATE${NC}                     - Classic GNOME 2 style desktop"
+    echo -e "  ${WHITE}4) KDE Plasma${NC}               - Feature-rich (heavier on mobile hardware)"
+    echo ""
+
+    local choice=""
+    while true; do
+        if ! read -r -p "  Select desktop environment [1-4, default: 1 (XFCE4)]: " choice; then
+            apply_desktop_choice "1"
+            echo ""
+            break
+        fi
+        if apply_desktop_choice "$choice"; then
+            break
+        fi
+        echo -e "  ${RED}[!] Invalid selection '${choice}'. Enter 1, 2, 3, or 4 (or press Enter for XFCE4).${NC}"
+    done
+
+    echo -e "  ${GREEN}[+] Selected desktop: ${DE_NAME}${NC}"
     echo ""
 }
 
@@ -314,7 +393,7 @@ setup_environment() {
        [[ -e "/dev/mali0" ]] || [[ "$soc_lc" == *"mediatek"* ]] || [[ "$soc_lc" == *"mt6"* ]]; then
         GPU_DRIVER="mali_virgl"
         echo -e "  [*] GPU     : ${GREEN}ARM Mali (MediaTek/Exynos)${NC}"
-        echo -e "      ${CYAN}Mode: Official Mesa (llvmpipe for stable XFCE4) + VirGL/ANGLE (gpu-run for 3D)${NC}"
+        echo -e "      ${CYAN}Mode: Official Mesa (llvmpipe for stable desktop) + VirGL/ANGLE (gpu-run for 3D)${NC}"
     elif [[ -e "/dev/kgsl-3d0" ]] || [[ "$egl_lc" == *"adreno"* ]] || [[ "$vk_lc" == *"adreno"* ]]; then
         GPU_DRIVER="freedreno"
         echo -e "  [*] GPU     : ${GREEN}Qualcomm Adreno — Turnip + Zink Enabled${NC}"
@@ -515,6 +594,7 @@ step_desktop() {
         install_pkg "plasma-desktop" "KDE Plasma"
         install_pkg "konsole" "Konsole"
         install_pkg "dolphin" "Dolphin"
+        install_pkg "systemsettings" "KDE System Settings"
     fi
 }
 
@@ -959,7 +1039,7 @@ PROOTEOF
 #!/data/data/com.termux/files/usr/bin/bash
 # ============================================================
 #  Proot App Menu Bridge v4 (Mali & proot-distro 5.x compatible)
-#  Syncs proot .desktop files into native Termux XFCE menu.
+#  Syncs proot .desktop files into native Termux desktop menu.
 # ============================================================
 
 PROOT_DISTRO="${1:-ubuntu}"
@@ -1088,8 +1168,17 @@ echo "Exit: \$EXIT_CODE at \$(date)"
 } > "\$LOG" 2>&1
 
 if [ "\$EXIT_CODE" -ne 0 ]; then
-    xfce4-terminal --title="${appname} error" \
-        -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
+    if command -v xfce4-terminal >/dev/null 2>&1; then
+        xfce4-terminal --title="${appname} error" \
+            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
+    elif command -v mate-terminal >/dev/null 2>&1; then
+        mate-terminal --title="${appname} error" \
+            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
+    elif command -v qterminal >/dev/null 2>&1; then
+        qterminal -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
+    elif command -v konsole >/dev/null 2>&1; then
+        konsole -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
+    fi
 fi
 WRAPEOF
     else
@@ -1116,8 +1205,17 @@ echo "Exit: \$EXIT_CODE at \$(date)"
 } > "\$LOG" 2>&1
 
 if [ "\$EXIT_CODE" -ne 0 ]; then
-    xfce4-terminal --title="${appname} error" \
-        -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
+    if command -v xfce4-terminal >/dev/null 2>&1; then
+        xfce4-terminal --title="${appname} error" \
+            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
+    elif command -v mate-terminal >/dev/null 2>&1; then
+        mate-terminal --title="${appname} error" \
+            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
+    elif command -v qterminal >/dev/null 2>&1; then
+        qterminal -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
+    elif command -v konsole >/dev/null 2>&1; then
+        konsole -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
+    fi
 fi
 WRAPEOF
     fi
@@ -1197,8 +1295,17 @@ echo "Exit: \$EXIT_CODE at \$(date)"
 } > "\$LOG" 2>&1
 
 if [ "\$EXIT_CODE" -ne 0 ]; then
-    xfce4-terminal --title="Citrix Workspace Engine error" \
-        -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
+    if command -v xfce4-terminal >/dev/null 2>&1; then
+        xfce4-terminal --title="Citrix Workspace Engine error" \
+            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
+    elif command -v mate-terminal >/dev/null 2>&1; then
+        mate-terminal --title="Citrix Workspace Engine error" \
+            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
+    elif command -v qterminal >/dev/null 2>&1; then
+        qterminal -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
+    elif command -v konsole >/dev/null 2>&1; then
+        konsole -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
+    fi
 fi
 WFWRAPEOF
     chmod +x "$WFICA_WRAPPER"
@@ -1288,10 +1395,10 @@ export XDG_CONFIG_DIRS="${TERMUX_PREFIX}/etc/xdg:\${XDG_CONFIG_DIRS}"
 EOF
     else
         # ARM Mali (MediaTek Dimensity / Exynos) & generic GPUs:
-        # Keep XFCE4 shell rock-solid on official Mesa llvmpipe, and run 3D apps
+        # Keep desktop shell rock-solid on official Mesa llvmpipe, and run 3D apps
         # with Mali VirGL + ANGLE acceleration via 'gpu-run <app>'.
         cat > ~/.config/linux-gpu.sh << EOF
-# ARM Mali / Non-Adreno: stable llvmpipe for XFCE4 desktop shell
+# ARM Mali / Non-Adreno: stable llvmpipe for desktop shell
 # Use 'gpu-run <app>' for on-demand Mali hardware acceleration via VirGL + ANGLE!
 export LIBGL_ALWAYS_SOFTWARE=1
 export MESA_LOADER_DRIVER_OVERRIDE=swrast
@@ -1347,15 +1454,17 @@ GPUEOF
     chmod +x "${TERMUX_PREFIX}/bin/gpu-run"
     echo -e "  ${GREEN}[+]${NC} Created gpu-run command (Mali VirGL/ANGLE wrapper)"
 
+    SESSION_ENV=""
     case $DE_CHOICE in
         1) EXEC_CMD="dbus-launch --exit-with-session xfce4-session"
            KILL_CMD="pkill -9 xfce4-session 2>/dev/null; pkill -9 xfwm4 2>/dev/null; pkill -9 xfdesktop 2>/dev/null";;
         2) EXEC_CMD="dbus-launch --exit-with-session startlxqt"
-           KILL_CMD="pkill -9 lxqt-session 2>/dev/null";;
+           KILL_CMD="pkill -9 lxqt-session 2>/dev/null; pkill -9 lxqt-panel 2>/dev/null; pkill -9 openbox 2>/dev/null";;
         3) EXEC_CMD="dbus-launch --exit-with-session mate-session"
-           KILL_CMD="pkill -9 mate-session 2>/dev/null";;
+           KILL_CMD="pkill -9 mate-session 2>/dev/null; pkill -9 marco 2>/dev/null; pkill -9 mate-panel 2>/dev/null";;
         4) EXEC_CMD="dbus-launch --exit-with-session startplasma-x11"
-           KILL_CMD="pkill -9 startplasma-x11 2>/dev/null; pkill -9 kwin_x11 2>/dev/null";;
+           KILL_CMD="pkill -9 startplasma-x11 2>/dev/null; pkill -9 plasmashell 2>/dev/null; pkill -9 kwin_x11 2>/dev/null"
+           SESSION_ENV="export XDG_SESSION_TYPE=x11 DESKTOP_SESSION=plasma XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true";;
     esac
 
     # ---- start-x11.sh ----
@@ -1494,8 +1603,10 @@ fi
 # Bring Termux:X11 app to foreground if available
 am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
 
-# Sync proot apps into XFCE menu (background, non-blocking)
+# Sync proot apps into desktop menu (background, non-blocking)
 [ -f ~/proot-menu-sync.sh ] && (bash ~/proot-menu-sync.sh >/dev/null 2>&1 &)
+
+[ -f "\$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge "\$HOME/.Xresources" >/dev/null 2>&1 || true
 
 echo "----------------------------------------------"
 echo "  [*] Open the Termux-X11 app to see desktop"
@@ -1521,7 +1632,8 @@ cleanup_x11_session() {
 }
 trap cleanup_x11_session EXIT INT TERM
 
-${EXEC_CMD}
+${SESSION_ENV:+${SESSION_ENV}
+}${EXEC_CMD}
 LAUNCHEREOF
     chmod +x ~/start-x11.sh
     echo -e "  ${GREEN}[+]${NC} Created ~/start-x11.sh"
@@ -1596,22 +1708,321 @@ sleep 1
 SDEOF
     chmod +x ~/bin/shutdown-desktop.sh
     echo -e "  ${GREEN}[+]${NC} Created ~/bin/shutdown-desktop.sh"
+
+    write_uninstaller
+    echo -e "  ${GREEN}[+]${NC} Created ~/uninstall-droiddesk.sh"
 }
 
-# ============== STEP 11: XFCE MODERN THEME ==============
-step_theme_xfce() {
-    update_progress
-    echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Configuring Modern HiDPI XFCE Theme...${NC}"
+write_uninstaller() {
+    cat > ~/uninstall-droiddesk.sh << 'UNINSTEOF'
+#!/data/data/com.termux/files/usr/bin/bash
+#######################################################
+#  DroidDesk — Uninstaller
+#
+#  Stops running Linux sessions, removes DroidDesk
+#  scripts, desktop/widget shortcuts & configs, and
+#  optionally removes the Ubuntu PRoot container and
+#  Termux desktop/GUI packages.
+#######################################################
+
+set -u
+
+TERMUX_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+TERMUX_TMP="${TMPDIR:-${TERMUX_PREFIX}/tmp}"
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+CYAN='\033[0;36m'
+WHITE='\033[1;37m'
+NC='\033[0m'
+
+ASSUME_YES=false
+REMOVE_UBUNTU=""
+REMOVE_PACKAGES=""
+
+show_help() {
+    cat << 'HELPEOF'
+Usage: bash uninstall-droiddesk.sh [OPTIONS]
+
+Options:
+  -y, --yes              Run non-interactively (removes DroidDesk files & Ubuntu container)
+      --keep-ubuntu      Keep the Ubuntu PRoot container
+      --remove-packages  Also uninstall Termux desktop, X11, and GUI packages
+  -h, --help             Show this help message
+HELPEOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -y|--yes)
+            ASSUME_YES=true
+            ;;
+        --keep-ubuntu)
+            REMOVE_UBUNTU="no"
+            ;;
+        --remove-packages)
+            REMOVE_PACKAGES="yes"
+            ;;
+        -h|--help)
+            show_help
+            exit 0
+            ;;
+        *)
+            echo -e "${RED}[!] Unknown option: $1${NC}" >&2
+            show_help >&2
+            exit 1
+            ;;
+    esac
+    shift
+done
+
+echo -e "${CYAN}"
+cat << 'BANNER'
+    ╔══════════════════════════════════════════════╗
+    ║                                              ║
+    ║          DroidDesk Uninstaller               ║
+    ║     Clean Removal for Termux + Ubuntu        ║
+    ║                                              ║
+    ╚══════════════════════════════════════════════╝
+BANNER
+echo -e "${NC}"
+
+UBUNTU_EXISTS=false
+if [ -d "${TERMUX_PREFIX}/var/lib/proot-distro/containers/ubuntu/rootfs" ] || \
+   [ -d "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/ubuntu" ]; then
+    UBUNTU_EXISTS=true
+fi
+
+if [ "$ASSUME_YES" = true ]; then
+    [ -z "$REMOVE_UBUNTU" ] && REMOVE_UBUNTU="yes"
+    [ -z "$REMOVE_PACKAGES" ] && REMOVE_PACKAGES="no"
+else
+    if [ ! -t 0 ]; then
+        echo -e "${RED}[!] Non-interactive shell detected. Re-run with --yes to confirm removal.${NC}" >&2
+        exit 1
+    fi
+
+    echo -e "${WHITE}This will stop any active Linux desktop session and remove:${NC}"
+    echo "  - DroidDesk launcher scripts (~/start-x11.sh, ~/start-proot.sh, ~/stop-linux.sh, etc.)"
+    echo "  - Desktop shortcuts (~/Desktop/*.desktop) and Termux:Widget shortcuts (~/.shortcuts/)"
+    echo "  - DroidDesk configs, wallpaper, PRoot app menu bridge, and setup log"
     echo ""
 
-    mkdir -p ~/.config/xfce4/xfconf/xfce-perchannel-xml \
-             ~/.config/autostart \
+    read -r -p "Proceed with uninstalling DroidDesk? (y/N): " CONFIRM
+    if [[ ! "${CONFIRM:-N}" =~ ^[Yy]$ ]]; then
+        echo -e "${YELLOW}[*] Uninstall cancelled.${NC}"
+        exit 0
+    fi
+    echo ""
+
+    if [ -z "$REMOVE_UBUNTU" ]; then
+        if [ "$UBUNTU_EXISTS" = true ]; then
+            echo -e "${YELLOW}[!] WARNING: Removing the Ubuntu PRoot container deletes all files & apps inside Ubuntu.${NC}"
+            read -r -p "Remove Ubuntu PRoot container? (Y/n): " ANS_UBUNTU
+            if [[ "${ANS_UBUNTU:-Y}" =~ ^[Yy]$ ]]; then
+                REMOVE_UBUNTU="yes"
+            else
+                REMOVE_UBUNTU="no"
+            fi
+        else
+            REMOVE_UBUNTU="no"
+        fi
+    fi
+
+    if [ -z "$REMOVE_PACKAGES" ]; then
+        read -r -p "Also uninstall Termux desktop/GUI packages (DE, Termux-X11, Firefox, VS Code, PRoot)? (y/N): " ANS_PKGS
+        if [[ "${ANS_PKGS:-N}" =~ ^[Yy]$ ]]; then
+            REMOVE_PACKAGES="yes"
+        else
+            REMOVE_PACKAGES="no"
+        fi
+    fi
+    echo ""
+fi
+
+# ---- 1. Stop running sessions ----
+echo -e "${CYAN}[1/4] Stopping active Linux desktop sessions...${NC}"
+if [ -x "$HOME/stop-linux.sh" ]; then
+    bash "$HOME/stop-linux.sh" >/dev/null 2>&1 || true
+else
+    pkill -TERM -f "proot " 2>/dev/null || true
+    sleep 0.3
+    pkill -9 -f "proot " 2>/dev/null || true
+    pkill -9 -f "termux.x11" 2>/dev/null || true
+    pkill -9 -f "virgl_test_server" 2>/dev/null || true
+    vncserver -kill :1 2>/dev/null || true
+    pkill -9 -f "Xvnc" 2>/dev/null || true
+    pkill -9 -x "pulseaudio" 2>/dev/null || true
+    pkill -9 -f "xfce4-session|xfwm4|xfdesktop|lxqt-session|openbox|mate-session|marco|startplasma-x11|plasmashell|kwin_x11" 2>/dev/null || true
+    pkill -9 -f "dbus-daemon" 2>/dev/null || true
+    rm -f "$TERMUX_TMP/.X0-lock" "$TERMUX_TMP/.X11-unix/X0" \
+          "$TERMUX_TMP/.X1-lock" "$TERMUX_TMP/.X11-unix/X1" \
+          "$TERMUX_TMP/.virgl_test" "$TERMUX_TMP"/.xfsm-ICE-* 2>/dev/null || true
+    command -v termux-wake-unlock >/dev/null 2>&1 && termux-wake-unlock >/dev/null 2>&1 || true
+fi
+echo -e "  ${GREEN}[+]${NC} Sessions stopped."
+
+# ---- 2. Remove Ubuntu PRoot container ----
+echo -e "${CYAN}[2/4] Handling Ubuntu PRoot container...${NC}"
+if [ "$REMOVE_UBUNTU" = "yes" ] && [ "$UBUNTU_EXISTS" = true ]; then
+    if command -v proot-distro >/dev/null 2>&1; then
+        if proot-distro remove ubuntu; then
+            echo -e "  ${GREEN}[+]${NC} Ubuntu PRoot container removed."
+        else
+            echo -e "  ${YELLOW}[!]${NC} proot-distro remove ubuntu returned an error; check manually."
+        fi
+    else
+        echo -e "  ${YELLOW}[!]${NC} proot-distro command not found; skipping container removal."
+    fi
+else
+    if [ "$UBUNTU_EXISTS" = true ]; then
+        echo -e "  [*] Kept Ubuntu PRoot container."
+    else
+        echo -e "  [*] No Ubuntu PRoot container found."
+    fi
+fi
+
+# ---- 3. Remove DroidDesk scripts, shortcuts, configs, and logs ----
+echo -e "${CYAN}[3/4] Removing DroidDesk scripts, shortcuts, and configuration...${NC}"
+rm -rf \
+    "$HOME/start-x11.sh" \
+    "$HOME/start-vnc.sh" \
+    "$HOME/start-proot.sh" \
+    "$HOME/proot-menu-sync.sh" \
+    "$HOME/stop-linux.sh" \
+    "$HOME/droiddesk-setup.log" \
+    "$HOME/setup.sh" \
+    "$HOME/bin/shutdown-desktop.sh" \
+    "$HOME/bin/test-mali-gpu.sh" \
+    "${TERMUX_PREFIX}/bin/gpu-run" \
+    "$HOME/Desktop/Firefox.desktop" \
+    "$HOME/Desktop/Files.desktop" \
+    "$HOME/Desktop/Terminal.desktop" \
+    "$HOME/Desktop/Proot.desktop" \
+    "$HOME/Desktop/GPU-Test.desktop" \
+    "$HOME/Desktop/Shutdown.desktop" \
+    "$HOME/.shortcuts/Ubuntu Desktop" \
+    "$HOME/.shortcuts/Ubuntu Shell" \
+    "$HOME/.shortcuts/Stop Linux Desktop" \
+    "$HOME/.shortcuts/icons/Ubuntu Desktop.png" \
+    "$HOME/.shortcuts/icons/Ubuntu Shell.png" \
+    "$HOME/.shortcuts/icons/Stop Linux Desktop.png" \
+    "$HOME/.local/share/applications/proot-bridge" \
+    "$HOME/.local/share/applications/proot-wfica.desktop" \
+    "$HOME/.local/share/proot-wrappers" \
+    "$HOME/.config/linux-gpu.sh" \
+    "$HOME/.config/linux-wallpaper.jpg" \
+    "$HOME/.config/xfce-ui-profile.sh" \
+    "$HOME/.config/xfce-first-run.sh" \
+    "$HOME/.config/autostart/xfce-first-run.desktop" \
+    "$HOME/.config/autostart/xfce4-power-manager.desktop" \
+    "$HOME/.config/fontconfig/conf.d/60-droiddesk-monospace.conf" \
+    "$HOME/.vnc" \
+    2>/dev/null || true
+
+rmdir "$HOME/Desktop" "$HOME/bin" 2>/dev/null || true
+
+# Remove DroidDesk-generated GTK panel CSS & Xresources only if created by DroidDesk
+if [ -f "$HOME/.config/gtk-3.0/gtk.css" ] && grep -q "DroidDesk responsive panel styling" "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null; then
+    rm -f "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null || true
+fi
+if [ -f "$HOME/.Xresources" ] && grep -q "DroidDesk HiDPI settings" "$HOME/.Xresources" 2>/dev/null; then
+    rm -f "$HOME/.Xresources" 2>/dev/null || true
+fi
+
+# Clean up the prompt line added to ~/.bashrc by termux-linux-setup.sh
+if [ -f "$HOME/.bashrc" ] && grep -q "SETUP_USERNAME_PROMPT" "$HOME/.bashrc" 2>/dev/null; then
+    _TMP_BASHRC=$(mktemp "${TERMUX_TMP}/dd_bashrc.XXXXXX")
+    awk '
+        /# SETUP_USERNAME_PROMPT/ { skip=2 }
+        skip > 0 { skip--; next }
+        { print }
+    ' "$HOME/.bashrc" > "$_TMP_BASHRC" && mv "$_TMP_BASHRC" "$HOME/.bashrc" || rm -f "$_TMP_BASHRC"
+fi
+
+if command -v update-desktop-database >/dev/null 2>&1 && [ -d "$HOME/.local/share/applications" ]; then
+    update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+fi
+echo -e "  ${GREEN}[+]${NC} Scripts, shortcuts, and configs removed."
+
+# ---- 4. Optionally uninstall Termux desktop/GUI packages ----
+echo -e "${CYAN}[4/4] Termux desktop & GUI packages...${NC}"
+if [ "$REMOVE_PACKAGES" = "yes" ]; then
+    if command -v dpkg-query >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+        PKGS_TO_REMOVE=$(dpkg-query -W -f='${Status}\t${Package}\n' \
+            xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter thunar mousepad \
+            lxqt qterminal pcmanfm-qt featherpad \
+            mate mate-tweak mate-terminal \
+            plasma-desktop konsole dolphin systemsettings \
+            termux-x11-nightly virglrenderer-android angle-android mesa-demos \
+            firefox code-oss tigervnc proot-distro proot 2>/dev/null \
+            | awk -F'\t' '$1 ~ /installed$/ {print $2}')
+        if [ -n "$PKGS_TO_REMOVE" ]; then
+            echo "  [*] Removing: $PKGS_TO_REMOVE"
+            DEBIAN_FRONTEND=noninteractive apt-get remove -y $PKGS_TO_REMOVE || true
+            DEBIAN_FRONTEND=noninteractive apt-get autoremove -y || true
+            apt-get clean || true
+            echo -e "  ${GREEN}[+]${NC} Termux GUI packages uninstalled."
+        else
+            echo -e "  [*] No DroidDesk Termux GUI packages found."
+        fi
+    else
+        echo -e "  ${YELLOW}[!]${NC} dpkg-query/apt-get not available; skipping package removal."
+    fi
+else
+    echo -e "  [*] Kept Termux packages (re-run with --remove-packages to uninstall them)."
+fi
+
+# Clean up the installed home copy of the uninstaller itself (keep if running from a git repo checkout)
+if [ -f "$HOME/uninstall-droiddesk.sh" ]; then
+    rm -f "$HOME/uninstall-droiddesk.sh" 2>/dev/null || true
+fi
+
+echo ""
+echo -e "${GREEN}============================================================${NC}"
+echo -e "${GREEN}  DroidDesk uninstall complete!${NC}"
+echo -e "${GREEN}============================================================${NC}"
+echo ""
+echo "  Optional: To completely remove everything from Android, you can now"
+echo "  uninstall Termux, Termux:X11, and Termux:Widget in Android Settings."
+echo ""
+exit 0
+UNINSTEOF
+    chmod +x ~/uninstall-droiddesk.sh
+}
+
+# ============== STEP 11: DESKTOP THEME & BASE CONFIG ==============
+step_theme() {
+    update_progress
+    echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Configuring ${DE_NAME} Theme & Display Settings...${NC}"
+    echo ""
+
+    mkdir -p ~/.config/autostart \
              ~/.config/fontconfig/conf.d \
              ~/.config/gtk-3.0 \
              ~/.local/share/themes
 
-    # Persist detected UI sizing profile so xfce-first-run.sh scales accurately per device
-    cat > ~/.config/xfce-ui-profile.sh << UIEOF
+    # Fix Android proportional font fallback for "monospace" in terminals (all DEs)
+    cat > ~/.config/fontconfig/conf.d/60-droiddesk-monospace.conf << 'FCEOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <alias binding="strong">
+    <family>monospace</family>
+    <prefer><family>DejaVu Sans Mono</family></prefer>
+  </alias>
+</fontconfig>
+FCEOF
+
+    # ssh-agent keeps its socket in ~/.ssh/agent and fails if that folder is missing
+    mkdir -p ~/.ssh/agent && chmod 700 ~/.ssh ~/.ssh/agent
+
+    if [ "$DE_CHOICE" = "1" ]; then
+        mkdir -p ~/.config/xfce4/xfconf/xfce-perchannel-xml
+
+        # Persist detected UI sizing profile so xfce-first-run.sh scales accurately per device
+        cat > ~/.config/xfce-ui-profile.sh << UIEOF
 UI_PROFILE="${UI_PROFILE:-phone}"
 UI_USER_OVERRIDDEN="${UI_USER_OVERRIDDEN:-false}"
 XFCE_DPI="${XFCE_DPI:-120}"
@@ -1627,8 +2038,8 @@ XKB_LAYOUT="${XKB_LAYOUT:-us}"
 XKB_VARIANT="${XKB_VARIANT:-}"
 UIEOF
 
-    # High-contrast, responsive panel styling (scaled to detected form factor)
-    cat > ~/.config/gtk-3.0/gtk.css << CSSEOF
+        # High-contrast, responsive panel styling (scaled to detected form factor)
+        cat > ~/.config/gtk-3.0/gtk.css << CSSEOF
 /* DroidDesk responsive panel styling (profile: ${UI_PROFILE:-phone}) */
 .xfce4-panel {
     background-color: rgba(24, 26, 38, 0.96);
@@ -1654,19 +2065,7 @@ UIEOF
 }
 CSSEOF
 
-    # Fix Android proportional font fallback for "monospace" in terminals
-    cat > ~/.config/fontconfig/conf.d/60-droiddesk-monospace.conf << 'FCEOF'
-<?xml version="1.0"?>
-<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
-<fontconfig>
-  <alias binding="strong">
-    <family>monospace</family>
-    <prefer><family>DejaVu Sans Mono</family></prefer>
-  </alias>
-</fontconfig>
-FCEOF
-
-    # ---- GTK + HiDPI Font settings (xsettings.xml) ----
+        # ---- GTK + HiDPI Font settings (xsettings.xml) ----
     cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml << XSEOF
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xsettings" version="1.0">
@@ -1972,10 +2371,26 @@ Exec=xfce4-power-manager
 OnlyShowIn=XFCE;
 Hidden=true
 PMEOF
+    else
+        # Non-XFCE desktops (LXQt / MATE / KDE Plasma): avoid running XFCE first-run hook
+        rm -f ~/.config/autostart/xfce-first-run.desktop
 
-    # ssh-agent (started by xfce4-session) keeps its socket in ~/.ssh/agent and
-    # fails with "Couldn't prepare agent socket" if that folder is missing.
-    mkdir -p ~/.ssh/agent && chmod 700 ~/.ssh ~/.ssh/agent
+        # Apply detected Xft DPI & dark GTK preference for X11/GTK apps
+        cat > ~/.Xresources << XRESEOF
+! DroidDesk HiDPI settings
+Xft.dpi: ${XFCE_DPI:-120}
+Xft.antialias: 1
+Xft.hinting: 1
+Xft.hintstyle: hintslight
+XRESEOF
+        if [ ! -f ~/.config/gtk-3.0/settings.ini ]; then
+            cat > ~/.config/gtk-3.0/settings.ini << 'GTKEOF'
+[Settings]
+gtk-application-prefer-dark-theme=1
+gtk-theme-name=Adwaita-dark
+GTKEOF
+        fi
+    fi
 
     # ---- Wallpaper: optional custom URL -> native-res ImageMagick 7 dark gradient ----
     WALLPAPER_FILE="$HOME/.config/linux-wallpaper.jpg"
@@ -2004,7 +2419,11 @@ PMEOF
         fi
     fi
 
-    echo -e "  ${GREEN}[+]${NC} XFCE dark theme configured (DPI=${XFCE_DPI}, Adwaita-dark + Dracula terminal)"
+    if [ "$DE_CHOICE" = "1" ]; then
+        echo -e "  ${GREEN}[+]${NC} XFCE4 dark theme configured (DPI=${XFCE_DPI}, Adwaita-dark + Dracula terminal)"
+    else
+        echo -e "  ${GREEN}[+]${NC} ${DE_NAME} base configuration applied (DPI=${XFCE_DPI}, monospace font fix, wallpaper saved)"
+    fi
 }
 
 # ============== STEP 12: SHORTCUTS ==============
@@ -2022,10 +2441,15 @@ Icon=firefox
 Type=Application
 EOF
 
-    cat > ~/Desktop/Files.desktop << 'EOF'
+    local file_mgr="thunar"
+    [ "$DE_CHOICE" == "2" ] && file_mgr="pcmanfm-qt"
+    [ "$DE_CHOICE" == "3" ] && file_mgr="caja"
+    [ "$DE_CHOICE" == "4" ] && file_mgr="dolphin"
+
+    cat > ~/Desktop/Files.desktop << EOF
 [Desktop Entry]
 Name=Files
-Exec=thunar
+Exec=${file_mgr}
 Icon=folder
 Type=Application
 EOF
@@ -2047,7 +2471,7 @@ EOF
 [Desktop Entry]
 Name=Linux Container (Ubuntu)
 Comment=Open Ubuntu PRoot shell (use 'gpu-run <app>' for Mali 3D)
-Exec=${term_cmd} -e "bash ${HOME}/start-proot.sh"
+Exec=${term_cmd} -e ${HOME}/start-proot.sh
 Icon=system-run
 Type=Application
 Terminal=false
@@ -2083,21 +2507,21 @@ TESTEOF
 [Desktop Entry]
 Name=GPU Test
 Comment=Verify VirGL/ANGLE acceleration with glxinfo & glxgears
-Exec=${term_cmd} -e "bash ${HOME}/bin/test-mali-gpu.sh"
+Exec=${term_cmd} -e ${HOME}/bin/test-mali-gpu.sh
 Icon=video-display
 Type=Application
 Terminal=false
 EOF
 
-    local shutdown_exec="${term_cmd} -e \"bash ${HOME}/bin/shutdown-desktop.sh\""
+    local shutdown_exec="${term_cmd} -e ${HOME}/bin/shutdown-desktop.sh"
     if [ "$term_cmd" = "xfce4-terminal" ]; then
-        shutdown_exec="xfce4-terminal --geometry=52x10 --title=\"Shut Down Desktop\" -e \"bash ${HOME}/bin/shutdown-desktop.sh\""
+        shutdown_exec="xfce4-terminal --geometry=52x10 --title=\"Shut Down Desktop\" -e ${HOME}/bin/shutdown-desktop.sh"
     fi
 
     cat > ~/Desktop/Shutdown.desktop << EOF
 [Desktop Entry]
 Name=Shut Down Desktop
-Comment=Gracefully close XFCE4, Ubuntu PRoot, VirGL, PulseAudio, and Termux:X11
+Comment=Gracefully close ${DE_NAME}, Ubuntu PRoot, VirGL, PulseAudio, and Termux:X11
 Exec=${shutdown_exec}
 Icon=system-shutdown
 Type=Application
@@ -2113,7 +2537,7 @@ EOF
     cat > "$HOME/.shortcuts/Ubuntu Desktop" << 'WDESKEOF'
 #!/data/data/com.termux/files/usr/bin/bash
 # Smart 1-tap launcher: resumes running desktop or boots a fresh session
-if pgrep -x "xfce4-session" >/dev/null 2>&1 && pgrep -f "termux\.x11" >/dev/null 2>&1; then
+if pgrep -f "xfce4-session|lxqt-session|mate-session|startplasma-x11|plasmashell" >/dev/null 2>&1 && pgrep -f "termux\.x11" >/dev/null 2>&1; then
     am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
     exit 0
 fi
@@ -2169,8 +2593,8 @@ WSTOPEOF
 
 # ============== VNC (OPTIONAL) ==============
 step_vnc_optional() {
-    if [ "${DROIDDESK_SKIP_VNC:-0}" = "1" ]; then
-        echo -e "  [*] Skipping VNC (DROIDDESK_SKIP_VNC=1)."
+    if [ "${DROIDDESK_SKIP_VNC:-0}" = "1" ] || [ ! -t 0 ]; then
+        echo -e "  [*] Skipping VNC."
         return 0
     fi
 
@@ -2196,17 +2620,20 @@ step_vnc_optional() {
         printf '%s\n' "$VNC_PASS" | vncpasswd -f > ~/.vnc/passwd
         chmod 600 ~/.vnc/passwd
 
+        VNC_ENV=""
         case $DE_CHOICE in
             1) VNC_EXEC="exec dbus-launch --exit-with-session xfce4-session";;
             2) VNC_EXEC="exec dbus-launch --exit-with-session startlxqt";;
             3) VNC_EXEC="exec dbus-launch --exit-with-session mate-session";;
-            4) VNC_EXEC="exec dbus-launch --exit-with-session startplasma-x11";;
+            4) VNC_ENV="export XDG_SESSION_TYPE=x11 DESKTOP_SESSION=plasma XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true"
+               VNC_EXEC="exec dbus-launch --exit-with-session startplasma-x11";;
         esac
 
         cat > ~/.vnc/xstartup << VNCSTARTUP
 #!/data/data/com.termux/files/usr/bin/bash
 source ~/.config/linux-gpu.sh 2>/dev/null || true
-${VNC_EXEC}
+${VNC_ENV:+${VNC_ENV}
+}${VNC_EXEC}
 VNCSTARTUP
         chmod +x ~/.vnc/xstartup
 
@@ -2270,11 +2697,14 @@ COMPLETE
     echo -e "  ${GREEN}3. Open Ubuntu PRoot container:${NC}"
     echo -e "     ${WHITE}bash ~/start-proot.sh${NC}"
     echo ""
-    echo -e "  ${GREEN}4. Sync newly installed Ubuntu apps to XFCE menu:${NC}"
+    echo -e "  ${GREEN}4. Sync newly installed Ubuntu apps to ${DE_NAME} menu:${NC}"
     echo -e "     ${WHITE}bash ~/proot-menu-sync.sh${NC}"
     echo ""
     echo -e "  ${GREEN}5. Stop all sessions:${NC}"
     echo -e "     ${WHITE}bash ~/stop-linux.sh${NC}"
+    echo ""
+    echo -e "  ${GREEN}6. Uninstall DroidDesk later:${NC}"
+    echo -e "     ${WHITE}bash ~/uninstall-droiddesk.sh${NC}"
     echo ""
     if [ "$VNC_ENABLED" = "true" ]; then
         echo -e "  ${GREEN}VNC:${NC} ${WHITE}bash ~/start-vnc.sh${NC}  (127.0.0.1:5901)"
@@ -2284,7 +2714,31 @@ COMPLETE
 
 # ============== MAIN ==============
 main() {
+    case "${1:-}" in
+        --uninstall|-u)
+            shift
+            write_uninstaller
+            exec bash "$HOME/uninstall-droiddesk.sh" "$@"
+            ;;
+        --help|-h)
+            echo "Usage: bash setup.sh [OPTION]"
+            echo ""
+            echo "Options:"
+            echo "  -u, --uninstall   Run the interactive DroidDesk uninstaller"
+            echo "  -h, --help        Show this help message"
+            echo ""
+            echo "Environment variables:"
+            echo "  DESKTOP_ENV=xfce4|lxqt|mate|kde   Pre-select desktop environment"
+            echo "  XKB_LAYOUT=fr                     Override X11 keyboard layout"
+            echo "  XFCE_DPI=144                      Override display DPI"
+            echo "  DROIDDESK_SKIP_VNC=1              Skip optional VNC prompt"
+            exit 0
+            ;;
+    esac
+
+    init_setup_log
     show_banner
+    select_desktop
     setup_environment
 
     step_update
@@ -2297,7 +2751,7 @@ main() {
     step_python
     step_proot
     step_launchers
-    step_theme_xfce
+    step_theme
     step_shortcuts
 
     step_vnc_optional
