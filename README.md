@@ -310,7 +310,7 @@ Afterwards, you can optionally uninstall **Termux:X11** and **Termux:Widget** fr
 
 ## Credits & License
 
-- **This fork:** [lebon92/DroidDesk](https://github.com/lebon92/DroidDesk)
+- **This fork:** [lebon92/DroidDesk](https://github.com/lebon92/DroidDesk) — see [CHANGELOG.md](CHANGELOG.md) for release history
 - **Upstream project:** [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk) (created by [orailnoor](https://youtube.com/@orailnoor))
 - **Termux:X11 upstream:** [termux/termux-x11](https://github.com/termux/termux-x11)
 

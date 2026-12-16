@@ -1,0 +1,148 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Syntax, ShellCheck & Smoke Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify executable permissions on shell scripts
+        run: |
+          for script in termux-linux-setup.sh uninstall-droiddesk.sh pi-launch_phone.sh; do
+            test -x "$script" || { echo "Missing +x permission on $script"; exit 1; }
+          done
+
+      - name: Bash syntax check (root & embedded scripts)
+        run: |
+          bash -n termux-linux-setup.sh
+          bash -n uninstall-droiddesk.sh
+          bash -n pi-launch_phone.sh
+
+          python3 - << 'PYEOF'
+          import subprocess
+          src = open("termux-linux-setup.sh").read()
+          for name, start, end in [
+              ("proot-menu-sync.sh", "cat > ~/proot-menu-sync.sh << 'SYNCEOF'\n", "\nSYNCEOF\n"),
+              ("xfce-first-run.sh", "cat > ~/.config/xfce-first-run.sh << 'FREOF'\n", "\nFREOF\n"),
+              ("uninstall-droiddesk.sh (embedded)", "cat > ~/uninstall-droiddesk.sh << 'UNINSTEOF'\n", "\nUNINSTEOF\n"),
+          ]:
+              i1 = src.index(start) + len(start)
+              i2 = src.index(end, i1)
+              code = src[i1:i2] + "\n"
+              res = subprocess.run(["bash", "-n"], input=code, text=True)
+              assert res.returncode == 0, f"Syntax check failed for {name}"
+              print(f"OK: {name}")
+          PYEOF
+
+      - name: ShellCheck
+        run: |
+          shellcheck -s bash -S error termux-linux-setup.sh uninstall-droiddesk.sh pi-launch_phone.sh
+
+      - name: Verify embedded uninstaller matches uninstall-droiddesk.sh
+        run: |
+          python3 - << 'PYEOF'
+          setup = open("termux-linux-setup.sh").read()
+          uninst = open("uninstall-droiddesk.sh").read()
+          start = "cat > ~/uninstall-droiddesk.sh << 'UNINSTEOF'\n"
+          end = "\nUNINSTEOF\n"
+          i1 = setup.index(start) + len(start)
+          i2 = setup.index(end, i1)
+          embedded = setup[i1:i2] + "\n"
+          assert embedded == uninst, "uninstall-droiddesk.sh and embedded copy in termux-linux-setup.sh have drifted!"
+          print("OK: embedded uninstaller matches uninstall-droiddesk.sh byte-for-byte")
+          PYEOF
+
+      - name: Run isolated smoke tests
+        run: |
+          python3 - << 'PYEOF'
+          import os, shutil, subprocess, tempfile
+
+          src = open("termux-linux-setup.sh").read()
+          assert src.rstrip().endswith('main "$@"')
+          tmp = tempfile.mkdtemp()
+          try:
+              lib = os.path.join(tmp, "lib.sh")
+              open(lib, "w").write(src.rstrip()[:-len('main "$@"')])
+
+              # 1. --help does not create droiddesk-setup.log
+              h_help = tempfile.mkdtemp(dir=tmp)
+              env_h = os.environ.copy()
+              env_h["HOME"] = h_help
+              env_h["TMPDIR"] = h_help
+              out = subprocess.check_output(["bash", "termux-linux-setup.sh", "--help"], env=env_h, text=True)
+              assert "--uninstall" in out and "DESKTOP_ENV" in out
+              assert not os.path.exists(os.path.join(h_help, "droiddesk-setup.log"))
+
+              # 2. DESKTOP_ENV selection across all 4 DEs
+              for val, expected in [(None, "1|XFCE4"), ("xfce4", "1|XFCE4"), ("lxqt", "2|LXQt"), ("mate", "3|MATE"), ("kde", "4|KDE Plasma")]:
+                  env = env_h.copy()
+                  if val is None:
+                      env.pop("DESKTOP_ENV", None)
+                  else:
+                      env["DESKTOP_ENV"] = val
+                  res = subprocess.check_output(
+                      ["bash", "-c", f'source "{lib}"; select_desktop >/dev/null; echo "$DE_CHOICE|$DE_NAME"'],
+                      env=env, stdin=subprocess.DEVNULL, text=True
+                  ).strip()
+                  assert res == expected, f"{val!r} -> {res!r} != {expected!r}"
+
+              # 3. step_theme + xfce-first-run.sh shared CSS helper
+              th = tempfile.mkdtemp(dir=tmp)
+              fb = os.path.join(th, "bin")
+              os.makedirs(fb)
+              open(os.path.join(fb, "sleep"), "w").write("#!/bin/sh\nexit 0\n")
+              open(os.path.join(fb, "xrandr"), "w").write("#!/bin/sh\necho 'builtin connected primary 2184x1968+0+0'\n")
+              for c in ["xfconf-query", "xfce4-panel", "xfdesktop", "setxkbmap"]:
+                  open(os.path.join(fb, c), "w").write("#!/bin/sh\nexit 0\n")
+              for c in os.listdir(fb):
+                  os.chmod(os.path.join(fb, c), 0o755)
+              env_t = os.environ.copy()
+              env_t["HOME"] = th
+              env_t["TMPDIR"] = th
+              env_t["PATH"] = fb + ":" + env_t["PATH"]
+              subprocess.check_call(
+                  ["bash", "-c", f'source "{lib}"; UI_PROFILE="phone"; GPU_DRIVER="mali_virgl"; XFCE_DPI="144"; step_theme >/dev/null'],
+                  env=env_t, stdin=subprocess.DEVNULL
+              )
+              css_before = open(os.path.join(th, ".config/gtk-3.0/gtk.css")).read()
+              assert "profile: phone" in css_before
+              subprocess.check_call(["bash", os.path.join(th, ".config/xfce-first-run.sh")], env=env_t)
+              css_after = open(os.path.join(th, ".config/gtk-3.0/gtk.css")).read()
+              assert "profile: tablet, live: 2184x1968" in css_after
+
+              # 4. pi-launch_phone.sh prefers usb0 over wlan0
+              pfb = tempfile.mkdtemp(dir=tmp)
+              open(os.path.join(pfb, "ip"), "w").write('''#!/bin/sh
+          if [ "$1" = "-o" ] && [ "$2" = "link" ]; then
+              printf "1: lo: <LOOPBACK>\\n2: wlan0: <BROADCAST>\\n3: usb0: <BROADCAST>\\n"
+          elif [ "$1" = "-4" ] && [ "$2" = "route" ] && [ "$3" = "show" ] && [ "$4" = "dev" ] && [ "$5" = "usb0" ]; then
+              echo "default via 192.168.42.129 proto dhcp metric 202"
+          elif [ "$1" = "-4" ] && [ "$2" = "route" ] && [ "$3" = "show" ] && [ "$4" = "default" ]; then
+              echo "default via 192.168.1.1 dev wlan0 metric 100"
+          fi
+          ''')
+              os.chmod(os.path.join(pfb, "ip"), 0o755)
+              env_p = os.environ.copy()
+              env_p["PATH"] = pfb + ":" + env_p["PATH"]
+              pi_src = open("pi-launch_phone.sh").read()
+              s = pi_src.index("detect_phone_ip()")
+              e = pi_src.index("\n}\n", s) + 3
+              ip_out = subprocess.check_output(["bash", "-c", pi_src[s:e] + "\ndetect_phone_ip\n"], env=env_p, text=True).strip()
+              assert ip_out == "192.168.42.129", f"Expected 192.168.42.129, got {ip_out!r}"
+
+              print("OK: all smoke tests passed")
+          finally:
+              shutil.rmtree(tmp, ignore_errors=True)
+          PYEOF

@@ -1080,6 +1080,88 @@ fi
 SYNCED=0
 REMOVED=0
 
+write_proot_wrapper() {
+    local target="$1"
+    local log_name="$2"
+    local err_title="$3"
+    local use_citrix="$4"
+    local launch_mode="$5"
+    local launch_cmd="${6:-}"
+
+    cat > "$target" << WRAPHEAD
+#!/data/data/com.termux/files/usr/bin/bash
+PROOT_BIN="${PROOT_BIN}"
+PROOT_DISTRO="${PROOT_DISTRO}"
+TERMUX_PREFIX="${TERMUX_PREFIX}"
+TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
+LOG="\$TERMUX_TMP/proot-${log_name}.log"
+EXTRA_BINDS=()
+WRAPHEAD
+
+    if [ "$use_citrix" = "true" ]; then
+        cat >> "$target" << 'WRAPCITRIX'
+# Bind empty dir over SELinux-blocked /sys dirs so Citrix GPU/network telemetry doesn't abort
+SYS_EMPTY="${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/sysdata/sys_empty"
+if [ ! -d "$SYS_EMPTY" ]; then
+    SYS_EMPTY="$TERMUX_TMP/proot-sys-empty"
+    mkdir -p "$SYS_EMPTY"
+fi
+for _sysdir in /sys/class/drm /sys/bus/pci/devices /sys/class/net; do
+    if [ -d "$_sysdir" ] && ! ls "$_sysdir" >/dev/null 2>&1; then
+        EXTRA_BINDS+=(--bind "${SYS_EMPTY}:${_sysdir}")
+    fi
+done
+WRAPCITRIX
+    elif [ "$GPU_IS_ADRENO" = "true" ]; then
+        echo 'EXTRA_BINDS+=(--bind /dev/kgsl-3d0:/dev/kgsl-3d0)' >> "$target"
+    fi
+
+    if [ "$launch_mode" = "wfica" ]; then
+        cat >> "$target" << 'WRAPWFICA'
+{
+echo "[+] Launching wfica ($*) at $(date)"
+"$PROOT_BIN" login "$PROOT_DISTRO" --shared-tmp "${EXTRA_BINDS[@]}" -- /usr/local/bin/citrix-wfica "$@"
+EXIT_CODE=$?
+echo "Exit: $EXIT_CODE at $(date)"
+} > "$LOG" 2>&1
+WRAPWFICA
+    else
+        cat >> "$target" << WRAPBODY
+{
+echo "[+] Launching ${log_name} at \$(date)"
+"\$PROOT_BIN" login "\$PROOT_DISTRO" --shared-tmp "\${EXTRA_BINDS[@]}" -- /bin/bash -s << 'PROOTCMD'
+export DISPLAY=:0
+export PULSE_SERVER=127.0.0.1
+export XDG_RUNTIME_DIR=/tmp
+export NO_AT_BRIDGE=1
+export GTK_A11Y=none
+export MESA_NO_ERROR=1
+${launch_cmd}
+PROOTCMD
+EXIT_CODE=\$?
+echo "Exit: \$EXIT_CODE at \$(date)"
+} > "\$LOG" 2>&1
+WRAPBODY
+    fi
+
+    cat >> "$target" << WRAPERR
+if [ "\$EXIT_CODE" -ne 0 ]; then
+    if command -v xfce4-terminal >/dev/null 2>&1; then
+        xfce4-terminal --title="${err_title}" \
+            -e "bash -c 'cat \"\$LOG\"; echo; read -r -p \"Press Enter\"'" &
+    elif command -v mate-terminal >/dev/null 2>&1; then
+        mate-terminal --title="${err_title}" \
+            -e "bash -c 'cat \"\$LOG\"; echo; read -r -p \"Press Enter\"'" &
+    elif command -v qterminal >/dev/null 2>&1; then
+        qterminal -e bash -c "cat \"\$LOG\"; echo; read -r -p 'Press Enter'" &
+    elif command -v konsole >/dev/null 2>&1; then
+        konsole -e bash -c "cat \"\$LOG\"; echo; read -r -p 'Press Enter'" &
+    fi
+fi
+WRAPERR
+    chmod +x "$target"
+}
+
 for bridge_file in "$BRIDGE_DIR"/proot-*.desktop; do
     [ -f "$bridge_file" ] || continue
     original_name=$(basename "$bridge_file" | sed 's/^proot-//')
@@ -1132,98 +1214,7 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
         PROOT_LAUNCH_CMD="export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD"
     fi
 
-    if [ "$USE_CITRIX_BINDS" = "true" ]; then
-        cat > "$wrapper" << WRAPEOF
-#!/data/data/com.termux/files/usr/bin/bash
-PROOT_BIN="${PROOT_BIN}"
-PROOT_DISTRO="${PROOT_DISTRO}"
-TERMUX_PREFIX="${TERMUX_PREFIX}"
-TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
-LOG="\$TERMUX_TMP/proot-${appname}.log"
-
-# Bind empty dir over SELinux-blocked /sys dirs so Citrix GPU/network telemetry doesn't abort
-SYS_EMPTY="\${TERMUX_PREFIX}/var/lib/proot-distro/containers/\${PROOT_DISTRO}/sysdata/sys_empty"
-if [ ! -d "\$SYS_EMPTY" ]; then
-    SYS_EMPTY="\$TERMUX_TMP/proot-sys-empty"
-    mkdir -p "\$SYS_EMPTY"
-fi
-EXTRA_BINDS=()
-for _sysdir in /sys/class/drm /sys/bus/pci/devices /sys/class/net; do
-    if [ -d "\$_sysdir" ] && ! ls "\$_sysdir" >/dev/null 2>&1; then
-        EXTRA_BINDS+=(--bind "\${SYS_EMPTY}:\${_sysdir}")
-    fi
-done
-
-{
-echo "[+] Launching ${appname} at \$(date)"
-"\$PROOT_BIN" login "\$PROOT_DISTRO" --shared-tmp "\${EXTRA_BINDS[@]}" -- /bin/bash -s << 'PROOTCMD'
-export DISPLAY=:0
-export PULSE_SERVER=127.0.0.1
-export XDG_RUNTIME_DIR=/tmp
-export NO_AT_BRIDGE=1
-export GTK_A11Y=none
-export MESA_NO_ERROR=1
-${PROOT_LAUNCH_CMD}
-PROOTCMD
-EXIT_CODE=\$?
-echo "Exit: \$EXIT_CODE at \$(date)"
-} > "\$LOG" 2>&1
-
-if [ "\$EXIT_CODE" -ne 0 ]; then
-    if command -v xfce4-terminal >/dev/null 2>&1; then
-        xfce4-terminal --title="${appname} error" \
-            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
-    elif command -v mate-terminal >/dev/null 2>&1; then
-        mate-terminal --title="${appname} error" \
-            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
-    elif command -v qterminal >/dev/null 2>&1; then
-        qterminal -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
-    elif command -v konsole >/dev/null 2>&1; then
-        konsole -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
-    fi
-fi
-WRAPEOF
-    else
-        ADRENO_BIND_ARG=""
-        [ "$GPU_IS_ADRENO" = "true" ] && ADRENO_BIND_ARG="--bind /dev/kgsl-3d0:/dev/kgsl-3d0"
-        cat > "$wrapper" << WRAPEOF
-#!/data/data/com.termux/files/usr/bin/bash
-PROOT_BIN="${PROOT_BIN}"
-PROOT_DISTRO="${PROOT_DISTRO}"
-TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
-LOG="\$TERMUX_TMP/proot-${appname}.log"
-
-{
-echo "[+] Launching ${appname} at \$(date)"
-"\$PROOT_BIN" login "\$PROOT_DISTRO" --shared-tmp ${ADRENO_BIND_ARG} -- /bin/bash -s << 'PROOTCMD'
-export DISPLAY=:0
-export PULSE_SERVER=127.0.0.1
-export XDG_RUNTIME_DIR=/tmp
-export NO_AT_BRIDGE=1
-export GTK_A11Y=none
-export MESA_NO_ERROR=1
-${PROOT_LAUNCH_CMD}
-PROOTCMD
-EXIT_CODE=\$?
-echo "Exit: \$EXIT_CODE at \$(date)"
-} > "\$LOG" 2>&1
-
-if [ "\$EXIT_CODE" -ne 0 ]; then
-    if command -v xfce4-terminal >/dev/null 2>&1; then
-        xfce4-terminal --title="${appname} error" \
-            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
-    elif command -v mate-terminal >/dev/null 2>&1; then
-        mate-terminal --title="${appname} error" \
-            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
-    elif command -v qterminal >/dev/null 2>&1; then
-        qterminal -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
-    elif command -v konsole >/dev/null 2>&1; then
-        konsole -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
-    fi
-fi
-WRAPEOF
-    fi
-    chmod +x "$wrapper"
+    write_proot_wrapper "$wrapper" "$appname" "${appname} error" "$USE_CITRIX_BINDS" "bash" "$PROOT_LAUNCH_CMD"
 
     cp "$desktop_file" "$output"
     sed -i \
@@ -1271,48 +1262,7 @@ fi
 WFICA_DESKTOP="$HOME/.local/share/applications/proot-wfica.desktop"
 WFICA_WRAPPER="$WRAPPER_DIR/proot-wfica.sh"
 if [ -x "$PROOT_ROOTFS/opt/Citrix/ICAClient/wfica" ]; then
-    cat > "$WFICA_WRAPPER" << WFWRAPEOF
-#!/data/data/com.termux/files/usr/bin/bash
-PROOT_BIN="${PROOT_BIN}"
-PROOT_DISTRO="${PROOT_DISTRO}"
-TERMUX_PREFIX="${TERMUX_PREFIX}"
-TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
-LOG="\$TERMUX_TMP/proot-wfica.log"
-
-SYS_EMPTY="\${TERMUX_PREFIX}/var/lib/proot-distro/containers/\${PROOT_DISTRO}/sysdata/sys_empty"
-if [ ! -d "\$SYS_EMPTY" ]; then
-    SYS_EMPTY="\$TERMUX_TMP/proot-sys-empty"
-    mkdir -p "\$SYS_EMPTY"
-fi
-EXTRA_BINDS=()
-for _sysdir in /sys/class/drm /sys/bus/pci/devices /sys/class/net; do
-    if [ -d "\$_sysdir" ] && ! ls "\$_sysdir" >/dev/null 2>&1; then
-        EXTRA_BINDS+=(--bind "\${SYS_EMPTY}:\${_sysdir}")
-    fi
-done
-
-{
-echo "[+] Launching wfica (\$*) at \$(date)"
-"\$PROOT_BIN" login "\$PROOT_DISTRO" --shared-tmp "\${EXTRA_BINDS[@]}" -- /usr/local/bin/citrix-wfica "\$@"
-EXIT_CODE=\$?
-echo "Exit: \$EXIT_CODE at \$(date)"
-} > "\$LOG" 2>&1
-
-if [ "\$EXIT_CODE" -ne 0 ]; then
-    if command -v xfce4-terminal >/dev/null 2>&1; then
-        xfce4-terminal --title="Citrix Workspace Engine error" \
-            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
-    elif command -v mate-terminal >/dev/null 2>&1; then
-        mate-terminal --title="Citrix Workspace Engine error" \
-            -e "bash -c 'cat \"\$LOG\"; echo; read -p \"Press Enter\"'" &
-    elif command -v qterminal >/dev/null 2>&1; then
-        qterminal -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
-    elif command -v konsole >/dev/null 2>&1; then
-        konsole -e bash -c "cat \"\$LOG\"; echo; read -p 'Press Enter'" &
-    fi
-fi
-WFWRAPEOF
-    chmod +x "$WFICA_WRAPPER"
+    write_proot_wrapper "$WFICA_WRAPPER" "wfica" "Citrix Workspace Engine error" "true" "wfica"
 
     cat > "$WFICA_DESKTOP" << WFDESKEOF
 [Desktop Entry]
@@ -2043,7 +1993,7 @@ FCEOF
     if [ "$DE_CHOICE" = "1" ]; then
         mkdir -p ~/.config/xfce4/xfconf/xfce-perchannel-xml
 
-        # Persist detected UI sizing profile so xfce-first-run.sh scales accurately per device
+        # Persist detected UI sizing profile & shared GTK panel CSS helper for xfce-first-run.sh
         cat > ~/.config/xfce-ui-profile.sh << UIEOF
 UI_PROFILE="${UI_PROFILE:-phone}"
 UI_USER_OVERRIDDEN="${UI_USER_OVERRIDDEN:-false}"
@@ -2058,20 +2008,23 @@ PANEL_BTN_PAD="${PANEL_BTN_PAD:-4px 8px}"
 CURSOR_SIZE="${CURSOR_SIZE:-24}"
 XKB_LAYOUT="${XKB_LAYOUT:-us}"
 XKB_VARIANT="${XKB_VARIANT:-}"
-UIEOF
 
-        # High-contrast, responsive panel styling (scaled to detected form factor)
-        cat > ~/.config/gtk-3.0/gtk.css << CSSEOF
-/* DroidDesk responsive panel styling (profile: ${UI_PROFILE:-phone}) */
+write_xfce_panel_css() {
+    local profile_label="\$1"
+    local font_pt="\$2"
+    local btn_pad="\$3"
+    mkdir -p "\$HOME/.config/gtk-3.0"
+    cat > "\$HOME/.config/gtk-3.0/gtk.css" << CSSEOF
+/* DroidDesk responsive panel styling (profile: \${profile_label}) */
 .xfce4-panel {
     background-color: rgba(24, 26, 38, 0.96);
     color: #f8f8f2;
-    font-size: ${PANEL_FONT_PT:-11pt};
+    font-size: \${font_pt};
     font-weight: 500;
 }
 .xfce4-panel button {
     color: #f8f8f2;
-    padding: ${PANEL_BTN_PAD:-4px 8px};
+    padding: \${btn_pad};
     border-radius: 8px;
 }
 .xfce4-panel button:hover {
@@ -2086,9 +2039,14 @@ UIEOF
     color: #f8f8f2;
 }
 CSSEOF
+}
+UIEOF
+
+        # Apply high-contrast, responsive panel styling using the shared helper
+        ( source ~/.config/xfce-ui-profile.sh && write_xfce_panel_css "${UI_PROFILE:-phone}" "${PANEL_FONT_PT:-11pt}" "${PANEL_BTN_PAD:-4px 8px}" )
 
         # ---- GTK + HiDPI Font settings (xsettings.xml) ----
-    cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml << XSEOF
+        cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml << XSEOF
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xsettings" version="1.0">
   <property name="Net" type="empty">
@@ -2114,11 +2072,11 @@ CSSEOF
 </channel>
 XSEOF
 
-    # ---- Window manager (xfwm4.xml) ----
-    local use_comp="false"
-    [ "$GPU_DRIVER" = "freedreno" ] && use_comp="true"
+        # ---- Window manager (xfwm4.xml) ----
+        local use_comp="false"
+        [ "$GPU_DRIVER" = "freedreno" ] && use_comp="true"
 
-    cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml << XWEOF
+        cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml << XWEOF
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfwm4" version="1.0">
   <property name="general" type="empty">
@@ -2139,8 +2097,8 @@ XSEOF
 </channel>
 XWEOF
 
-    # ---- Terminal dark theme (Dracula + DejaVu Sans Mono) ----
-    cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml << 'TERMEOF'
+        # ---- Terminal dark theme (Dracula + DejaVu Sans Mono) ----
+        cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml << 'TERMEOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfce4-terminal" version="1.0">
   <property name="color-foreground" type="string" value="#f8f8f2"/>
@@ -2159,8 +2117,8 @@ XWEOF
 </channel>
 TERMEOF
 
-    # ---- Keyboard layout (matches detected physical keyboard locale) ----
-    cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/keyboard-layout.xml << KBLEOF
+        # ---- Keyboard layout (matches detected physical keyboard locale) ----
+        cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/keyboard-layout.xml << KBLEOF
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="keyboard-layout" version="1.0">
   <property name="Default" type="empty">
@@ -2172,8 +2130,8 @@ TERMEOF
 </channel>
 KBLEOF
 
-    # ---- Keyboard shortcuts ----
-    cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml << 'KBEOF'
+        # ---- Keyboard shortcuts ----
+        cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml << 'KBEOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfce4-keyboard-shortcuts" version="1.0">
   <property name="commands" type="empty">
@@ -2198,8 +2156,8 @@ KBLEOF
 </channel>
 KBEOF
 
-    # ---- Desktop settings (scaled to detected form factor) ----
-    cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml << DESKEOF
+        # ---- Desktop settings (scaled to detected form factor) ----
+        cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml << DESKEOF
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfce4-desktop" version="1.0">
   <property name="desktop-icons" type="empty">
@@ -2215,8 +2173,8 @@ KBEOF
 </channel>
 DESKEOF
 
-    # ---- First-run script (panel + wallpaper scaled to device & live XRandR resolution) ----
-    cat > ~/.config/xfce-first-run.sh << 'FREOF'
+        # ---- First-run script (panel + wallpaper scaled to device & live XRandR resolution) ----
+        cat > ~/.config/xfce-first-run.sh << 'FREOF'
 #!/data/data/com.termux/files/usr/bin/bash
 WALLPAPER="$HOME/.config/linux-wallpaper.jpg"
 [ -f "$HOME/.config/xfce-ui-profile.sh" ] && source "$HOME/.config/xfce-ui-profile.sh"
@@ -2291,32 +2249,9 @@ if [ "$UI_USER_OVERRIDDEN" != "true" ] && [ -n "$MAX_DIM" ]; then
 
     # Sync GTK panel CSS and cursor size if live XRandR refined the install-time tier
     if [ "$RUNTIME_PROFILE" != "$UI_PROFILE" ]; then
-        mkdir -p "$HOME/.config/gtk-3.0"
-        cat > "$HOME/.config/gtk-3.0/gtk.css" << CSSEOF
-/* DroidDesk responsive panel styling (profile: ${RUNTIME_PROFILE}, live: ${SCREEN_RES}) */
-.xfce4-panel {
-    background-color: rgba(24, 26, 38, 0.96);
-    color: #f8f8f2;
-    font-size: ${PANEL_FONT_PT};
-    font-weight: 500;
-}
-.xfce4-panel button {
-    color: #f8f8f2;
-    padding: ${PANEL_BTN_PAD};
-    border-radius: 8px;
-}
-.xfce4-panel button:hover {
-    background-color: rgba(255, 255, 255, 0.14);
-}
-.xfce4-panel button:checked,
-.xfce4-panel button:active {
-    background-color: rgba(233, 84, 32, 0.45);
-    color: #ffffff;
-}
-.xfce4-panel label {
-    color: #f8f8f2;
-}
-CSSEOF
+        if declare -F write_xfce_panel_css >/dev/null 2>&1; then
+            write_xfce_panel_css "${RUNTIME_PROFILE}, live: ${SCREEN_RES}" "$PANEL_FONT_PT" "$PANEL_BTN_PAD"
+        fi
         xfconf-query -c xsettings -p /Net/CursorSize -n -t int -s "$CURSOR_SIZE" 2>/dev/null || true
         xfconf-query -c xsettings -p /Gtk/CursorThemeSize -n -t int -s "$CURSOR_SIZE" 2>/dev/null || true
     fi
@@ -2375,10 +2310,10 @@ fi
 
 rm -f "$HOME/.config/autostart/xfce-first-run.desktop"
 FREOF
-    chmod +x ~/.config/xfce-first-run.sh
+        chmod +x ~/.config/xfce-first-run.sh
 
-    # Register one-shot autostart using real Termux $HOME (not /root)
-    cat > ~/.config/autostart/xfce-first-run.desktop << AREOF
+        # Register one-shot autostart using real Termux $HOME (not /root)
+        cat > ~/.config/autostart/xfce-first-run.desktop << AREOF
 [Desktop Entry]
 Type=Application
 Name=XFCE First Run Setup
@@ -2388,10 +2323,10 @@ NoDisplay=true
 X-GNOME-Autostart-enabled=true
 AREOF
 
-    # Android manages battery/display itself: xfce4-power-manager has no UPower/DPMS
-    # to talk to in Termux and only logs warnings while waiting on D-Bus timeouts.
-    # A per-user Hidden override disables its autostart (delete the file to re-enable).
-    cat > ~/.config/autostart/xfce4-power-manager.desktop << 'PMEOF'
+        # Android manages battery/display itself: xfce4-power-manager has no UPower/DPMS
+        # to talk to in Termux and only logs warnings while waiting on D-Bus timeouts.
+        # A per-user Hidden override disables its autostart (delete the file to re-enable).
+        cat > ~/.config/autostart/xfce4-power-manager.desktop << 'PMEOF'
 [Desktop Entry]
 Type=Application
 Name=Power Manager

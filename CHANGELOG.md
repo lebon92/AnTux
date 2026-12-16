@@ -1,0 +1,87 @@
+# Changelog
+
+All notable changes to this fork (`lebon92/DroidDesk`) are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+---
+
+## [v1.3.1-lebon92.5] - 2026-12-16
+
+### Added
+- GitHub Actions CI workflow (`.github/workflows/ci.yml`) running `bash -n`, `shellcheck`, executable-bit verification, embedded uninstaller sync check, and smoke tests on every push and pull request.
+- This `CHANGELOG.md` tracking all fork releases (linked from `README.md`).
+
+### Changed
+- Unified PRoot launcher wrapper generation in `proot-menu-sync.sh` via a single `write_proot_wrapper()` helper (eliminating 3 duplicated wrapper & error-dialog templates).
+- Shared XFCE GTK panel CSS generation via `write_xfce_panel_css()` inside `~/.config/xfce-ui-profile.sh` (used by both `step_theme` and `xfce-first-run.sh`).
+- Cleaned up indentation inside `step_theme` in `termux-linux-setup.sh`.
+- Set executable git permissions (`100755`) on `termux-linux-setup.sh` and `pi-launch_phone.sh`.
+
+---
+
+## [v1.3.1-lebon92.4] - 2026-12-16
+
+### Added
+- Batched `apt-get` installs (`install_pkg_group`) per setup step with automatic per-package fallback, plus `apt-get clean` in both Ubuntu PRoot bootstrap and Termux setup completion.
+- Qualcomm Adreno (e.g. Galaxy Z Fold 7) `/dev/kgsl-3d0` bind + Zink environment support in `proot-menu-sync.sh` menu launchers, plus Adreno-aware output in `test-mali-gpu.sh` and completion summary.
+
+### Changed
+- `proot-menu-sync.sh` checks `$PROOT_ROOTFS/usr/bin/dbus-run-session` on disk directly instead of spawning `proot-distro login` on every boot.
+- `sync_log` copies `~/droiddesk-setup.log` to `/sdcard/Download` only on failure and exit instead of after every package.
+- `xfce-first-run.sh` evaluates both `MAX_DIM` and `MIN_DIM` from live `xrandr` output so standard phones & folded cover screens stay compact (`44 px`), unfolded foldables (Galaxy Z Fold 7) and 1440p/4K external displays scale to `tablet` (`58 px`), and Galaxy Tab S11 Ultra stays `large_tablet` (`76 px`).
+- `pi-launch_phone.sh` prefers USB tethering interfaces (`usb*`, `rndis*`, `enx*`) over the default route so Wi-Fi on the Pi does not hijack phone IP detection.
+
+### Security
+- VNC setup now hides password input (`read -r -s`), enforces TigerVNC's 6-character minimum (or auto-generates a random 10-character password instead of `123456`), defaults to `-localhost yes` (with prompt & `VNC_ALLOW_REMOTE=1` launch override), applies `setxkbmap` in `~/.vnc/xstartup`, and lists all active global IPv4 interfaces in `start-vnc.sh`.
+
+---
+
+## [v1.3.1-lebon92.3] - 2026-12-16
+
+### Added
+- Automatic GTK3 file-manager sidebar bookmarks (`~/.config/gtk-3.0/bookmarks`) for **Ubuntu Home (`/root`)**, **Ubuntu Root (`/`)**, **Android Storage (`/sdcard`)**, and **Termux (`/usr`)**, preserving existing user bookmarks.
+- Matching safe bookmark cleanup in `uninstall-droiddesk.sh` (removes only DroidDesk-added entries).
+
+---
+
+## [v1.3.1-lebon92.2] - 2026-12-16
+
+### Added
+- Interactive desktop environment selector at startup (`XFCE4 [Recommended]`, `LXQt`, `MATE`, `KDE Plasma`) plus `DESKTOP_ENV` environment variable override.
+- Standalone and setup-embedded guided uninstaller (`uninstall-droiddesk.sh`, `~/uninstall-droiddesk.sh`, `bash setup.sh --uninstall`) supporting `--yes`, `--keep-ubuntu`, and `--remove-packages`.
+- Termux:Widget shortcut icon previews in `docs/images/`.
+
+### Changed
+- Full multi-DE support across `Files.desktop` (`thunar`/`pcmanfm-qt`/`caja`/`dolphin`), terminal `-e` invocation, `Ubuntu Desktop` widget session detection, isolated XFCE theming/autostart (`~/.Xresources` + dark GTK for non-XFCE), KDE Plasma `systemsettings` & X11 env exports, and multi-terminal error fallback in `proot-menu-sync.sh`.
+- Completely rewrote `README.md` (deduplicated, added Samsung Galaxy Tab S11 Ultra & Samsung Galaxy Z Fold 7 validated hardware table, clarified Termux:X11 APK vs `termux-x11-nightly` CLI package, added Uninstalling section).
+- Updated `APP_TROUBLESHOOTING.md` to accurately reflect `proot-menu-sync.sh` and remove obsolete upstream `patch-root-binaries.sh` instructions.
+
+### Removed
+- Removed unused upstream Flutter/Android standalone app files (`app/`, `RELEASING.md`, `COMPLIANCE.md`, `fetch_deps.sh`) and kept Ubuntu-only PRoot focus.
+
+---
+
+## [v1.3.1-lebon92.1] - 2026-12-15
+
+### Added
+- Accurate ARM Mali / MediaTek / Exynos GPU detection alongside Qualcomm Adreno (`llvmpipe` desktop shell + `virglrenderer-android` / ANGLE + `gpu-run` in Termux and Ubuntu PRoot).
+- Responsive HiDPI XFCE4 taskbar, dock (`panel-2` top-right), desktop icon, and cursor scaling with live `xrandr` verification.
+- Automatic X11/XFCE XKB keymap configuration from Android locale and `DejaVu Sans Mono` fontconfig rule.
+- Termux:Widget 1-tap Android home-screen shortcuts (`Ubuntu Desktop`, `Ubuntu Shell`, `Stop Linux Desktop`) with ImageMagick 7 custom icons and `Shut Down Desktop` shortcut.
+- Clean XFCE startup (`xfce4-power-manager` autostart disabled, `~/.ssh/agent` created), `xfce4-screenshooter` (`Print` key), and Ubuntu PRoot `xdg-open` wrapper routing web links to Firefox.
+- Zero-overhead `dpkg` post-invoke hook (`/usr/local/bin/droiddesk-post-install-fix.sh`) and conditional `proot-menu-sync.sh` rules for automatic Citrix Workspace (`icaclient` ARM64) PRoot fixes and hicolor icon syncing.
+- Fast Cloudflare CDN Termux mirrors over IPv4, self-healing `dpkg` recovery, full logging (`~/droiddesk-setup.log`), and Android 12–17 / `proot-distro 5.4+` compatibility.
+
+---
+
+## [v1.3.1] - 2026-10-14
+
+- Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
+
+[v1.3.1-lebon92.5]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.4...v1.3.1-lebon92.5
+[v1.3.1-lebon92.4]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.3...v1.3.1-lebon92.4
+[v1.3.1-lebon92.3]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.2...v1.3.1-lebon92.3
+[v1.3.1-lebon92.2]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.1...v1.3.1-lebon92.2
+[v1.3.1-lebon92.1]: https://github.com/lebon92/DroidDesk/compare/v1.3.1...v1.3.1-lebon92.1
+[v1.3.1]: https://github.com/lebon92/DroidDesk/releases/tag/v1.3.1
