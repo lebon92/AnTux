@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v1.3.1-lebon92.6] - 2026-12-16
+
+### Added
+- Install `xorg-xrdb` in Step 3 (`step_x11`) so `~/.Xresources` HiDPI (`Xft.dpi`) is merged cleanly on LXQt and MATE as well as KDE Plasma.
+- Fresh-install `termux-setup-storage` check/prompt in `setup_environment()` when `/sdcard` is not yet readable so the **Android Storage** file-manager bookmark and Download log sync work out of the box.
+- Optional `--reset-config` flag and interactive prompt in `uninstall-droiddesk.sh` to reset `~/.config/xfce4` for clean reinstalls, plus cleanup of `Citrix-mime_types.xml` and empty `~/.shortcuts` directories.
+
+### Fixed
+- Added `trap 'rm -f "$_RC_HOST"' EXIT INT TERM` in `start-proot.sh` so temporary rcfiles are always removed even if the terminal closes abruptly.
+
+---
+
 ## [v1.3.1-lebon92.5] - 2026-12-16
 
 ### Added
@@ -79,6 +91,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v1.3.1-lebon92.6]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.5...v1.3.1-lebon92.6
 [v1.3.1-lebon92.5]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.4...v1.3.1-lebon92.5
 [v1.3.1-lebon92.4]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.3...v1.3.1-lebon92.4
 [v1.3.1-lebon92.3]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.2...v1.3.1-lebon92.3

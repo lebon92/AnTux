@@ -23,6 +23,7 @@ NC='\033[0m'
 ASSUME_YES=false
 REMOVE_UBUNTU=""
 REMOVE_PACKAGES=""
+RESET_XFCE=""
 
 show_help() {
     cat << 'HELPEOF'
@@ -31,6 +32,7 @@ Usage: bash uninstall-droiddesk.sh [OPTIONS]
 Options:
   -y, --yes              Run non-interactively (removes DroidDesk files & Ubuntu container)
       --keep-ubuntu      Keep the Ubuntu PRoot container
+      --reset-config     Also remove XFCE4 configuration (~/.config/xfce4)
       --remove-packages  Also uninstall Termux desktop, X11, and GUI packages
   -h, --help             Show this help message
 HELPEOF
@@ -43,6 +45,9 @@ while [ $# -gt 0 ]; do
             ;;
         --keep-ubuntu)
             REMOVE_UBUNTU="no"
+            ;;
+        --reset-config)
+            RESET_XFCE="yes"
             ;;
         --remove-packages)
             REMOVE_PACKAGES="yes"
@@ -80,6 +85,7 @@ fi
 if [ "$ASSUME_YES" = true ]; then
     [ -z "$REMOVE_UBUNTU" ] && REMOVE_UBUNTU="yes"
     [ -z "$REMOVE_PACKAGES" ] && REMOVE_PACKAGES="no"
+    [ -z "$RESET_XFCE" ] && RESET_XFCE="no"
 else
     if [ ! -t 0 ]; then
         echo -e "${RED}[!] Non-interactive shell detected. Re-run with --yes to confirm removal.${NC}" >&2
@@ -110,6 +116,19 @@ else
             fi
         else
             REMOVE_UBUNTU="no"
+        fi
+    fi
+
+    if [ -z "$RESET_XFCE" ]; then
+        if [ -d "$HOME/.config/xfce4" ]; then
+            read -r -p "Also reset XFCE4 desktop settings (~/.config/xfce4) for a clean reinstall? (y/N): " ANS_XFCE
+            if [[ "${ANS_XFCE:-N}" =~ ^[Yy]$ ]]; then
+                RESET_XFCE="yes"
+            else
+                RESET_XFCE="no"
+            fi
+        else
+            RESET_XFCE="no"
         fi
     fi
 
@@ -193,6 +212,7 @@ rm -rf \
     "$HOME/.shortcuts/icons/Stop Linux Desktop.png" \
     "$HOME/.local/share/applications/proot-bridge" \
     "$HOME/.local/share/applications/proot-wfica.desktop" \
+    "$HOME/.local/share/mime/packages/Citrix-mime_types.xml" \
     "$HOME/.local/share/proot-wrappers" \
     "$HOME/.config/linux-gpu.sh" \
     "$HOME/.config/linux-wallpaper.jpg" \
@@ -204,7 +224,11 @@ rm -rf \
     "$HOME/.vnc" \
     2>/dev/null || true
 
-rmdir "$HOME/Desktop" "$HOME/bin" 2>/dev/null || true
+if [ "$RESET_XFCE" = "yes" ] && [ -d "$HOME/.config/xfce4" ]; then
+    rm -rf "$HOME/.config/xfce4" 2>/dev/null || true
+fi
+
+rmdir "$HOME/Desktop" "$HOME/bin" "$HOME/.shortcuts/icons" "$HOME/.shortcuts" 2>/dev/null || true
 
 # Remove DroidDesk-generated GTK panel CSS & Xresources only if created by DroidDesk
 if [ -f "$HOME/.config/gtk-3.0/gtk.css" ] && grep -q "DroidDesk responsive panel styling" "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null; then

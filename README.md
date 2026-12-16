@@ -101,7 +101,7 @@ curl -sL https://raw.githubusercontent.com/lebon92/DroidDesk/main/termux-linux-s
 bash setup.sh
 ```
 
-At startup, the script prompts you to pick your desktop environment (**XFCE4** is selected by default), then automatically:
+At startup, the script prompts you to pick your desktop environment (**XFCE4** is selected by default) and offers to run `termux-setup-storage` if Android storage access isn't granted yet (so **Android Storage** works in **Files**), then automatically:
 1. Detects your device form factor, SoC, GPU (Mali vs. Adreno), and keyboard locale
 2. Pins fast IPv4 Cloudflare mirrors, repairs `dpkg`, and enables `x11-repo` & `tur-repo`
 3. Installs the `termux-x11-nightly` CLI package, your chosen desktop, Mesa, and the matching GPU stack
@@ -302,6 +302,7 @@ The uninstaller walks you through:
 **Optional CLI flags:**
 - `bash ~/uninstall-droiddesk.sh --yes` — Non-interactive removal (removes DroidDesk files & Ubuntu container, keeps Termux packages)
 - `bash ~/uninstall-droiddesk.sh --keep-ubuntu` — Remove DroidDesk launchers/shortcuts but preserve your Ubuntu PRoot container
+- `bash ~/uninstall-droiddesk.sh --reset-config` — Also wipe XFCE4 desktop settings (`~/.config/xfce4`) for a clean reinstall
 - `bash ~/uninstall-droiddesk.sh --remove-packages` — Also uninstall Termux desktop/GUI packages
 
 Afterwards, you can optionally uninstall **Termux:X11** and **Termux:Widget** from Android Settings.
