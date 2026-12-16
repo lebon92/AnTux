@@ -149,7 +149,7 @@ Uncomment once you drop your device screenshots into docs/images/:
 
 Inside your Linux desktop (`~/Desktop/`), the installer creates shortcuts for:
 - **Firefox** — Native Termux Firefox browser
-- **Files** — Default file manager (`Thunar` / `PCManFM-Qt` / `Caja` / `Dolphin`)
+- **Files** — Default file manager (`Thunar` / `PCManFM-Qt` / `Caja` / `Dolphin`), pre-configured with sidebar bookmarks for **Ubuntu Home (`/root`)**, **Ubuntu Root (`/`)**, **Android Storage (`/sdcard`)**, and **Termux (`/usr`)**
 - **Terminal** — Native Termux terminal (`XFCE Terminal` / `QTerminal` / `MATE Terminal` / `Konsole`)
 - **Linux Container (Ubuntu)** — Opens the Ubuntu PRoot shell (`~/start-proot.sh`)
 - **GPU Test** — Runs `glxinfo` & `glxgears` via `gpu-run` to verify 3D acceleration

@@ -214,6 +214,24 @@ if [ -f "$HOME/.Xresources" ] && grep -q "DroidDesk HiDPI settings" "$HOME/.Xres
     rm -f "$HOME/.Xresources" 2>/dev/null || true
 fi
 
+# Remove DroidDesk-added file manager bookmarks while preserving user bookmarks
+if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
+    _TMP_BM=$(mktemp "${TERMUX_TMP}/dd_bookmarks.XXXXXX")
+    awk -v pfx="file://${TERMUX_PREFIX}" '
+        index($0, pfx "/var/lib/proot-distro/containers/ubuntu/rootfs") == 1 && ($0 ~ / Ubuntu (Home|Root) /) { next }
+        index($0, pfx "/var/lib/proot-distro/installed-rootfs/ubuntu") == 1 && ($0 ~ / Ubuntu (Home|Root) /) { next }
+        $0 == "file:///sdcard Android Storage" { next }
+        $0 == pfx " Termux (/usr)" { next }
+        { print }
+    ' "$HOME/.config/gtk-3.0/bookmarks" > "$_TMP_BM" && {
+        if [ -s "$_TMP_BM" ]; then
+            mv "$_TMP_BM" "$HOME/.config/gtk-3.0/bookmarks"
+        else
+            rm -f "$_TMP_BM" "$HOME/.config/gtk-3.0/bookmarks"
+        fi
+    } || rm -f "$_TMP_BM"
+fi
+
 # Clean up the prompt line added to ~/.bashrc by termux-linux-setup.sh
 if [ -f "$HOME/.bashrc" ] && grep -q "SETUP_USERNAME_PROMPT" "$HOME/.bashrc" 2>/dev/null; then
     _TMP_BASHRC=$(mktemp "${TERMUX_TMP}/dd_bashrc.XXXXXX")

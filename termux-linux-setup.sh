@@ -1931,6 +1931,24 @@ if [ -f "$HOME/.Xresources" ] && grep -q "DroidDesk HiDPI settings" "$HOME/.Xres
     rm -f "$HOME/.Xresources" 2>/dev/null || true
 fi
 
+# Remove DroidDesk-added file manager bookmarks while preserving user bookmarks
+if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
+    _TMP_BM=$(mktemp "${TERMUX_TMP}/dd_bookmarks.XXXXXX")
+    awk -v pfx="file://${TERMUX_PREFIX}" '
+        index($0, pfx "/var/lib/proot-distro/containers/ubuntu/rootfs") == 1 && ($0 ~ / Ubuntu (Home|Root) /) { next }
+        index($0, pfx "/var/lib/proot-distro/installed-rootfs/ubuntu") == 1 && ($0 ~ / Ubuntu (Home|Root) /) { next }
+        $0 == "file:///sdcard Android Storage" { next }
+        $0 == pfx " Termux (/usr)" { next }
+        { print }
+    ' "$HOME/.config/gtk-3.0/bookmarks" > "$_TMP_BM" && {
+        if [ -s "$_TMP_BM" ]; then
+            mv "$_TMP_BM" "$HOME/.config/gtk-3.0/bookmarks"
+        else
+            rm -f "$_TMP_BM" "$HOME/.config/gtk-3.0/bookmarks"
+        fi
+    } || rm -f "$_TMP_BM"
+fi
+
 # Clean up the prompt line added to ~/.bashrc by termux-linux-setup.sh
 if [ -f "$HOME/.bashrc" ] && grep -q "SETUP_USERNAME_PROMPT" "$HOME/.bashrc" 2>/dev/null; then
     _TMP_BASHRC=$(mktemp "${TERMUX_TMP}/dd_bashrc.XXXXXX")
@@ -2587,7 +2605,35 @@ WSTOPEOF
             "$HOME/.shortcuts/icons/Stop Linux Desktop.png" 2>/dev/null || true
     fi
 
+    # ---- File manager sidebar bookmarks (Thunar / Caja / PCManFM-Qt & GTK file dialogs) ----
+    local ubuntu_rootfs="${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs"
+    if [ ! -d "$ubuntu_rootfs" ] && [ -d "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}" ]; then
+        ubuntu_rootfs="${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}"
+    fi
+    local ubuntu_home="${ubuntu_rootfs}/root"
+    local ubuntu_home_label="/root"
+    if [ "$SETUP_USERNAME" != "root" ]; then
+        ubuntu_home="${ubuntu_rootfs}/home/${SETUP_USERNAME}"
+        ubuntu_home_label="/home/${SETUP_USERNAME}"
+    fi
+
+    mkdir -p ~/.config/gtk-3.0
+    touch ~/.config/gtk-3.0/bookmarks
+    add_gtk_bookmark() {
+        local uri="file://$1"
+        local label="$2"
+        if ! grep -qF "$uri " ~/.config/gtk-3.0/bookmarks 2>/dev/null && \
+           ! grep -qxF "$uri" ~/.config/gtk-3.0/bookmarks 2>/dev/null; then
+            printf '%s %s\n' "$uri" "$label" >> ~/.config/gtk-3.0/bookmarks
+        fi
+    }
+    add_gtk_bookmark "$ubuntu_home" "Ubuntu Home (${ubuntu_home_label})"
+    add_gtk_bookmark "$ubuntu_rootfs" "Ubuntu Root (/)"
+    [ -d "/sdcard" ] && add_gtk_bookmark "/sdcard" "Android Storage"
+    add_gtk_bookmark "${TERMUX_PREFIX}" "Termux (/usr)"
+
     echo -e "  ${GREEN}[+]${NC} Shortcuts: Firefox, Files, Terminal, Ubuntu Container, GPU Test, Shut Down Desktop"
+    echo -e "  ${GREEN}[+]${NC} File manager bookmarks added (Ubuntu Home, Ubuntu Root, Android Storage, Termux)"
     echo -e "  ${GREEN}[+]${NC} Android home-screen shortcuts created in ~/.shortcuts/ (for Termux:Widget)"
 }
 
