@@ -1,74 +1,72 @@
 # App Troubleshooting Guide
 
-Welcome to the DroidDesk troubleshooting guide. This document explains how to fix common issues when installing and running Linux applications inside the DroidDesk container.
+This guide covers common issues when installing and running Linux desktop applications inside DroidDesk's **Ubuntu PRoot** container.
 
-## The "Running as root without --no-sandbox is not supported" Error
+---
 
-Because DroidDesk utilizes a PRoot environment, you are logged in as the `root` user by default. Modern Electron and Chromium-based applications have strict security sandboxes that refuse to run as root.
+## "Running as root without --no-sandbox is not supported"
 
-Apps known to have this issue include:
-- Visual Studio Code
+Inside Ubuntu PRoot, you run as `root` by default. Chromium- and Electron-based apps enforce a sandbox check that refuses to start as `root` unless `--no-sandbox` is passed.
+
+Apps commonly affected:
+- Visual Studio Code (`code`)
 - Google Chrome / Chromium
-- Discord
-- Brave Browser
-- Microsoft Edge
-- Obsidian
-- Cursor
+- Brave Browser / Microsoft Edge
+- Discord / Obsidian / Cursor
 
-### 1. Automatic Fixes (Recommended)
-DroidDesk includes an **Auto-Patcher** that automatically fixes these applications. It hooks into the package manager so you don't have to do anything manually.
+### 1. Automatic Desktop Menu Handling (Recommended)
 
-If you install an app using:
-- `apt install <package>`
-- `dpkg -i <package>.deb`
-
-The auto-patcher will instantly and silently patch the app in the background so it launches perfectly from the desktop menu.
-
-### 2. Manual Fixes (For Tarballs and Standalone Binaries)
-If you download an application as a standalone binary (e.g., a `.tar.gz`, an `.AppImage`, or extracting a zip file) without using `apt` or `dpkg`, the auto-patcher will **not** trigger automatically. 
-
-If your manually installed application refuses to launch, follow these steps:
-
-#### Method A: Run the Global Patch Script
-If you manually copied the application into a system directory (like `/usr/share` or `/opt`), you can run the auto-patcher manually:
+When you install these apps inside Ubuntu PRoot via `apt` or `dpkg` and sync your desktop menu:
 
 ```bash
-/usr/local/bin/patch-root-binaries.sh
+bash ~/proot-menu-sync.sh
 ```
-This script will scan standard installation directories, rename the real binary, and create a transparent shell wrapper in its place that automatically passes the `--no-sandbox` flag.
 
-#### Method B: Manual Terminal Wrapper (For Custom Directories)
-If you extracted the app into a custom folder (e.g., `~/Downloads/My-App`), you can create a simple bash wrapper yourself so you don't have to type the flag every time:
+*(Also runs automatically whenever you launch the desktop with `bash ~/start-x11.sh`.)*
+
+DroidDesk's **PRoot App Menu Bridge** automatically detects Chromium/Electron `.desktop` entries (`chromium`, `google-chrome`, `brave`, `microsoft-edge`, `code`, `discord`, `obsidian`, `cursor`, `electron`) and appends `--no-sandbox` to their generated wrapper scripts in `~/.local/share/proot-wrappers/`.
+
+> [!TIP]
+> For VS Code specifically, DroidDesk already installs native **Code-OSS** (`code-oss`) directly in Termux — use that when possible for better performance and zero sandbox issues.
+
+### 2. Manual Fixes (Standalone Binaries, Tarballs, or Terminal Launches)
+
+If you downloaded a standalone archive (`.tar.gz`, `.AppImage`) or launch an Electron/Chromium app directly from the Ubuntu PRoot terminal:
+
+#### Option A: Launch from the Terminal with `--no-sandbox`
 
 ```bash
-# Rename the real binary
+./my-electron-app --no-sandbox
+```
+
+#### Option B: Create a Permanent Wrapper Script
+
+```bash
+# Rename the original binary
 mv ~/Downloads/My-App/app ~/Downloads/My-App/app.real
 
-# Create a wrapper script in its place
+# Create a wrapper in its place
 cat << 'EOF' > ~/Downloads/My-App/app
 #!/bin/bash
 exec ~/Downloads/My-App/app.real --no-sandbox "$@"
 EOF
 
-# Make it executable
 chmod +x ~/Downloads/My-App/app
 ```
 
-#### Method C: Launching from the Terminal
-If you are launching the standalone binary directly from the terminal, simply pass the flag manually when you run the command:
+---
+
+## "VLC is not supposed to be run as root"
+
+VLC includes a hardcoded check that blocks running as `root`. After installing VLC inside Ubuntu PRoot (`apt install vlc`), patch the binary so it runs cleanly:
+
 ```bash
-./my-electron-app --no-sandbox
+sed -i 's/geteuid/getppid/g' /usr/bin/vlc
 ```
 
-## "VLC is not supposed to be run as root" Error
+*(If a future `apt upgrade` updates `vlc`, re-run the command above.)*
 
-VLC Media Player also has a hardcoded block preventing it from running as root. 
-If you install VLC via `apt`, our auto-patcher handles it. 
-
-If you compile or install VLC manually, you can bypass the root check by patching the binary with this command:
-```bash
-sed -i 's/geteuid/getppid/g' /path/to/your/vlc/binary
-```
+---
 
 ## Citrix Workspace App for Linux (`icaclient` ARM64)
 
@@ -79,12 +77,13 @@ If you use Citrix Workspace inside Ubuntu PRoot instead of the slower browser HT
    ```bash
    apt install ./icaclient_*_arm64.deb libwebkit2gtk-4.1-0 gstreamer1.0-libav libpulse0
    ```
-3. In a **Termux** shell (or by restarting the desktop), sync it to your XFCE menu and `.ica` file associations:
+3. In a **Termux** shell (or by restarting the desktop), sync it to your desktop menu and `.ica` file associations:
    ```bash
    bash ~/proot-menu-sync.sh
    ```
 
 ### Automatic PRoot Fixes
+
 DroidDesk installs a lightweight `dpkg` post-invoke hook (`/etc/dpkg/dpkg.cfg.d/99-droiddesk-app-fixes` → `/usr/local/bin/droiddesk-post-install-fix.sh`) that is a no-op unless Citrix is installed. When `icaclient` is detected, it automatically fixes every Android/PRoot incompatibility:
 - **Invalid serial number:** Writes a valid non-zero 8-hex client ID to `/etc/icalicense/clientlicense` (when PRoot's `00000000` ID causes `wfica` to abort).
 - **SSL Error 61:** Symlinks Ubuntu's Mozilla root CAs into `/opt/Citrix/ICAClient/keystore/cacerts/` and runs `ctx_rehash`.
@@ -92,7 +91,8 @@ DroidDesk installs a lightweight `dpkg` post-invoke hook (`/etc/dpkg/dpkg.cfg.d/
 - **Fullscreen → Windowed crash (`Anomaly in MIT_SHM attach`, exit code `63`):** Sets `LocalDisplayNames=none`, `EnhancedResizingEnabled=False`, and `GtkFrameSyncEnabled=False` so `wfica` uses standard X11 blitting instead of emulated `proot --sysvipc` shared memory.
 - **Blank SSO/Okta login screen & `.ica` launch:** Configures WebKitGTK sandbox/DMABUF flags (`citrix-selfservice`) and registers `.ica` files in Termux (`proot-wfica.desktop`) so `.ica` files downloaded in Firefox open directly in native `wfica`.
 
-If you installed Citrix manually outside `apt`/`dpkg`, you can trigger the fix script anytime with:
+If you installed Citrix manually outside `apt`/`dpkg`, trigger the fix script anytime inside Ubuntu PRoot with:
+
 ```bash
 /usr/local/bin/droiddesk-post-install-fix.sh
 ```

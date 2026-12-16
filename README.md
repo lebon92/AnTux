@@ -1,270 +1,317 @@
-# DroidDesk (Galaxy Tab & MediaTek / ARM Mali Enhanced Fork)
+# DroidDesk
 
-Run a full Linux desktop on Android phones and tablets — **enhanced and tuned for Samsung Galaxy Tab devices powered by MediaTek Dimensity / ARM Mali GPUs** (such as the **Galaxy Tab S11 Ultra** with Dimensity 9400+ / Mali-G925 Immortalis and **Galaxy Tab S10 Ultra** with Dimensity 9300+), while remaining fully compatible with Qualcomm Snapdragon / Adreno devices.
+Run a full native Linux desktop on Android phones and tablets using **Termux + Termux:X11 + Ubuntu PRoot** — no root required, no emulator, direct kernel performance.
 
-Not an emulator. A complete native Termux + Termux:X11 + Ubuntu PRoot desktop environment with direct kernel access — VS Code, Firefox, LibreOffice, Blender, Wireshark, local AI, and more. Connect via USB-C to a monitor (or use your tablet's 14.6" display directly) and it becomes a portable Linux workstation.
+This fork enhances upstream [DroidDesk](https://github.com/orailnoor/DroidDesk) with accurate hardware detection and full support for **ARM Mali / MediaTek Dimensity** devices alongside **Qualcomm Snapdragon / Adreno** hardware, responsive HiDPI scaling, multi-desktop selection, international keyboard mapping, and 1-tap Android home-screen launchers.
 
-> [!IMPORTANT]
-> DroidDesk is an independent GPL-3.0 open-source project that incorporates
-> modified Termux:X11 components. It is not affiliated with or endorsed by
-> Termux, Termux:X11, TUR, Canonical, or Ubuntu.
->
-> - **This fork:** <https://github.com/lebon92/DroidDesk>
-> - **Upstream source and licenses:** <https://github.com/orailnoor/DroidDesk>
-> - **Termux:X11 upstream:** <https://github.com/termux/termux-x11>
+---
 
-## Galaxy Tab & MediaTek / ARM Mali Enhancements
+## Tested & Validated Devices
 
-Upstream DroidDesk assumed all Samsung devices used Qualcomm Adreno GPUs and forced Turnip/Zink + legacy `mesa-zink`, which breaks on MediaTek Dimensity / ARM Mali hardware. This fork includes full hardware-aware fixes and optimizations:
+| Device | Form Factor | SoC / GPU | GPU Pipeline | UI Profile |
+|---|---|---|---|---|
+| **Samsung Galaxy Tab S11 Ultra** | 14.6" HiDPI Tablet | MediaTek Dimensity 9400+ / ARM Mali-G925 | Official Mesa + VirGL/ANGLE (`gpu-run`) | Large Tablet (`144 DPI`, `76 px` bar) |
+| **Samsung Galaxy Z Fold 7** | Foldable Smartphone | Qualcomm Snapdragon 8 Elite / Adreno 830 | Official Mesa + Turnip / Zink | Phone / Compact (`44 px` bar) |
 
-- **Accurate Mali / MediaTek GPU detection:** Inspects `ro.hardware.egl`, `ro.hardware.vulkan`, `/dev/mali0`, `/dev/kgsl-3d0`, and SoC properties instead of guessing GPU vendor from brand name.
-- **Mali-native dual-tier graphics pipeline:** Uses official Termux `mesa` + matching `libc++` (`llvmpipe`/`swrast`, compositing off) for a crash-free XFCE4 desktop shell (Mali Vulkan drivers omit desktop features like `fillModeNonSolid` and `shaderClipDistance` required by direct Zink), paired with **`virglrenderer-android` + Google `angle-android`** (`--angle-vulkan` → `--angle-gl` → native GLES fallback) and a **`gpu-run <app>`** wrapper for on-demand Mali hardware 3D acceleration in both native Termux and Ubuntu PRoot.
-- **No conflicting legacy Mesa / Vulkan packages:** Never installs TUR's legacy `mesa-zink` (`22.0.5`, which removes official `mesa 26.x`), and installs the correct Vulkan loader per GPU (`vulkan-loader-android` on Mali vs `vulkan-loader-generic` + Turnip on Adreno).
-- **Responsive HiDPI, physical keyboard & terminal polish:** Automatically detects device class via `ro.build.characteristics` + `ro.sf.lcd_density` (without privileged `wm` calls) and cross-checks live `xrandr` display dimensions on first boot, applying 3-tier sizing for **Large HiDPI Tablets** (`≥2500 px`, e.g. Tab S11 Ultra: `144 DPI`, `76 px` taskbar, `68 px` dock, `80 px` desktop icons), **Standard Tablets** (`120 DPI`, `58 px` taskbar, `64 px` icons), and **Phones / Compact Screens** (`44 px` taskbar, `48 px` icons) — all overrideable via env vars. Automatically installs `xorg-setxkbmap` and configures the X11/XFCE XKB keymap from Android's locale (e.g. `fr` AZERTY, `de` QWERTZ, `be`, `es`, overrideable via `XKB_LAYOUT=...`) so `Ctrl`/`Alt` shortcuts match physical non-US keyboards, and adds a `DejaVu Sans Mono` fontconfig rule to prevent Android's proportional monospace fallback.
-- **Fast CDN mirrors & self-healing installs:** Pins Termux's Cloudflare CDN mirrors (`packages-cf.termux.dev` for `main` and `x11-repo`, `tur.kcubeterm.com` for `tur-repo`) with IPv4 + 25s timeouts + retries to avoid stalled IPv6 community mirrors, refreshes indexes after adding repos, auto-repairs `dpkg`, logs to `~/droiddesk-setup.log`, and cleans up child processes & wake locks on `Ctrl+C`.
-- **Android 12–17 & modern `proot-distro 5.4+` readiness:** Uses `containers/<distro>/rootfs` + `--shared-tmp`, Ubuntu 24.04/26.04 Mesa packages (`libgl1`, `libglx-mesa0`, `libgl1-mesa-dri`, `mesa-vulkan-drivers`), AAudio PulseAudio sink + TCP bridge for PRoot audio, `dbus-launch --exit-with-session xfce4-session`, real Termux `$HOME` paths in `.desktop` shortcuts, and automatic `--no-sandbox` + icon path rewriting in the PRoot menu bridge.
-- **Android app runtime fixes:** Fixed `MESA_LOADER_DRIVER_OVERRIDE` (`swrast` instead of `llvmpipe`) in `ChrootRuntime.kt` and added `/dev/kgsl-3d0` GPU detection + IPv4 apt config in `RootfsManager.kt`.
+Works on any **ARM64 Android** phone or tablet (including other MediaTek Dimensity / Exynos Mali devices such as the Galaxy Tab S10 Ultra, and Qualcomm Snapdragon / Adreno devices).
 
+---
 
-## What This Actually Runs
+## Key Features
 
-Everything below has been tested and confirmed working:
+- **Interactive Desktop Selector:** Choose your desktop environment at the start of installation — **XFCE4 (Recommended)**, **LXQt**, **MATE**, or **KDE Plasma**.
+- **Hardware-Aware GPU Stack:**
+  - **ARM Mali (MediaTek / Exynos):** Official Termux `mesa` (`llvmpipe`/`swrast`, compositing off) keeps the desktop shell crash-free, paired with **`virglrenderer-android` + Google `angle-android`** and a **`gpu-run <app>`** wrapper for on-demand Mali 3D acceleration in both native Termux and Ubuntu PRoot.
+  - **Qualcomm Adreno (Snapdragon):** Official Termux `mesa` + **`mesa-vulkan-icd-freedreno`** (Turnip + Zink) hardware acceleration.
+  - Automatically installs the matching Vulkan loader (`vulkan-loader-android` on Mali vs. `vulkan-loader-generic` on Adreno) and avoids conflicting legacy TUR `mesa-zink` packages.
+- **Responsive HiDPI, Keyboard & Terminal Polish:** Detects device class and verifies live `xrandr` dimensions on first boot to scale DPI, taskbars, icons, and cursors across large tablets, standard tablets, and phones. Automatically configures the X11 XKB keymap from Android's locale (AZERTY, QWERTZ, etc.) and forces `DejaVu Sans Mono` for clean terminal rendering.
+- **Native Termux + Ubuntu PRoot Hybrid:** Runs core desktop apps natively in Termux (via X11 and TUR repos) while giving you a full **Ubuntu PRoot** container (`proot-distro 5.4+`, `--shared-tmp`, PulseAudio over AAudio/TCP, `gpu-run`) for anything available via `apt`.
+- **Automatic PRoot App Menu Bridge (`proot-menu-sync.sh`):** Scans GUI apps installed inside Ubuntu PRoot and adds them straight to your desktop app menu, automatically handling `--no-sandbox` for Chromium/Electron apps, icon syncing, and Citrix Workspace PRoot fixes.
+- **Fast, Self-Healing Installer:** Pins Cloudflare CDN Termux mirrors over IPv4 with retry/timeout guards, repairs interrupted `dpkg` state automatically, logs full output to `~/droiddesk-setup.log`, and cleans up cleanly on `Ctrl+C`.
 
-- **LibreOffice** -- Word processing, spreadsheets, presentations. Fully functional.
-- **VS Code** -- Full version. Python, PIP, extensions, everything.
-- **Claude Code** -- AI coding agent running directly in terminal.
-- **Blender** -- Installs and opens. Laggy on mobile hardware, but it runs.
-- **Wireshark** -- Full network analysis, every packet and protocol.
-- **Metasploit** -- Pentesting framework, runs fine.
-- **Local AI** -- Offline LLM inference, 5+ tokens/second, no API needed.
+### Tested Applications
 
-If it runs on Ubuntu, it runs here.
+LibreOffice, VS Code (`code-oss`), Firefox, Claude Code, Blender, Wireshark, Metasploit, Citrix Workspace (`icaclient`), and local offline LLMs all run on-device.
 
-## How It Works
+---
 
-The Linux environment runs through Termux with direct access to the phone's kernel. No emulation, no translation -- native performance.
+## Supported Desktop Environments
 
-The setup script installs a full desktop (XFCE4/LXQt/MATE/KDE) inside Termux using the Termux User Repository (TUR) for GUI apps. For tools not available in TUR (Wireshark, Metasploit, etc.), a Proot container provides a standard Ubuntu/Debian/Kali environment where you install anything with `apt`.
+The installer asks you which desktop to install first (press **Enter** to pick **XFCE4**):
 
-The automatic menu sync scans what you install inside Proot and adds it directly to your desktop app menu. No need to enter the container every time.
+| Option | Desktop | Best For | Notes |
+|---|---|---|---|
+| **1** | **XFCE4 *(Recommended)*** | Daily use on tablets & phones | Lightweight, best stability, full DroidDesk HiDPI & dark theme polish |
+| **2** | **LXQt** | Minimal RAM / older devices | Ultra-lightweight Qt desktop (`qterminal`, `pcmanfm-qt`, `featherpad`) |
+| **3** | **MATE** | Classic Linux layout | Traditional GNOME 2 style desktop (`mate-terminal`, `caja`, `mate-tweak`) |
+| **4** | **KDE Plasma** | Full-featured desktop | Heavier on mobile RAM/CPU (`konsole`, `dolphin`, `systemsettings`) |
 
-## DroidDesk App (Standalone)
+> [!TIP]
+> For unattended installs, you can pre-select a desktop with an environment variable:
+> `DESKTOP_ENV=xfce4 bash setup.sh` (accepts `xfce4`, `lxqt`, `mate`, or `kde`).
 
-DroidDesk is also available as a standalone Android application that completely automates this process without requiring a separate Termux installation. It renders through an embedded Termux:X11 server running in its own Android process; the app does not use VNC.
-
-- **Rooted phones:** Run the Ubuntu filesystem through `chroot`.
-- **Non-rooted phones:** Run an app-private native Termux userspace and install desktop packages from the X11 and TUR repositories. PRoot is not used.
-- **Rendering:** Both modes connect directly to the embedded X11 server on `DISPLAY=:0`. Adreno devices use Turnip/Zink hardware acceleration when available; other GPUs fall back to Mesa software rendering.
-- **Automated setup:** The app extracts the bundled ARM64 Termux bootstrap, configures its private package prefix, and installs the selected desktop automatically.
-
-Download the latest release APK from the [upstream Releases tab](https://github.com/orailnoor/DroidDesk/releases) and sideload it to begin *(this fork's Releases publish the enhanced Termux setup script rather than rebuilt APKs)*.
+---
 
 ## Requirements
 
-- Any ARM64 Android phone or tablet (specifically tuned for **Samsung Galaxy Tab S10/S11 Ultra** and other **MediaTek Dimensity / ARM Mali** devices, as well as Qualcomm Snapdragon / Adreno)
-- [Termux](https://f-droid.org/en/packages/com.termux/) (install from F-Droid, not Play Store)
-- [Termux-X11](https://github.com/termux/termux-x11/releases/tag/nightly) (for on-device display)
+- An **ARM64 Android** phone or tablet
+- **Termux** from F-Droid *(do not use the outdated Google Play Store version)*
+- **Termux:X11** Android APK (for on-device display)
+- *(Optional)* **Termux:Widget** from F-Droid (for 1-tap Android home-screen shortcuts)
+- *(Optional)* USB-C to HDMI adapter or a Raspberry Pi Zero 2W for external monitor output
 
-### For Monitor Output ( Optional )
-
-**Option A: USB-C Display Output**
-If your phone supports display output over USB-C, just use a USB-C to HDMI adapter. Done.
-
-**Option B: Raspberry Pi Bridge**
-For phones without display output (most mid-range phones with USB 2.0), use a Raspberry Pi Zero 2W as a bridge:
-- Raspberry Pi Zero 2W with Raspberry Pi OS
-- Micro USB to USB-C cable
-- USB-C hub
-- Micro HDMI to HDMI adapter
-- SD card with Pi firmware
-- Wireless keyboard and mouse
-
-The Pi connects to the phone via USB tethering, detects the phone's IP automatically, and opens a VNC viewer to display the phone's desktop on the monitor.
+---
 
 ## Installation
 
 ### Step 1: Install Termux
 
-Download and install Termux from F-Droid:
-https://f-droid.org/en/packages/com.termux/
+Download and install **Termux** from F-Droid:
+<https://f-droid.org/en/packages/com.termux/>
 
-Do NOT use the Play Store version. It is outdated and will not work.
+> [!CAUTION]
+> Do **not** install Termux from the Google Play Store — it is outdated and incompatible with modern Termux repositories.
 
-### Step 2: Install Termux-X11
+### Step 2: Install the Termux:X11 Android App (APK)
 
-Download the latest APK from:
-https://github.com/termux/termux-x11/releases/tag/nightly
+Download and install the latest **Termux:X11** APK on your Android device:
+<https://github.com/termux/termux-x11/releases/tag/nightly>
 
-Install it on your phone. This is the display server that renders the desktop.
+> [!NOTE]
+> **Why do you install the Termux:X11 APK when the script also installs `termux-x11-nightly`?**
+> Termux:X11 has **two halves** that work together:
+> 1. **The Android App (APK)** you install here — the Android display window that renders the desktop on screen and forwards touch, mouse, stylus, and keyboard input. A Termux bash script cannot install Android APKs on your behalf.
+> 2. **The Termux CLI package (`termux-x11-nightly`)** installed automatically by the script in Step 3 — the Linux-side X11 server (`termux-x11 :0`) that connects your Linux desktop apps to the Android app.
+>
+> Both are required for on-device display.
 
 ### Step 3: Run the Setup Script
 
-Open Termux and run (latest stable release):
+Open **Termux** and run the latest stable release:
 
 ```bash
 curl -sL https://github.com/lebon92/DroidDesk/releases/latest/download/termux-linux-setup.sh -o setup.sh
 bash setup.sh
 ```
 
-Or, to test the latest development version directly from `main`:
+Or run the latest development version from `main`:
 
 ```bash
 curl -sL https://raw.githubusercontent.com/lebon92/DroidDesk/main/termux-linux-setup.sh -o setup.sh
 bash setup.sh
 ```
 
-The script will:
-1. Detect your device form factor (tablet/phone), SoC, and GPU (ARM Mali vs Qualcomm Adreno)
-2. Pin fast Cloudflare CDN Termux mirrors (IPv4) and update/repair packages
-3. Add and refresh X11 and TUR repositories
-4. Install Termux-X11, XFCE4, official Mesa + `libc++`, and the matching GPU stack (VirGL/ANGLE + `gpu-run` for Mali; Turnip/Zink for Adreno)
-5. Install Firefox, VS Code (`code-oss`), Git, Node.js, Python, and core tools
-6. Set up an Ubuntu PRoot container (`proot-distro 5.4+`, `--shared-tmp`, PulseAudio, `gpu-run`)
-7. Create the Proot App Menu Bridge v4 (with automatic `--no-sandbox` for Chromium/Electron apps)
-8. Apply a tablet/HiDPI-aware dark XFCE4 theme (`144 DPI` on Galaxy Tab, `DejaVu Sans Mono` fix)
-9. Optionally set up TigerVNC for remote access
+At startup, the script prompts you to pick your desktop environment (**XFCE4** is selected by default), then automatically:
+1. Detects your device form factor, SoC, GPU (Mali vs. Adreno), and keyboard locale
+2. Pins fast IPv4 Cloudflare mirrors, repairs `dpkg`, and enables `x11-repo` & `tur-repo`
+3. Installs the `termux-x11-nightly` CLI package, your chosen desktop, Mesa, and the matching GPU stack
+4. Installs Firefox, VS Code (`code-oss`), Git, Node.js, Python, and core utilities
+5. Sets up the Ubuntu PRoot container, PulseAudio, and the PRoot App Menu Bridge
+6. Applies display/theme configuration, desktop shortcuts, and Android home-screen widget shortcuts
+7. Optionally configures TigerVNC for remote access or monitor-bridge output
 
 ### Step 4: Start the Desktop
 
-After installation completes:
+Launch your desktop from Termux:
 
 ```bash
 bash ~/start-x11.sh
 ```
 
-Then open the Termux-X11 app on your device (it launches automatically when available). Your desktop is ready.
+The **Termux:X11** app opens automatically (or switch to it manually if needed).
 
-#### Optional: 1-Tap Android Home-Screen Icon (Termux:Widget)
+---
 
-The setup script automatically creates home-screen launcher scripts and icons inside `~/.shortcuts/` (`Ubuntu Desktop`, `Ubuntu Shell`, and `Stop Linux Desktop`).
+## Shortcuts & Visual Preview
 
-1. Install **Termux:Widget** from **F-Droid** (must match F-Droid Termux's signature).
-2. Allow **Appear on top** (`Display over other apps`) for Termux and Termux:Widget in Android settings.
-3. Long-press your Galaxy Tab / Android home screen → **Widgets → Termux:Widget → Termux Shortcut** → pick **Ubuntu Desktop**.
+### Android Home-Screen Shortcuts (Termux:Widget)
 
-Tapping **Ubuntu Desktop** boots the full XFCE4 + Mali VirGL + Termux:X11 desktop when stopped, or jumps straight back into your live session if it's already running.
+The installer creates 1-tap launcher scripts and custom icons inside `~/.shortcuts/`:
 
-### Step 5: Install Apps Inside Proot
+| Icon | Shortcut | What It Does |
+|---|---|---|
+| <img src="docs/images/icon-ubuntu-desktop.png" width="48" alt="Ubuntu Desktop shortcut icon" /> | **Ubuntu Desktop** | Starts your Linux desktop + Termux:X11 + GPU bridge, or brings a running session back to the foreground |
+| <img src="docs/images/icon-ubuntu-shell.png" width="48" alt="Ubuntu Shell shortcut icon" /> | **Ubuntu Shell** | Opens an interactive Ubuntu PRoot terminal session directly |
+| <img src="docs/images/icon-stop-desktop.png" width="48" alt="Stop Linux Desktop shortcut icon" /> | **Stop Linux Desktop** | Gracefully stops the desktop, PRoot processes, VirGL, PulseAudio, and Termux:X11 |
 
-To install tools that are not in TUR:
+**How to add them to your Android home screen:**
+1. Install **Termux:Widget** from **F-Droid** *(must come from F-Droid to match Termux's signing key)*.
+2. Enable **Appear on top** (*Display over other apps*) for **Termux** and **Termux:Widget** in Android Settings.
+3. Long-press your home screen → **Widgets → Termux:Widget → Termux Shortcut** → select **Ubuntu Desktop** (and optionally **Ubuntu Shell** / **Stop Linux Desktop**).
+
+<!--
+Uncomment once you drop your device screenshots into docs/images/:
+
+![Android Home-Screen Shortcuts](docs/images/android-home-shortcuts.png)
+-->
+
+### In-Desktop Shortcuts
+
+Inside your Linux desktop (`~/Desktop/`), the installer creates shortcuts for:
+- **Firefox** — Native Termux Firefox browser
+- **Files** — Default file manager (`Thunar` / `PCManFM-Qt` / `Caja` / `Dolphin`)
+- **Terminal** — Native Termux terminal (`XFCE Terminal` / `QTerminal` / `MATE Terminal` / `Konsole`)
+- **Linux Container (Ubuntu)** — Opens the Ubuntu PRoot shell (`~/start-proot.sh`)
+- **GPU Test** — Runs `glxinfo` & `glxgears` via `gpu-run` to verify 3D acceleration
+- **Shut Down Desktop** — Safely shuts down the session and returns to Termux
+
+<!--
+Uncomment once you drop your desktop screenshot into docs/images/:
+
+![Linux Desktop & Shortcuts](docs/images/desktop-shortcuts.png)
+-->
+
+---
+
+## Installing Ubuntu Apps (PRoot)
+
+For software not packaged natively in Termux / TUR, install it inside Ubuntu PRoot and sync it to your desktop menu:
 
 ```bash
 bash ~/start-proot.sh
-apt install wireshark    # or any other package
+apt update && apt install wireshark   # or any Ubuntu package
 exit
 bash ~/proot-menu-sync.sh
 ```
 
-The app will appear in your desktop menu automatically.
+Synced apps appear in your desktop application menu prefixed with `[P]`.
 
-## Raspberry Pi Monitor Bridge Setup
-
-If you are using a Raspberry Pi Zero 2W to output to a monitor:
-
-### Step 1: Flash Raspberry Pi OS
-
-Flash standard Raspberry Pi OS to an SD card and boot the Pi.
-
-### Step 2: Install VNC Viewer on the Pi
-
-```bash
-sudo apt update
-sudo apt install realvnc-vnc-viewer
-```
-
-### Step 3: Copy the Launcher Script
-
-Copy `pi-launch_phone.sh` to your Pi:
-
-```bash
-curl -sL https://raw.githubusercontent.com/lebon92/DroidDesk/main/pi-launch_phone.sh -o ~/pi-launch_phone.sh
-chmod +x ~/pi-launch_phone.sh
-```
-
-### Step 4: Connect and Launch
-
-1. Connect the phone to the Pi via USB cable
-2. Enable USB Tethering on the phone
-3. Start VNC on the phone: `bash ~/start-vnc.sh` (in Termux)
-4. Run the bridge script on the Pi:
-
-```bash
-bash ~/pi-launch_phone.sh
-```
-
-The script auto-detects the phone's IP and opens a fullscreen VNC session on the monitor.
-
-### Optional: Auto-Launch on Boot
-
-To make the Pi automatically connect when powered on, add to crontab:
-
-```bash
-crontab -e
-```
-
-Add this line:
-
-```
-@reboot sleep 15 && /home/pi/pi-launch_phone.sh
-```
+---
 
 ## Commands Reference
 
-| Command | What It Does |
+| Command | Description |
 |---|---|
-| `bash ~/start-x11.sh` | Start desktop via Termux-X11 (auto-starts Mali VirGL/ANGLE server when present) |
-| `gpu-run <app>` | Launch a native Termux or Ubuntu PRoot 3D/OpenGL app with Mali VirGL/ANGLE acceleration |
-| `bash ~/start-vnc.sh` | Start desktop via VNC (if installed) |
-| `bash ~/start-proot.sh` | Open Ubuntu PRoot Linux shell (`--shared-tmp`, audio & `gpu-run` ready) |
-| `bash ~/proot-menu-sync.sh` | Sync PRoot apps to desktop menu (`proot-distro 5.4+` & legacy compatible) |
-| `bash ~/stop-linux.sh` | Stop all sessions cleanly (or double-click **Shut Down Desktop** on the desktop) |
+| `bash ~/start-x11.sh` | Start desktop via Termux:X11 (auto-starts Mali VirGL/ANGLE when present) |
+| `gpu-run <app>` | Run a Termux or Ubuntu PRoot OpenGL/3D app with Mali VirGL/ANGLE acceleration |
+| `bash ~/start-proot.sh` | Enter the Ubuntu PRoot shell (`--shared-tmp`, audio, and `gpu-run` configured) |
+| `bash ~/proot-menu-sync.sh` | Sync installed Ubuntu PRoot GUI apps into your desktop menu |
+| `bash ~/stop-linux.sh` | Cleanly shut down all running Linux sessions and background services |
+| `bash ~/uninstall-droiddesk.sh` | Interactive uninstaller for DroidDesk (scripts, shortcuts, optional Ubuntu & packages) |
+| `bash ~/start-vnc.sh` | Start the desktop via TigerVNC on `:1` / port `5901` *(if VNC was enabled)* |
 
-## Notes
+**Useful environment overrides:**
+- `DESKTOP_ENV=xfce4|lxqt|mate|kde bash setup.sh` — Pre-select desktop environment
+- `XKB_LAYOUT=fr bash setup.sh` (or `XKB_LAYOUT=de bash ~/start-x11.sh`) — Override keyboard layout
+- `XFCE_DPI=144 bash setup.sh` — Override display DPI
+- `VIRGL_BACKEND=angle-vulkan|angle-gl|native|off bash ~/start-x11.sh` — Switch Mali VirGL backend
+
+---
+
+## Important Android Setup (Prevent Session Kills)
 
 > [!WARNING]
-> **Disable Child Process in Developer Options**
-> On some Android versions (MIUI, One UI, stock Android 13+), the system may kill Termux background processes and drop your desktop session. To prevent this:
-> 1. Go to **Settings → Developer Options**
-> 2. Find **"Child process"** (may be labeled differently depending on your ROM)
-> 3. Disable child process restrictions for Termux
->
-> Without this, long-running sessions (VNC, Termux-X11) may be killed by the OS without warning.
+> **Disable Phantom / Child Process Restrictions (Android 12–17)**
+> Android (One UI, MIUI, stock Android) aggressively kills background child processes by default, which can suddenly drop Termux:X11 or PRoot sessions (`Process completed (signal 9)`).
 
-- Termux-X11 directly on the device is faster than VNC. Use VNC only when you need monitor output through the Pi bridge or remote access from another device.
-- **ARM Mali (MediaTek Dimensity / Exynos, e.g. Samsung Galaxy Tab S11 Ultra / S10 Ultra):** `termux-linux-setup.sh` detects Mali accurately (never misclassifying Samsung MediaTek/Exynos devices as Adreno), uses official Termux `mesa` (`llvmpipe`/`swrast`) for a crash-free XFCE4 shell, and installs `virglrenderer-android` + `angle-android` so 3D apps can opt into Mali hardware acceleration via `gpu-run <app>` (both in native Termux and inside Ubuntu PRoot). You can override the ANGLE backend with `VIRGL_BACKEND=angle-vulkan|angle-gl|native|off bash ~/start-x11.sh`.
-- **Qualcomm Adreno (Snapdragon):** Uses official Termux `mesa` + `mesa-vulkan-icd-freedreno` (Turnip + Zink) hardware acceleration.
-- **Clean XFCE startup:** The setup script disables `xfce4-power-manager` autostart (Android manages battery and display, so it only logs UPower/DPMS warnings in Termux) and creates `~/.ssh/agent` so `ssh-agent` can start. To re-enable the power manager, delete `~/.config/autostart/xfce4-power-manager.desktop`. Remaining `ConsoleKit`, `system bus`, and `_NET_*` startup messages are harmless.
-- **Web links from Ubuntu open on the Linux desktop:** The setup script installs `/usr/local/bin/xdg-open` inside PRoot, so links opened by tools such as `gh auth login` go to the desktop's Firefox while Termux-X11 is running, and to Android's default browser otherwise. Delete that file to always use Android's browser.
-- **Automatic Citrix Workspace (ARM64) PRoot fixes:** A zero-overhead `dpkg` post-invoke hook (`/usr/local/bin/droiddesk-post-install-fix.sh`) and conditional rules in `proot-menu-sync.sh` stay dormant unless `icaclient` is installed; if a user installs Citrix Workspace for Linux, client license ID, Mozilla SSL CAs, webcam/udev & `/sys` crash guards, MIT-SHM windowed-mode compatibility, WebKitGTK flags, and `.ica` file associations are configured automatically (see [APP_TROUBLESHOOTING.md](APP_TROUBLESHOOTING.md)).
-- **Fast mirrors & IPv4 reliability:** The setup script pins Termux's Cloudflare CDN mirrors (`packages-cf.termux.dev`) with IPv4 and 25s timeouts to avoid stalled community IPv6 mirrors, logs full output to `~/droiddesk-setup.log`, and cleans up cleanly on `Ctrl+C`.
-- **ADB shortcut to disable Android 12–17 child process restrictions & Doze throttling:**
-  ```bash
-  adb shell device_config set_sync_disabled_for_tests persistent
-  adb shell device_config put activity_manager max_phantom_processes 2147483647
-  adb shell settings put global settings_enable_monitor_phantom_procs false
-  adb shell dumpsys deviceidle whitelist +com.termux
-  adb shell dumpsys deviceidle whitelist +com.termux.x11
-  ```
-- The Proot container shares `/tmp` (`--shared-tmp`), X11, VirGL, and PulseAudio (`127.0.0.1`) with the native Termux desktop. Apps installed in Proot render on the same screen.
+**On your device:**
+1. Open **Settings → Developer options**.
+2. Enable **Disable child process restrictions** *(wording varies slightly by Android skin)*.
+3. Set battery usage for **Termux** and **Termux:X11** to **Unrestricted**.
 
-## Credits
+<details>
+<summary>Optional: Apply via ADB from a PC (Android 12–17 & Doze whitelist)</summary>
 
-Created by [orailnoor](https://youtube.com/@orailnoor)
+```bash
+adb shell device_config set_sync_disabled_for_tests persistent
+adb shell device_config put activity_manager max_phantom_processes 2147483647
+adb shell settings put global settings_enable_monitor_phantom_procs false
+adb shell dumpsys deviceidle whitelist +com.termux
+adb shell dumpsys deviceidle whitelist +com.termux.x11
+```
 
-## License and third-party software
+</details>
 
-DroidDesk is independent software licensed under
-[GNU GPL version 3 only](LICENSE). It is not affiliated with or endorsed by
-Termux, Termux:X11, TUR, Canonical, Ubuntu, or other upstream projects.
+---
 
-The Android application incorporates GPL-licensed Termux:X11 components and
-bundles other third-party software under their respective licenses. See:
+## Notes & Troubleshooting
 
-- [Notices and attribution](NOTICE.md)
-- [Third-party software inventory](THIRD_PARTY_NOTICES.md)
-- [Release compliance status](COMPLIANCE.md)
+- **Performance:** Termux:X11 on-device is significantly faster than VNC. Use VNC only for remote access or the Raspberry Pi monitor bridge.
+- **Web links from Ubuntu PRoot:** The installer adds `/usr/local/bin/xdg-open` inside Ubuntu so links opened by CLI tools (e.g. `gh auth login`) open in the Linux desktop's Firefox while Termux:X11 is active, and in Android's browser otherwise. Delete that file inside PRoot if you always want Android's browser.
+- **Clean XFCE startup:** `xfce4-power-manager` autostart is disabled via `~/.config/autostart/xfce4-power-manager.desktop` (Android handles power/display) and `~/.ssh/agent` is pre-created. Delete that file to re-enable the power manager.
+- **Electron / Chromium / VLC / Citrix Workspace fixes:** See [APP_TROUBLESHOOTING.md](APP_TROUBLESHOOTING.md) for `--no-sandbox` details and automatic Citrix Workspace (`icaclient` ARM64) PRoot fixes.
 
-The current compliance checklist includes unresolved source provenance,
-reproducible-build, custom-prefix bootstrap, and wallpaper-license work. Do not
-describe a binary release as fully compliant until the blocking checklist items
-are complete.
+---
+
+## Optional: External Monitor Output
+
+- **Option A — USB-C Display Out (Recommended):** If your tablet or phone supports DisplayPort Alt Mode over USB-C (e.g. Galaxy Tab S11 Ultra, Galaxy Z Fold 7), plug in a USB-C to HDMI adapter or USB-C monitor.
+- **Option B — Raspberry Pi Zero 2W Bridge:** For phones without USB-C video output (USB 2.0 devices), use a Raspberry Pi Zero 2W over USB tethering + VNC.
+
+<details>
+<summary>Raspberry Pi Zero 2W Monitor Bridge Setup</summary>
+
+**Hardware:** Raspberry Pi Zero 2W with Raspberry Pi OS on an SD card, USB-C ↔ Micro-USB cable (or hub), Micro-HDMI to HDMI adapter, keyboard & mouse.
+
+1. On the Raspberry Pi, install a VNC viewer and download the bridge script:
+   ```bash
+   sudo apt update && sudo apt install -y realvnc-vnc-viewer
+   curl -sL https://raw.githubusercontent.com/lebon92/DroidDesk/main/pi-launch_phone.sh -o ~/pi-launch_phone.sh
+   chmod +x ~/pi-launch_phone.sh
+   ```
+2. Connect your phone to the Pi via USB and enable **USB Tethering** on Android.
+3. In Termux on your phone, start VNC:
+   ```bash
+   bash ~/start-vnc.sh
+   ```
+4. On the Pi, launch the bridge (auto-detects the phone's IP and opens fullscreen VNC):
+   ```bash
+   bash ~/pi-launch_phone.sh
+   ```
+5. *(Optional)* Auto-launch on Pi boot by adding this line via `crontab -e`:
+   ```cron
+   @reboot sleep 15 && /home/pi/pi-launch_phone.sh
+   ```
+
+</details>
+
+---
+
+## Uninstalling
+
+### Option A: Complete Removal (Easiest)
+
+If you only installed Termux for DroidDesk:
+1. Stop any active session:
+   ```bash
+   bash ~/stop-linux.sh
+   ```
+2. Open Android **Settings → Apps** and uninstall **Termux**, **Termux:X11**, and (if installed) **Termux:Widget** — or clear **Termux** app storage to start from a clean slate.
+
+### Option B: Uninstall Script (Keep Termux)
+
+The setup script automatically installs an interactive uninstaller at `~/uninstall-droiddesk.sh`. Run it inside **Termux**:
+
+```bash
+bash ~/uninstall-droiddesk.sh
+```
+
+*(You can also run `bash setup.sh --uninstall`, or download and run the standalone uninstaller directly from the latest release:)*
+
+```bash
+curl -sL https://github.com/lebon92/DroidDesk/releases/latest/download/uninstall-droiddesk.sh -o uninstall.sh
+bash uninstall.sh
+```
+
+The uninstaller walks you through:
+1. Stopping any running desktop, PRoot, VirGL, audio, and X11 sessions
+2. Optionally removing the **Ubuntu PRoot container** *(warns before deleting files inside Ubuntu)*
+3. Removing DroidDesk launcher scripts, desktop/widget shortcuts, icons, configs, and `.bashrc` prompt hook
+4. Optionally uninstalling Termux desktop, X11, and GUI packages (`apt autoremove` + `apt clean`)
+
+**Optional CLI flags:**
+- `bash ~/uninstall-droiddesk.sh --yes` — Non-interactive removal (removes DroidDesk files & Ubuntu container, keeps Termux packages)
+- `bash ~/uninstall-droiddesk.sh --keep-ubuntu` — Remove DroidDesk launchers/shortcuts but preserve your Ubuntu PRoot container
+- `bash ~/uninstall-droiddesk.sh --remove-packages` — Also uninstall Termux desktop/GUI packages
+
+Afterwards, you can optionally uninstall **Termux:X11** and **Termux:Widget** from Android Settings.
+
+---
+
+## Credits & License
+
+- **This fork:** [lebon92/DroidDesk](https://github.com/lebon92/DroidDesk)
+- **Upstream project:** [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk) (created by [orailnoor](https://youtube.com/@orailnoor))
+- **Termux:X11 upstream:** [termux/termux-x11](https://github.com/termux/termux-x11)
+
+DroidDesk is independent open-source software licensed under the [GNU GPL version 3 only](LICENSE). It is not affiliated with or endorsed by Termux, Termux:X11, TUR, Canonical, Ubuntu, or Samsung. See [NOTICE.md](NOTICE.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution and third-party license details.
