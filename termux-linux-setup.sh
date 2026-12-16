@@ -190,7 +190,7 @@ run_logged() {
     cat "$step_log" >> "$LOG_FILE" 2>/dev/null || true
     rm -f "$step_log"
     ACTIVE_STEP_LOG=""
-    sync_log
+    [ "$rc" -ne 0 ] && sync_log
     return "$rc"
 }
 
@@ -262,8 +262,24 @@ install_pkg() {
     cat "$step_log" >> "$LOG_FILE" 2>/dev/null || true
     rm -f "$step_log"
     ACTIVE_STEP_LOG=""
-    sync_log
+    [ "$rc" -ne 0 ] && sync_log
     return "$rc"
+}
+
+# Install a group of packages in one apt-get call for speed; fall back one-by-one if the batch fails
+install_pkg_group() {
+    local label="$1"
+    shift
+    local pkgs="$*"
+    if install_pkg "$pkgs" "$label"; then
+        return 0
+    fi
+    echo -e "  ${YELLOW}[!] Batch install failed for '${label}' — retrying packages individually...${NC}"
+    local p failed=0
+    for p in "$@"; do
+        install_pkg "$p" "$p" || failed=1
+    done
+    return "$failed"
 }
 
 # ============== BANNER ==============
@@ -536,8 +552,7 @@ step_repos() {
     echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Adding repositories & refreshing indexes...${NC}"
     echo ""
 
-    install_pkg "x11-repo" "X11 Repository"
-    install_pkg "tur-repo" "TUR Repository"
+    install_pkg_group "X11 & TUR Repositories" x11-repo tur-repo
 
     # Re-pin x11.list / tur.list to reliable CDN mirrors and refresh indexes immediately
     run_logged "Configuring fast X11 & TUR mirrors..." configure_fast_mirrors
@@ -550,11 +565,8 @@ step_x11() {
     echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Installing Termux-X11 & core X utilities...${NC}"
     echo ""
 
-    install_pkg "termux-x11-nightly" "Termux-X11 Display Server"
-    install_pkg "xorg-xrandr" "XRandR"
-    install_pkg "xorg-setxkbmap" "XKB Keyboard Layout Utility"
-    install_pkg "dbus" "D-Bus"
-    install_pkg "xclip" "XClip (clipboard support)"
+    install_pkg_group "Termux-X11 & X11 Core Utilities" \
+        termux-x11-nightly xorg-xrandr xorg-setxkbmap dbus xclip
 }
 
 # ============== STEP 4: DESKTOP ==============
@@ -574,27 +586,18 @@ step_desktop() {
     fi
 
     if [ "$DE_CHOICE" == "1" ]; then
-        install_pkg "xfce4" "XFCE4 Desktop"
-        install_pkg "xfce4-terminal" "XFCE4 Terminal"
-        install_pkg "xfce4-whiskermenu-plugin" "Whisker Menu"
-        install_pkg "xfce4-notifyd" "XFCE Notifications"
-        install_pkg "xfce4-screenshooter" "XFCE Screenshot Tool (Print key)"
-        install_pkg "thunar" "Thunar File Manager"
-        install_pkg "mousepad" "Mousepad Editor"
+        install_pkg_group "XFCE4 Desktop & Core Apps" \
+            xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd \
+            xfce4-screenshooter thunar mousepad
     elif [ "$DE_CHOICE" == "2" ]; then
-        install_pkg "lxqt" "LXQt Desktop"
-        install_pkg "qterminal" "QTerminal"
-        install_pkg "pcmanfm-qt" "PCManFM-Qt"
-        install_pkg "featherpad" "FeatherPad"
+        install_pkg_group "LXQt Desktop & Core Apps" \
+            lxqt qterminal pcmanfm-qt featherpad
     elif [ "$DE_CHOICE" == "3" ]; then
-        install_pkg "mate" "MATE Desktop"
-        install_pkg "mate-tweak" "MATE Tweak"
-        install_pkg "mate-terminal" "MATE Terminal"
+        install_pkg_group "MATE Desktop & Core Apps" \
+            mate mate-tweak mate-terminal
     elif [ "$DE_CHOICE" == "4" ]; then
-        install_pkg "plasma-desktop" "KDE Plasma"
-        install_pkg "konsole" "Konsole"
-        install_pkg "dolphin" "Dolphin"
-        install_pkg "systemsettings" "KDE System Settings"
+        install_pkg_group "KDE Plasma & Core Apps" \
+            plasma-desktop konsole dolphin systemsettings
     fi
 }
 
@@ -606,15 +609,16 @@ step_gpu() {
 
     # Official `mesa` (v26+) already provides llvmpipe, virpipe, and zink.
     # Avoid legacy TUR `mesa-zink` (v22.0.5) which conflicts with and removes official `mesa`.
-    install_pkg "mesa-demos" "Mesa Demos (glxinfo / glxgears)"
-
     if [ "$GPU_DRIVER" == "mali_virgl" ]; then
         # ARM Mali (MediaTek/Exynos): VirGL + Google ANGLE (Vulkan & GLES backends)
-        install_pkg "angle-android" "Google ANGLE (Vulkan/GLES bridge)"
-        install_pkg "virglrenderer-android" "VirGL Renderer Android"
+        install_pkg_group "Mesa Demos, Google ANGLE & VirGL Renderer" \
+            mesa-demos angle-android virglrenderer-android
     elif [ "$GPU_DRIVER" == "freedreno" ]; then
         # Qualcomm Adreno: Turnip ICD (uses vulkan-loader-generic installed in Step 4)
-        install_pkg "mesa-vulkan-icd-freedreno" "Turnip Adreno Vulkan Driver"
+        install_pkg_group "Mesa Demos & Turnip Adreno Vulkan Driver" \
+            mesa-demos mesa-vulkan-icd-freedreno
+    else
+        install_pkg "mesa-demos" "Mesa Demos (glxinfo / glxgears)"
     fi
 }
 
@@ -631,16 +635,8 @@ step_apps() {
     update_progress
     echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Installing Core Apps & Tools...${NC}"
     echo ""
-    install_pkg "firefox" "Firefox Browser"
-    install_pkg "git" "Git"
-    install_pkg "wget" "Wget"
-    install_pkg "curl" "cURL"
-    install_pkg "imagemagick" "ImageMagick (wallpaper)"
-    install_pkg "nodejs" "Node.js"
-    install_pkg "openssh" "OpenSSH"
-    install_pkg "fastfetch" "Fastfetch"
-    install_pkg "htop" "htop"
-    install_pkg "code-oss" "VS Code (Code-OSS)"
+    install_pkg_group "Core Apps & Tools (Firefox, VS Code, Git, Node.js...)" \
+        firefox git wget curl imagemagick nodejs openssh fastfetch htop code-oss
 }
 
 # ============== STEP 8: PYTHON ==============
@@ -648,8 +644,7 @@ step_python() {
     update_progress
     echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Installing Python...${NC}"
     echo ""
-    install_pkg "python" "Python 3"
-    install_pkg "python-pip" "pip"
+    install_pkg_group "Python 3 & pip" python python-pip
 }
 
 # ============== STEP 9: PROOT CONTAINER ==============
@@ -658,8 +653,7 @@ step_proot() {
     echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Setting up PRoot Container (${PROOT_LABEL})...${NC}"
     echo ""
 
-    install_pkg "proot" "PRoot"
-    install_pkg "proot-distro" "Proot-Distro Manager"
+    install_pkg_group "PRoot & Proot-Distro" proot proot-distro
 
     echo ""
     echo -e "  ${GREEN}[+] Proot distro: ${PROOT_LABEL}${NC}"
@@ -696,6 +690,7 @@ apt-get -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install -y --
     mesa-utils libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libgles2 libvulkan1 mesa-vulkan-drivers \
     dbus-x11 x11-xserver-utils \
     sudo curl wget git htop nano
+apt-get clean
 BOOTEOF
     chmod +x "$bootstrap_host"
     run_logged "Bootstrapping ${PROOT_LABEL} packages (Mesa, D-Bus, tools)..." \
@@ -1072,7 +1067,12 @@ fi
 
 mkdir -p "$BRIDGE_DIR" "$WRAPPER_DIR"
 
-if ! "$PROOT_BIN" login "$PROOT_DISTRO" -- which dbus-run-session >/dev/null 2>&1; then
+GPU_IS_ADRENO="false"
+if [ -e "/dev/kgsl-3d0" ] && grep -q 'GALLIUM_DRIVER=zink' "$HOME/.config/linux-gpu.sh" 2>/dev/null; then
+    GPU_IS_ADRENO="true"
+fi
+
+if [ ! -x "$PROOT_ROOTFS/usr/bin/dbus-run-session" ] && [ ! -x "$PROOT_ROOTFS/bin/dbus-run-session" ]; then
     echo "[*] Installing dbus-x11 in proot..."
     "$PROOT_BIN" login "$PROOT_DISTRO" -- apt-get install -y -q dbus-x11 >/dev/null 2>&1 || true
 fi
@@ -1124,7 +1124,9 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
         USE_GPU_RUN="true"
     fi
 
-    if [ "$USE_GPU_RUN" = "true" ]; then
+    if [ "$GPU_IS_ADRENO" = "true" ] && [ "$USE_CITRIX_BINDS" != "true" ]; then
+        PROOT_LAUNCH_CMD="export GALLIUM_DRIVER=zink MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2 TU_DEBUG=noconform; dbus-run-session $APP_CMD"
+    elif [ "$USE_GPU_RUN" = "true" ]; then
         PROOT_LAUNCH_CMD="if [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD; else dbus-run-session $APP_CMD; fi"
     else
         PROOT_LAUNCH_CMD="export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD"
@@ -1182,6 +1184,8 @@ if [ "\$EXIT_CODE" -ne 0 ]; then
 fi
 WRAPEOF
     else
+        ADRENO_BIND_ARG=""
+        [ "$GPU_IS_ADRENO" = "true" ] && ADRENO_BIND_ARG="--bind /dev/kgsl-3d0:/dev/kgsl-3d0"
         cat > "$wrapper" << WRAPEOF
 #!/data/data/com.termux/files/usr/bin/bash
 PROOT_BIN="${PROOT_BIN}"
@@ -1191,7 +1195,7 @@ LOG="\$TERMUX_TMP/proot-${appname}.log"
 
 {
 echo "[+] Launching ${appname} at \$(date)"
-"\$PROOT_BIN" login "\$PROOT_DISTRO" --shared-tmp -- /bin/bash -s << 'PROOTCMD'
+"\$PROOT_BIN" login "\$PROOT_DISTRO" --shared-tmp ${ADRENO_BIND_ARG} -- /bin/bash -s << 'PROOTCMD'
 export DISPLAY=:0
 export PULSE_SERVER=127.0.0.1
 export XDG_RUNTIME_DIR=/tmp
@@ -2237,17 +2241,23 @@ SCREEN_RES=$(xrandr 2>/dev/null | awk '/ connected/{match($0, /[0-9]+x[0-9]+/); 
 SCREEN_W="${SCREEN_RES%x*}"
 SCREEN_H="${SCREEN_RES#*x}"
 MAX_DIM=""
+MIN_DIM=""
 if [[ "$SCREEN_W" =~ ^[0-9]+$ ]] && [[ "$SCREEN_H" =~ ^[0-9]+$ ]]; then
     if [ "$SCREEN_W" -ge "$SCREEN_H" ]; then
         MAX_DIM="$SCREEN_W"
+        MIN_DIM="$SCREEN_H"
     else
         MAX_DIM="$SCREEN_H"
+        MIN_DIM="$SCREEN_W"
     fi
 fi
 
 RUNTIME_PROFILE="$UI_PROFILE"
 if [ "$UI_USER_OVERRIDDEN" != "true" ] && [ -n "$MAX_DIM" ]; then
-    if [ "$MAX_DIM" -le 1400 ] || [ "$UI_PROFILE" = "phone" ]; then
+    # Keep standard phones & folded cover screens (short side < 1400px) compact,
+    # while allowing unfolded foldables (e.g. Z Fold 7 ~2184x1968) and 1440p/4K monitors
+    # to step up to tablet sizing cleanly.
+    if [ "$MAX_DIM" -le 1400 ] || { [ "$UI_PROFILE" = "phone" ] && [ "$MIN_DIM" -lt 1400 ]; }; then
         RUNTIME_PROFILE="phone"
         PANEL1_SIZE=44
         PANEL1_ICON_SIZE=28
@@ -2257,7 +2267,7 @@ if [ "$UI_USER_OVERRIDDEN" != "true" ] && [ -n "$MAX_DIM" ]; then
         PANEL_FONT_PT="11pt"
         PANEL_BTN_PAD="4px 8px"
         CURSOR_SIZE=24
-    elif [ "$MAX_DIM" -lt 2500 ]; then
+    elif [ "$MAX_DIM" -lt 2500 ] || [ "$UI_PROFILE" = "phone" ]; then
         RUNTIME_PROFILE="tablet"
         PANEL1_SIZE=58
         PANEL1_ICON_SIZE=36
@@ -2495,36 +2505,49 @@ Type=Application
 Terminal=false
 EOF
 
-    cat > ~/bin/test-mali-gpu.sh << 'TESTEOF'
+    cat > ~/bin/test-mali-gpu.sh << TESTEOF
 #!/data/data/com.termux/files/usr/bin/bash
-TERMUX_TMP="${TMPDIR:-/data/data/com.termux/files/usr/tmp}"
-echo "=== 1. Default Desktop Renderer ==="
-glxinfo -B 2>/dev/null | grep -E "OpenGL vendor|OpenGL renderer|OpenGL version" || echo "(glxinfo not available)"
-echo ""
-echo "=== 2. Hardware Accel (gpu-run / VirGL + ANGLE) ==="
-ACCEL_OUT=$(gpu-run glxinfo -B 2>&1 | grep -E "OpenGL vendor|OpenGL renderer|OpenGL version" || true)
-if [ -n "$ACCEL_OUT" ]; then
-    echo "$ACCEL_OUT"
-else
-    echo "(VirGL/ANGLE did not return a GL context)"
-fi
-if echo "$ACCEL_OUT" | grep -qi "llvmpipe" || [ -z "$ACCEL_OUT" ]; then
+TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
+GPU_DRIVER="${GPU_DRIVER}"
+
+if [ "\$GPU_DRIVER" = "freedreno" ]; then
+    echo "=== Qualcomm Adreno Hardware Renderer (Turnip + Zink) ==="
+    glxinfo -B 2>/dev/null | grep -E "OpenGL vendor|OpenGL renderer|OpenGL version" || echo "(glxinfo not available)"
     echo ""
-    echo "[!] Note: VirGL backend may need switching on some Mali drivers."
-    echo "    Try restarting X11 with: VIRGL_BACKEND=angle-gl bash ~/start-x11.sh"
-    echo "    or:                      VIRGL_BACKEND=native bash ~/start-x11.sh"
-    [ -s "$TERMUX_TMP/virgl.log" ] && { echo "    --- Last virgl.log lines ---"; tail -n 6 "$TERMUX_TMP/virgl.log" | sed 's/^/    | /'; }
+    read -r -p "Press Enter to launch glxgears (close window to exit)..."
+    glxgears
+else
+    echo "=== 1. Default Desktop Renderer ==="
+    glxinfo -B 2>/dev/null | grep -E "OpenGL vendor|OpenGL renderer|OpenGL version" || echo "(glxinfo not available)"
+    echo ""
+    echo "=== 2. Hardware Accel (gpu-run / VirGL + ANGLE) ==="
+    ACCEL_OUT=\$(gpu-run glxinfo -B 2>&1 | grep -E "OpenGL vendor|OpenGL renderer|OpenGL version" || true)
+    if [ -n "\$ACCEL_OUT" ]; then
+        echo "\$ACCEL_OUT"
+    else
+        echo "(VirGL/ANGLE did not return a GL context)"
+    fi
+    if echo "\$ACCEL_OUT" | grep -qi "llvmpipe" || [ -z "\$ACCEL_OUT" ]; then
+        echo ""
+        echo "[!] Note: VirGL backend may need switching on some Mali drivers."
+        echo "    Try restarting X11 with: VIRGL_BACKEND=angle-gl bash ~/start-x11.sh"
+        echo "    or:                      VIRGL_BACKEND=native bash ~/start-x11.sh"
+        [ -s "\$TERMUX_TMP/virgl.log" ] && { echo "    --- Last virgl.log lines ---"; tail -n 6 "\$TERMUX_TMP/virgl.log" | sed 's/^/    | /'; }
+    fi
+    echo ""
+    read -r -p "Press Enter to launch glxgears with gpu-run (close window to exit)..."
+    gpu-run glxgears
 fi
-echo ""
-read -p "Press Enter to launch glxgears with gpu-run (close window to exit)..."
-gpu-run glxgears
 TESTEOF
     chmod +x ~/bin/test-mali-gpu.sh
+
+    local gpu_test_comment="Verify VirGL/ANGLE acceleration with glxinfo & glxgears"
+    [ "$GPU_DRIVER" = "freedreno" ] && gpu_test_comment="Verify Adreno Turnip + Zink acceleration with glxinfo & glxgears"
 
     cat > ~/Desktop/GPU-Test.desktop << EOF
 [Desktop Entry]
 Name=GPU Test
-Comment=Verify VirGL/ANGLE acceleration with glxinfo & glxgears
+Comment=${gpu_test_comment}
 Exec=${term_cmd} -e ${HOME}/bin/test-mali-gpu.sh
 Icon=video-display
 Type=Application
@@ -2654,10 +2677,31 @@ step_vnc_optional() {
 
     if [[ "$VNC_ANSWER" =~ ^[Yy]$ ]]; then
         VNC_ENABLED=true
-        read -p "  VNC password [default: 123456]: " VNC_PASS_IN
-        VNC_PASS="${VNC_PASS_IN:-123456}"
-        read -p "  Resolution [default: 1920x1200]: " VNC_GEO_IN
+        VNC_PASS=""
+        VNC_PASS_GENERATED=false
+        while true; do
+            read -r -s -p "  VNC password (min 6 chars, Enter to auto-generate): " VNC_PASS_IN
+            echo ""
+            if [ -z "$VNC_PASS_IN" ]; then
+                VNC_PASS=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 10 || true)
+                [ "${#VNC_PASS}" -lt 8 ] && VNC_PASS="dd$(date +%s | tail -c 7)x"
+                VNC_PASS_GENERATED=true
+                break
+            elif [ "${#VNC_PASS_IN}" -ge 6 ]; then
+                VNC_PASS="$VNC_PASS_IN"
+                break
+            else
+                echo -e "  ${RED}[!] Password must be at least 6 characters (required by TigerVNC).${NC}"
+            fi
+        done
+
+        read -r -p "  Resolution [default: 1920x1200]: " VNC_GEO_IN
         VNC_GEOMETRY="${VNC_GEO_IN:-1920x1200}"
+        read -r -p "  Allow remote/LAN/USB-tether VNC access (needed for Pi bridge)? (y/N): " VNC_REMOTE_IN
+        VNC_LOCALHOST="yes"
+        if [[ "${VNC_REMOTE_IN:-N}" =~ ^[Yy]$ ]]; then
+            VNC_LOCALHOST="no"
+        fi
         VNC_DISPLAY=":1"
 
         install_pkg "tigervnc" "TigerVNC Server"
@@ -2678,6 +2722,16 @@ step_vnc_optional() {
         cat > ~/.vnc/xstartup << VNCSTARTUP
 #!/data/data/com.termux/files/usr/bin/bash
 source ~/.config/linux-gpu.sh 2>/dev/null || true
+if command -v setxkbmap >/dev/null 2>&1; then
+    LAUNCH_XKB_LAYOUT="\${XKB_LAYOUT:-${XKB_LAYOUT:-us}}"
+    LAUNCH_XKB_VARIANT="\${XKB_VARIANT:-${XKB_VARIANT}}"
+    if [ -n "\$LAUNCH_XKB_VARIANT" ]; then
+        setxkbmap -model pc105 -layout "\$LAUNCH_XKB_LAYOUT" -variant "\$LAUNCH_XKB_VARIANT" >/dev/null 2>&1 || true
+    else
+        setxkbmap -model pc105 -layout "\$LAUNCH_XKB_LAYOUT" >/dev/null 2>&1 || true
+    fi
+fi
+[ -f "\$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge "\$HOME/.Xresources" >/dev/null 2>&1 || true
 ${VNC_ENV:+${VNC_ENV}
 }${VNC_EXEC}
 VNCSTARTUP
@@ -2686,6 +2740,8 @@ VNCSTARTUP
         cat > ~/start-vnc.sh << VNCEOF
 #!/data/data/com.termux/files/usr/bin/bash
 TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
+VNC_LOCALHOST="${VNC_LOCALHOST}"
+[ "\${VNC_ALLOW_REMOTE:-0}" = "1" ] && VNC_LOCALHOST="no"
 pkill -9 -f "termux.x11" 2>/dev/null || true
 vncserver -kill ${VNC_DISPLAY} 2>/dev/null || true
 rm -f "\$TERMUX_TMP/.X1-lock" "\$TERMUX_TMP/.X11-unix/X1" 2>/dev/null || true
@@ -2698,17 +2754,23 @@ pulseaudio --start --exit-idle-time=-1 --load="module-aaudio-sink" >/dev/null 2>
 pactl load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1 >/dev/null 2>&1 || true
 export PULSE_SERVER=127.0.0.1
 
-vncserver -localhost no -geometry ${VNC_GEOMETRY} -depth 24 ${VNC_DISPLAY}
-DEVICE_IP=\$(ip -4 addr show wlan0 2>/dev/null | grep -oE 'inet [0-9.]+' | awk '{print \$2}' | head -1)
+vncserver -localhost "\$VNC_LOCALHOST" -geometry ${VNC_GEOMETRY} -depth 24 ${VNC_DISPLAY}
 echo ""
 echo "=============================================="
-echo "  VNC Ready:"
+echo "  VNC Ready (localhost=\${VNC_LOCALHOST}):"
 echo "    Local   : 127.0.0.1:5901"
-[ -n "\$DEVICE_IP" ] && echo "    Network : \${DEVICE_IP}:5901"
+if [ "\$VNC_LOCALHOST" = "no" ]; then
+    ip -4 -o addr show scope global 2>/dev/null | awk '{split(\$4, a, "/"); printf "    %-8s: %s:5901\n", \$2, a[1]}'
+else
+    echo "    (Tip: use VNC_ALLOW_REMOTE=1 bash ~/start-vnc.sh for LAN/Pi bridge)"
+fi
 echo "=============================================="
 VNCEOF
         chmod +x ~/start-vnc.sh
-        echo -e "  ${GREEN}[+]${NC} Created ~/start-vnc.sh"
+        echo -e "  ${GREEN}[+]${NC} Created ~/start-vnc.sh (localhost=${VNC_LOCALHOST})"
+        if [ "$VNC_PASS_GENERATED" = true ]; then
+            echo -e "  ${YELLOW}[!] Generated VNC password: ${WHITE}${VNC_PASS}${NC} (save this — stored hashed in ~/.vnc/passwd)"
+        fi
     else
         echo -e "  [*] Skipping VNC."
     fi
@@ -2736,9 +2798,15 @@ COMPLETE
     echo -e "  ${GREEN}1. Start Desktop via Termux-X11:${NC}"
     echo -e "     ${WHITE}bash ~/start-x11.sh${NC}"
     echo ""
-    echo -e "  ${GREEN}2. Test Mali 3D acceleration (inside desktop terminal):${NC}"
-    echo -e "     ${WHITE}gpu-run glxinfo -B${NC}"
-    echo -e "     ${WHITE}gpu-run glxgears${NC}"
+    if [ "$GPU_DRIVER" = "freedreno" ]; then
+        echo -e "  ${GREEN}2. Test Adreno Turnip + Zink 3D acceleration (inside desktop terminal):${NC}"
+        echo -e "     ${WHITE}glxinfo -B${NC}"
+        echo -e "     ${WHITE}glxgears${NC}"
+    else
+        echo -e "  ${GREEN}2. Test Mali 3D acceleration (inside desktop terminal):${NC}"
+        echo -e "     ${WHITE}gpu-run glxinfo -B${NC}"
+        echo -e "     ${WHITE}gpu-run glxgears${NC}"
+    fi
     echo ""
     echo -e "  ${GREEN}3. Open Ubuntu PRoot container:${NC}"
     echo -e "     ${WHITE}bash ~/start-proot.sh${NC}"
@@ -2801,6 +2869,8 @@ main() {
     step_shortcuts
 
     step_vnc_optional
+
+    run_logged "Cleaning Termux apt package cache..." apt_noninteractive clean || true
 
     BASHRC="$HOME/.bashrc"
     if ! grep -q "SETUP_USERNAME_PROMPT" "$BASHRC" 2>/dev/null; then

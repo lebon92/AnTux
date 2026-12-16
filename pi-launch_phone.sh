@@ -9,12 +9,25 @@ set -u
 echo "Starting Android Display Bridge..."
 
 # 1. Loop until the tethered Android gateway is detected (max 30 seconds)
+# Prefer USB tethering interfaces (usb*, rndis*, enx*) so Wi-Fi on the Pi does not hijack detection.
+detect_phone_ip() {
+    local iface gw
+    for iface in $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | grep -E '^(usb|rndis|enx)' || true); do
+        gw="$(ip -4 route show dev "$iface" 2>/dev/null | awk '/default via/{print $3; exit}')"
+        if [ -n "$gw" ]; then
+            echo "$gw"
+            return 0
+        fi
+    done
+    ip -4 route show default 2>/dev/null | awk '{print $3; exit}'
+}
+
 MAX_RETRIES=30
 RETRY_COUNT=0
 DEVICE_IP=""
 
 while [ "$RETRY_COUNT" -lt "$MAX_RETRIES" ]; do
-    DEVICE_IP="$(ip -4 route show default 2>/dev/null | awk '{print $3; exit}')"
+    DEVICE_IP="$(detect_phone_ip)"
 
     if [ -n "$DEVICE_IP" ]; then
         echo "[+] Device detected at IP: $DEVICE_IP"

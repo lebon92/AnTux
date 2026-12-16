@@ -250,9 +250,9 @@ adb shell dumpsys deviceidle whitelist +com.termux.x11
    chmod +x ~/pi-launch_phone.sh
    ```
 2. Connect your phone to the Pi via USB and enable **USB Tethering** on Android.
-3. In Termux on your phone, start VNC:
+3. In Termux on your phone, start VNC (allow remote/USB-tether connections):
    ```bash
-   bash ~/start-vnc.sh
+   VNC_ALLOW_REMOTE=1 bash ~/start-vnc.sh
    ```
 4. On the Pi, launch the bridge (auto-detects the phone's IP and opens fullscreen VNC):
    ```bash
