@@ -37,6 +37,10 @@ jobs:
               ("proot-menu-sync.sh", "cat > ~/proot-menu-sync.sh << 'SYNCEOF'\n", "\nSYNCEOF\n"),
               ("xfce-first-run.sh", "cat > ~/.config/xfce-first-run.sh << 'FREOF'\n", "\nFREOF\n"),
               ("uninstall-droiddesk.sh (embedded)", "cat > ~/uninstall-droiddesk.sh << 'UNINSTEOF'\n", "\nUNINSTEOF\n"),
+              ("Ubuntu gpu-run", "cat > /usr/local/bin/gpu-run << 'PGPURUN'\n", "\nPGPURUN\n"),
+              ("Ubuntu gpu-env.sh", "cat > /usr/local/lib/droiddesk/gpu-env.sh << 'PGPUENV'\n", "\nPGPUENV\n"),
+              ("Ubuntu mali-panvk", "cat > /usr/local/bin/mali-panvk << 'PMALIPANVK'\n", "\nPMALIPANVK\n"),
+              ("Ubuntu xdg-open", "cat > /usr/local/bin/xdg-open << 'PXDGOPEN'\n", "\nPXDGOPEN\n"),
           ]:
               i1 = src.index(start) + len(start)
               i2 = src.index(end, i1)
@@ -141,6 +145,27 @@ jobs:
               e = pi_src.index("\n}\n", s) + 3
               ip_out = subprocess.check_output(["bash", "-c", pi_src[s:e] + "\ndetect_phone_ip\n"], env=env_p, text=True).strip()
               assert ip_out == "192.168.42.129", f"Expected 192.168.42.129, got {ip_out!r}"
+
+              # 5. mali-panvk is off by default and refuses devices without a Mali GPU
+              def embedded(start, end):
+                  i1 = src.index(start) + len(start)
+                  return src[i1:src.index(end, i1)] + "\n"
+              gdir = tempfile.mkdtemp(dir=tmp)
+              genv = os.path.join(gdir, "gpu-env.sh")
+              tool = os.path.join(gdir, "mali-panvk")
+              open(genv, "w").write(embedded("cat > /usr/local/lib/droiddesk/gpu-env.sh << 'PGPUENV'\n", "\nPGPUENV\n"))
+              open(tool, "w").write(embedded("cat > /usr/local/bin/mali-panvk << 'PMALIPANVK'\n", "\nPMALIPANVK\n"))
+              env_g = os.environ.copy()
+              env_g["DROIDDESK_PANVK_DIR"] = os.path.join(gdir, "driver")
+              env_g["DROIDDESK_GPU_ENV"] = genv
+              out = subprocess.check_output(
+                  ["bash", "-c", f'. "{genv}"; echo "$DROIDDESK_GPU_ACTIVE|$GALLIUM_DRIVER|${{VK_DRIVER_FILES:-none}}"'],
+                  env=env_g, text=True).strip()
+              assert out == "software|llvmpipe|none", f"Unexpected default GPU settings: {out!r}"
+              assert "disabled" in subprocess.check_output(["bash", tool, "status"], env=env_g, text=True)
+              if not os.path.exists("/dev/mali0"):
+                  assert subprocess.run(["bash", tool, "enable"], env=env_g, capture_output=True).returncode != 0
+                  assert not os.path.exists(env_g["DROIDDESK_PANVK_DIR"])
 
               print("OK: all smoke tests passed")
           finally:

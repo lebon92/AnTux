@@ -178,12 +178,50 @@ Synced apps appear in your desktop application menu prefixed with `[P]`.
 
 ---
 
+## ALPHA: Mali GPU for All Ubuntu Apps (mali-panvk)
+
+> [!WARNING]
+> Experimental and **off by default**. A GPU driver fault can freeze or restart your device, so save your work first. Tested only on the Galaxy Tab S11 Ultra (Mali-G925).
+
+On ARM Mali, Ubuntu apps normally use software rendering, or VirGL when started with `gpu-run`. The open [mali-panvk](https://github.com/JimVulkan/mali-panvk) Vulkan driver, with Mesa's Zink on top, can run **every Ubuntu app** on the GPU without starting them one by one.
+
+This is only in the alpha pre-release. In **Termux** (with the desktop stopped), run:
+
+```bash
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.8-alpha.1/termux-linux-setup.sh -o setup-alpha.sh
+bash setup-alpha.sh
+```
+
+Then open the Ubuntu shell (`bash ~/start-proot.sh`) and choose:
+
+```bash
+mali-panvk enable     # download, check, and turn on
+mali-panvk test       # draw three test scenes and look for GPU errors
+mali-panvk disable    # back to software rendering + VirGL
+```
+
+Open a new Ubuntu shell (or restart the app) after switching. `mali-panvk status` shows the current state and `mali-panvk remove` deletes the driver.
+
+- To turn it on during installation: `DROIDDESK_MALI_PANVK=1 bash setup-alpha.sh`
+- To pick a driver for one app: `DROIDDESK_GPU=panvk|virgl|software gpu-run <app>`
+- The Termux desktop and Termux apps are not affected; they stay on llvmpipe and VirGL.
+
+Measured on the Galaxy Tab S11 Ultra with `glmark2` in a 1280x720 window (frames per second, higher is better):
+
+| Scene | Software | VirGL (`gpu-run`) | mali-panvk |
+|---|---|---|---|
+| `refract` | 12 | 60–74 | 237–391 |
+| `terrain` | 4 | 45–53 | 135–220 |
+
+---
+
 ## Commands Reference
 
 | Command | Description |
 |---|---|
 | `bash ~/start-x11.sh` | Start desktop via Termux:X11 (auto-starts Mali VirGL/ANGLE when present) |
 | `gpu-run <app>` | Run a Termux or Ubuntu PRoot OpenGL/3D app with Mali VirGL/ANGLE acceleration |
+| `mali-panvk enable` / `disable` / `test` | **Alpha**, inside Ubuntu: run all Ubuntu apps on the ARM Mali GPU |
 | `bash ~/start-proot.sh` | Enter the Ubuntu PRoot shell (`--shared-tmp`, audio, and `gpu-run` configured) |
 | `bash ~/proot-menu-sync.sh` | Sync installed Ubuntu PRoot GUI apps into your desktop menu |
 | `bash ~/stop-linux.sh` | Cleanly shut down all running Linux sessions and background services |
@@ -197,6 +235,7 @@ Synced apps appear in your desktop application menu prefixed with `[P]`.
 - `VIRGL_BACKEND=angle-vulkan|angle-gl|native|off bash ~/start-x11.sh` — Switch Mali VirGL backend
 - `DROIDDESK_SKIP_OVERLAY_PROMPT=1 bash setup.sh` — Skip Android "Display over other apps" settings prompt
 - `DROIDDESK_SKIP_PROOT_UPGRADE=1 bash setup.sh` — Skip automatic `apt-get upgrade` inside Ubuntu PRoot
+- `DROIDDESK_MALI_PANVK=1 bash setup.sh` — **Alpha**, ARM Mali only: enable `mali-panvk` for Ubuntu apps during setup
 
 ---
 

@@ -25,6 +25,16 @@ Relevant upstream projects include:
 - PRoot-Distro: <https://github.com/termux/proot-distro>
 - Ubuntu licensing & copyright: <https://ubuntu.com/legal/intellectual-property-policy>
 
+### Optional: mali-panvk (alpha, off by default)
+
+Only when the device owner runs `mali-panvk enable` (or sets
+`DROIDDESK_MALI_PANVK=1`), DroidDesk downloads a prebuilt Vulkan driver from
+<https://github.com/JimVulkan/mali-panvk> (a subset of Mesa with changes by
+JimVulkan, MIT license; other components are listed in its notices). DroidDesk
+does not redistribute it. It changes six bytes of the downloaded copy so that
+Mesa's fallback is used on Android kernels without dma-buf sync-file support.
+The driver's `NOTICE.txt` is kept in `/usr/local/lib/droiddesk/mali-panvk/`.
+
 ## No endorsement
 
 Third-party project and product names are descriptive references only.

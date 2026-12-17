@@ -6,6 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v1.3.1-lebon92.8-alpha.1] - 2026-12-17
+
+Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Galaxy Tab S11 Ultra (Mali-G925), including a 12-minute run with two GPU apps at once (no GPU errors).
+
+### Added
+- **ALPHA, off by default:** `mali-panvk enable|disable|status|test|remove` inside Ubuntu PRoot. It runs all Ubuntu OpenGL/Vulkan apps on ARM Mali through the open [mali-panvk](https://github.com/JimVulkan/mali-panvk) driver v1.7.0 + Mesa Zink, without starting each app with `gpu-run`. The driver is downloaded from its GitHub release, checked against pinned SHA-256 checksums, and enabled only if the GPU answers.
+- `DROIDDESK_MALI_PANVK=1 bash setup.sh` installs and enables it during setup (ignored on devices without an ARM Mali GPU).
+- `DROIDDESK_GPU=panvk|virgl|software gpu-run <app>` picks the driver for a single Ubuntu app.
+- **GPU Test** shortcut also tests mali-panvk when it is enabled.
+- CI checks for the scripts generated inside Ubuntu.
+
+### Changed
+- Ubuntu shells and `[P]` menu apps on Mali read their GPU settings from `/usr/local/lib/droiddesk/gpu-env.sh`. Without `mali-panvk enable`, they use software rendering as before. Citrix always stays on software rendering.
+- Ubuntu's `gpu-run` keeps using an optional local `/usr/local/lib/droiddesk/virgl-hidden-window-fix.so` if you have one.
+
+### Fixed
+- `xdg-open` in Ubuntu no longer passes Ubuntu-only driver settings to Termux's Firefox.
+
+### Known issues
+- A GPU driver fault can freeze or restart the device. Reboots have been reported with PanVK drivers on some Mali-G615 devices.
+- Not tested yet: other Mali GPUs, Blender, games, and Chromium/Electron apps.
+- `glxgears` is slower with mali-panvk than with VirGL, although newer-style OpenGL apps are faster. Use `mali-panvk test` to measure.
+
+---
+
 ## [v1.3.1-lebon92.7] - 2026-12-16
 
 ### Added
