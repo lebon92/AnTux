@@ -213,6 +213,19 @@ Measured on the Galaxy Tab S11 Ultra with `glmark2` in a 1280x720 window (frames
 | `refract` | 12 | 60–76 | 210–222 |
 | `terrain` | 4 | 45–55 | 155–157 |
 
+**Blender 5.0.1** (from Ubuntu's `apt`) starts and runs with mali-panvk. It refuses to start with VirGL. Measured on the same tablet in a 1920x1080 window:
+
+| | Software | mali-panvk (OpenGL) | mali-panvk (Blender's Vulkan mode) |
+|---|---|---|---|
+| Orbiting, solid view | 4 fps | 26 fps | 44 fps |
+| Orbiting, rendered view | 1.4 fps | 11 fps | 23 fps |
+| One 1280x720 EEVEE image | 16.2 s | 2.2 s | 2.9 s |
+
+> [!IMPORTANT]
+> **EEVEE images can be missing shadows with mali-panvk.** In OpenGL mode, detailed objects cast no shadow. In Vulkan mode (`gpu-run blender --gpu-backend vulkan`), no object does. This also happens with the unmodified driver. For final images, use the **Cycles** renderer on the CPU, or start Blender with `DROIDDESK_GPU=software gpu-run blender`.
+
+Some names and icons in Blender's window can be blank at startup. They come back when that part of the window is redrawn.
+
 ---
 
 ## Commands Reference

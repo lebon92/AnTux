@@ -20,6 +20,12 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Replaces alpha.1.
 ### Upgrading from alpha.1
 - Run the alpha.2 setup script, then `mali-panvk enable` in Ubuntu. It replaces the alpha.1 driver.
 
+### Known issues
+Found after the release, with Blender 5.0.1 on the Galaxy Tab S11 Ultra:
+- **EEVEE images can be missing shadows with `mali-panvk`.** In OpenGL mode, detailed objects cast no shadow; in Blender's Vulkan mode, no object does. The unmodified driver does the same. Use Cycles on the CPU or software rendering for final images.
+- Some names and icons in Blender's window can be blank at startup until that part is redrawn.
+- Blender 5 refuses to start with VirGL (`DROIDDESK_GPU=virgl`, or `gpu-run` without `mali-panvk`).
+
 ---
 
 ## [v1.3.1-lebon92.8-alpha.1] - 2026-12-17
