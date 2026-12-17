@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v1.3.1-lebon92.8-alpha.2] - 2026-12-17
+
+Alpha pre-release from the `alpha/mali-panvk` branch. Replaces alpha.1.
+
+### Fixed
+- **Black flashes and half-drawn frames with `mali-panvk`.** Termux:X11 does not wait for the GPU before showing a frame, and the driver only waited by itself in one of its display modes. It now waits in all of them. On the Galaxy Tab S11 Ultra, flickering frames in a captured test went from 206 of 242 to 0 of 280.
+
+### Changed
+- `mali-panvk test` asks you to watch the picture, because it can only detect GPU errors and speed by itself. In alpha.1 it reported "Passed" while the window was flickering.
+- Corrected the speed figures in the README. The alpha.1 figures were higher because they came from the flickering driver.
+
+### Upgrading from alpha.1
+- Run the alpha.2 setup script, then `mali-panvk enable` in Ubuntu. It replaces the alpha.1 driver.
+
+---
+
 ## [v1.3.1-lebon92.8-alpha.1] - 2026-12-17
 
 Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Galaxy Tab S11 Ultra (Mali-G925), including a 12-minute run with two GPU apps at once (no GPU errors).
@@ -25,6 +41,7 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 - `xdg-open` in Ubuntu no longer passes Ubuntu-only driver settings to Termux's Firefox.
 
 ### Known issues
+- Windows using `mali-panvk` can flicker black (fixed in alpha.2).
 - A GPU driver fault can freeze or restart the device. Reboots have been reported with PanVK drivers on some Mali-G615 devices.
 - Not tested yet: other Mali GPUs, Blender, games, and Chromium/Electron apps.
 - `glxgears` is slower with mali-panvk than with VirGL, although newer-style OpenGL apps are faster. Use `mali-panvk test` to measure.

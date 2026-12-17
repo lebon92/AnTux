@@ -860,12 +860,19 @@ ZIP_URL="https://github.com/JimVulkan/mali-panvk/releases/download/${RELEASE}/${
 ZIP_SHA256="43870eb5c6ec0ec22627ccb41f77fdce77c1f0ab3d19b0dd2fb87ecf6906ff40"
 DRIVER_SHA256="b310bde222de2795527321d30383aa7af252069a32de26c3117257270f0e3e70"
 
-# Android kernels can answer Mesa's dma-buf sync-file requests with EINVAL, which Mesa treats as
-# fatal, so windows freeze. These are the six places where the driver loads those two request
-# numbers. Changing one byte in each makes them numbers the kernel does not know: it then answers
-# ENOTTY and Mesa uses its own fallback. No LD_PRELOAD, so Termux programs are not affected.
-PATCH_OFFSETS="0x1078f9c 0x107904c 0x1079168 0x10793e8 0x12c1688 0x12c19c0"
-PATCHED_SHA256="f8d603e3d07bb24b446a8da5ed94bc99672117ac5b2b88822753352f9d0c4e69"
+# Two changes to the downloaded driver, needed for windows on Termux:X11. They are made in the file
+# itself (no LD_PRELOAD), so Termux programs started from Ubuntu are not affected.
+#
+# 1. Frozen windows: for a frame that is already finished, the driver hands Mesa the sync file "-1".
+#    Mesa passes it to the kernel, which refuses it (EINVAL), and the window stops updating.
+#    One changed byte in each of the six places that load the dma-buf sync-file request numbers makes
+#    the kernel answer "unknown request" instead, and Mesa then works without these sync files.
+# 2. Black or half-drawn frames: Termux:X11 does not wait for the GPU before it shows a frame. Mesa
+#    waits by itself only in "mailbox" mode. Replacing that one check (b.ne) with a no-op makes it
+#    wait in every mode.
+PATCHES="0x1078f9d:5e 0x107904d:5e 0x1079169:5e 0x10793e9:5e 0x12c1689:5e 0x12c19c1:5e
+0x107e0f0:1f 0x107e0f1:20 0x107e0f2:03 0x107e0f3:d5"
+PATCHED_SHA256="776ec49caca6d08d9b771c275af968d72825522cb7f8975961804c97a8e56b85"
 
 DIR="${DROIDDESK_PANVK_DIR:-/usr/local/lib/droiddesk/mali-panvk}"
 GPU_ENV="${DROIDDESK_GPU_ENV:-/usr/local/lib/droiddesk/gpu-env.sh}"
@@ -900,9 +907,9 @@ install_driver() {
     fi
     unzip -q -j "$WORK/driver.zip" -d "$WORK/x" || die "Could not unpack the driver."
     sha_ok "$WORK/x/libvulkan_panfrost.so" "$DRIVER_SHA256" || die "Unexpected driver file. Nothing was installed."
-    local off
-    for off in $PATCH_OFFSETS; do
-        printf '\x5e' | dd of="$WORK/x/libvulkan_panfrost.so" bs=1 seek=$((off + 1)) conv=notrunc status=none || \
+    local patch
+    for patch in $PATCHES; do
+        printf "\\x${patch#*:}" | dd of="$WORK/x/libvulkan_panfrost.so" bs=1 seek=$((${patch%:*})) conv=notrunc status=none || \
             die "Could not patch the driver."
     done
     sha_ok "$WORK/x/libvulkan_panfrost.so" "$PATCHED_SHA256" || die "The patched driver is not as expected. Nothing was installed."
@@ -911,7 +918,7 @@ install_driver() {
     mkdir -p "$DIR.new" && cp "$WORK/x/libvulkan_panfrost.so" "$WORK/x/NOTICE.txt" "$DIR.new/" || die "Could not write to $DIR.new"
     printf '{\n    "ICD": {\n        "api_version": "1.4.363",\n        "library_arch": "64",\n        "library_path": "%s"\n    },\n    "file_format_version": "1.0.1"\n}\n' \
         "$DRIVER" > "$DIR.new/icd.json"
-    echo "$RELEASE ($ZIP_NAME), patched by DroidDesk (sync-file fallback)" > "$DIR.new/VERSION"
+    echo "$RELEASE ($ZIP_NAME), patched by DroidDesk (2: no frozen windows, no black frames)" > "$DIR.new/VERSION"
     rm -rf "$DIR"
     mv "$DIR.new" "$DIR" || die "Could not install the driver."
 }
@@ -982,13 +989,15 @@ cmd_test() {
             die "Could not install it. Run: apt update && apt install glmark2-x11"
     fi
     echo "[*] Drawing three test scenes in a window (about 20 seconds)..."
+    echo "    Please watch it: the picture should be steady, without black flashes."
     ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"
       exec timeout -k 5 60 glmark2 -s 1280x720 -b build:use-vbo=true:duration=5 -b refract:duration=5 -b terrain:duration=5 ) > "$TEST_LOG" 2>&1
     rc=$?
     grep -oE '^\[[a-z]+\]|FPS: [0-9]+' "$TEST_LOG" | paste -d' ' - - 2>/dev/null | sed 's/^/    /'
     faults=$(grep -cE 'kbase: |DEVICE_LOST|device lost' "$TEST_LOG")
     if [ "$rc" -eq 0 ] && [ "$faults" -eq 0 ]; then
-        echo "[+] Passed: no GPU errors."
+        echo "[+] No GPU errors. This test cannot see the picture: if it flickered or went black,"
+        echo "    run 'mali-panvk disable' and report it with your device model."
     else
         echo "[-] Failed (exit code $rc, $faults GPU errors). Log: $TEST_LOG"
         echo "    Turn the driver off with: mali-panvk disable"

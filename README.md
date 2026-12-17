@@ -188,7 +188,7 @@ On ARM Mali, Ubuntu apps normally use software rendering, or VirGL when started 
 This is only in the alpha pre-release. In **Termux** (with the desktop stopped), run:
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.8-alpha.1/termux-linux-setup.sh -o setup-alpha.sh
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.8-alpha.2/termux-linux-setup.sh -o setup-alpha.sh
 bash setup-alpha.sh
 ```
 
@@ -196,7 +196,7 @@ Then open the Ubuntu shell (`bash ~/start-proot.sh`) and choose:
 
 ```bash
 mali-panvk enable     # download, check, and turn on
-mali-panvk test       # draw three test scenes and look for GPU errors
+mali-panvk test       # draw three test scenes; watch for black flashes or GPU errors
 mali-panvk disable    # back to software rendering + VirGL
 ```
 
@@ -210,8 +210,8 @@ Measured on the Galaxy Tab S11 Ultra with `glmark2` in a 1280x720 window (frames
 
 | Scene | Software | VirGL (`gpu-run`) | mali-panvk |
 |---|---|---|---|
-| `refract` | 12 | 60–74 | 237–391 |
-| `terrain` | 4 | 45–53 | 135–220 |
+| `refract` | 12 | 60–76 | 210–222 |
+| `terrain` | 4 | 45–55 | 155–157 |
 
 ---
 

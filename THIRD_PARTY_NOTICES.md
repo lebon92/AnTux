@@ -31,8 +31,8 @@ Only when the device owner runs `mali-panvk enable` (or sets
 `DROIDDESK_MALI_PANVK=1`), DroidDesk downloads a prebuilt Vulkan driver from
 <https://github.com/JimVulkan/mali-panvk> (a subset of Mesa with changes by
 JimVulkan, MIT license; other components are listed in its notices). DroidDesk
-does not redistribute it. It changes six bytes of the downloaded copy so that
-Mesa's fallback is used on Android kernels without dma-buf sync-file support.
+does not redistribute it. It changes ten bytes of the downloaded copy so that
+windows neither freeze nor show unfinished frames on Termux:X11.
 The driver's `NOTICE.txt` is kept in `/usr/local/lib/droiddesk/mali-panvk/`.
 
 ## No endorsement
