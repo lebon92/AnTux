@@ -188,7 +188,7 @@ On ARM Mali, Ubuntu apps normally use software rendering, or VirGL when started 
 This is only in the alpha pre-release. In **Termux** (with the desktop stopped), run:
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.8-alpha.2/termux-linux-setup.sh -o setup-alpha.sh
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.8-alpha.3/termux-linux-setup.sh -o setup-alpha.sh
 bash setup-alpha.sh
 ```
 
@@ -206,25 +206,33 @@ Open a new Ubuntu shell (or restart the app) after switching. `mali-panvk status
 - To pick a driver for one app: `DROIDDESK_GPU=panvk|virgl|software gpu-run <app>`
 - The Termux desktop and Termux apps are not affected; they stay on llvmpipe and VirGL.
 
-Measured on the Galaxy Tab S11 Ultra with `glmark2` in a 1280x720 window (frames per second, higher is better):
+Measured on the Galaxy Tab S11 Ultra (Dimensity 9400+ / Immortalis-G925 MC12) with `glmark2` in a 1280x720 window (frames per second, higher is better):
 
-| Scene | Software | VirGL (`gpu-run`) | mali-panvk |
-|---|---|---|---|
-| `refract` | 12 | 60–76 | 210–222 |
-| `terrain` | 4 | 45–55 | 155–157 |
+| Scene | Software | VirGL (`gpu-run`) | mali-panvk (alpha.2 binary patch) | mali-panvk (DroidDesk C source build) |
+|---|---|---|---|---|
+| `build` (`use-vbo=true`) | — | — | — | **358** |
+| `refract` | 12 | 60–76 | 210–222 | **277** |
+| `terrain` | 4 | 45–55 | 155–157 | **176** |
 
-**Blender 5.0.1** (from Ubuntu's `apt`) starts and runs with mali-panvk. It refuses to start with VirGL. Measured on the same tablet in a 1920x1080 window:
+In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes (including heavy load), the C-patched driver recorded **0 flickering or black frames out of 3,656 captured frames**.
+
+**Blender 5.0.1** (from Ubuntu's `apt`) starts and runs with `mali-panvk` in both OpenGL (Zink) and native Vulkan (`gpu-run blender --gpu-backend vulkan`) modes (it refuses to start with VirGL). Measured on the same tablet:
 
 | | Software | mali-panvk (OpenGL) | mali-panvk (Blender's Vulkan mode) |
 |---|---|---|---|
-| Orbiting, solid view | 4 fps | 26 fps | 44 fps |
-| Orbiting, rendered view | 1.4 fps | 11 fps | 23 fps |
-| One 1280x720 EEVEE image | 16.2 s | 2.2 s | 2.9 s |
+| Orbiting, solid view (1920x1080) | 4 fps | 26 fps | 44 fps |
+| Orbiting, rendered view (1920x1080) | 1.4 fps | 11 fps | 23 fps |
+| One 1280x720 EEVEE image (full shadows) | 16.2 s | **2.8 s** | **2.9 s** |
+| EEVEE shadows (plane, cubes, Suzanne up to 125k faces) | Reference | **Fixed (0 diff px)** | **Fixed (0 diff px)** |
 
-> [!IMPORTANT]
-> **EEVEE images can be missing shadows with mali-panvk.** In OpenGL mode, detailed objects cast no shadow. In Vulkan mode (`gpu-run blender --gpu-backend vulkan`), no object does. This also happens with the unmodified driver. For final images, use the **Cycles** renderer on the CPU, or start Blender with `DROIDDESK_GPU=software gpu-run blender`.
+> [!TIP]
+> **Reproducible source build:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver directly from the `v1.3.1-lebon92.8-alpha.3` release (built from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch)). You can rebuild it yourself inside Ubuntu PRoot at any time:
+> ```bash
+> bash scripts/build-mali-panvk.sh
+> ```
+> Or install any locally built `.so` directly with `mali-panvk install-file /path/to/libvulkan_panfrost.so`.
 
-Some names and icons in Blender's window can be blank at startup. They come back when that part of the window is redrawn.
+Some names and icons in Blender's window can be blank at startup until that part of the window is redrawn.
 
 ---
 

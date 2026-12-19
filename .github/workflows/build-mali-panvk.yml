@@ -1,0 +1,43 @@
+name: Build mali-panvk (glibc ARM64)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build patched mali-panvk from source
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout DroidDesk
+        uses: actions/checkout@v7
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang llvm-dev libclang-dev libclang-cpp-dev \
+            libclc-18-dev libllvmspirvlib-18-dev spirv-tools spirv-headers \
+            glslang-tools meson ninja-build pkg-config python3-mako python3-yaml python3-ply \
+            python3-packaging bison flex libelf-dev libxml2-dev libzstd-dev \
+            libdrm-dev libexpat1-dev zlib1g-dev wayland-protocols \
+            libx11-dev libx11-xcb-dev libxext-dev libxcb1-dev libxcb-dri3-dev libxcb-present-dev \
+            libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev \
+            libxrandr-dev libxshmfence-dev libwayland-dev libwayland-bin zip
+
+      - name: Build patched libvulkan_panfrost.so
+        run: |
+          MALI_PANVK_INSTALL=0 bash scripts/build-mali-panvk.sh
+          sha256sum /tmp/mali-panvk-src/build-glibc/libvulkan_panfrost.so /tmp/mali-panvk-src/dist/*.zip | tee dist-sha256.txt
+
+      - name: Upload built driver artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mali-panvk-glibc-droiddesk
+          path: |
+            /tmp/mali-panvk-src/dist/*.zip
+            /tmp/mali-panvk-src/build-glibc/libvulkan_panfrost.so
+            dist-sha256.txt

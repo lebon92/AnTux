@@ -6,6 +6,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v1.3.1-lebon92.8-alpha.3] - 2026-12-19
+
+Alpha pre-release from the `alpha/mali-panvk` branch. Replaces `alpha.2` with a clean source-built C-patched `mali-panvk` driver (no binary patching), full Blender 5 EEVEE shadows in both OpenGL and Vulkan modes, higher `glmark2` throughput, and all code-review hardening fixes.
+
+### Upgrading from alpha.1 / alpha.2
+- Run the `alpha.3` setup script, then `mali-panvk enable` in Ubuntu. It replaces the previous binary-patched driver with the source-built C-patched driver (`DRIVER_REV=3`).
+
+### Added
+- **Clean C patch series & source builder for `mali-panvk`:**
+  - `patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch` against pinned `JimVulkan/mali-panvk` `v1.7.0` (`f4343750`).
+  - `scripts/build-mali-panvk.sh` to clone, verify commit, apply the C patches, build `libvulkan_panfrost.so` via `./build-glibc.sh`, and install it via `mali-panvk install-file`.
+  - `.github/workflows/build-mali-panvk.yml` (`workflow_dispatch` on `ubuntu-24.04-arm`) to build reproducible ARM64 glibc driver artifacts.
+- **`mali-panvk install-file <path> [version]`** subcommand to atomically install, validate, and enable a locally built or downloaded `libvulkan_panfrost.so`.
+
+### Fixed
+- **Blender 5 EEVEE shadows in both OpenGL (Zink) and Vulkan modes (0 diff pixels across all tested scenes, up to 125k-face meshes):**
+  - Implemented vertex-shader `gl_ViewportIndex` (`VK_EXT_shader_viewport_index_layer` / `shaderOutputViewportIndex` on `PAN_ARCH >= 10`) with proper IO-variable temporary lowering and dynamic indirect GS scratch sizing (up to 16 MiB) — eliminating the 4096-primitive indirect GS cap that dropped shadows on high-poly meshes in OpenGL mode.
+  - Added recursive struct/interface-block/matrix/array output lowering in `v9_collect_gs_outputs()` and `lower_emit_vertex()` plus `nir_split_per_member_structs` for GS/TES.
+  - Fixed an upstream Mesa 27 Bifrost register-allocator bug in `bi_out_of_ssa()` (`src/panfrost/compiler/bifrost/bi_ra.c`) where vector `PHI.tableN` propagation dropped `.offset` (splatting `.x` over `.y/.z/.w` of spilled `viewmat` columns in `eevee_shadow_tilemap_finalize`), plus guarded `bi_lower_vector()` against remapping `SPLIT_I32` destinations to mutable non-SSA phi registers and fixed a write-after-write loop break in `bi_out_of_ssa()`.
+- **Clean C WSI fixes replacing the 8-byte binary patch:**
+  - Handle already-signaled `sync_file_fd < 0` cleanly in `wsi_common_drm.c` without disabling dma-buf sync globally.
+  - Wait for the GPU frame fence in every present mode on native X11 (`!wsi_conn->is_xwayland`) in `wsi_common_x11.c` without altering swapchain `minImageCount` (**0 flickering frames out of 3,656 captured frames** across `default`, `fifo`, and `mailbox` modes; `glmark2` improved to **277 FPS** on `refract`, **176 FPS** on `terrain`, **358 FPS** on `build`).
+  - Fixed GCC 15 ternary type mismatch in `jm/panvk_vX_cmd_draw.c`.
+- **DroidDesk script, environment isolation, and security hardening:**
+  - `gpu-env.sh` now scrubs stale VirGL environment variables (`VTEST_SOCKET_NAME`, `MESA_GL_VERSION_OVERRIDE`, `MESA_GLES_VERSION_OVERRIDE`) and strips only `virgl-hidden-window-fix.so` from `LD_PRELOAD` while preserving other preloads.
+  - `gpu-run` now scrubs GPU variables when spawning Termux binaries (`/data/data/com.termux/...`), avoids silently falling back when `DROIDDESK_GPU=panvk` is explicitly requested but unavailable, and handles `DROIDDESK_GPU=software` / `virgl` cleanly.
+  - `mali-panvk` now normalizes trailing slashes in `DROIDDESK_PANVK_DIR`, stages downloads/extraction in `mktemp -d` with an `EXIT` trap, passes `env -u` cleanly without leaking parent overrides, reports `glmark2` / `vulkaninfo` GPU status accurately, and includes `shellcheck` + expanded smoke tests in `.github/workflows/ci.yml`.
+  - `proot-menu-sync.sh` and `test-mali-gpu.sh` handle PanVK vs VirGL vs software cleanly, keeping Citrix Workspace on software rendering and preserving Termux desktop stability.
+
+---
+
 ## [v1.3.1-lebon92.8-alpha.2] - 2026-12-17
 
 Alpha pre-release from the `alpha/mali-panvk` branch. Replaces alpha.1.
@@ -152,6 +183,9 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v1.3.1-lebon92.8-alpha.3]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8-alpha.2...v1.3.1-lebon92.8-alpha.3
+[v1.3.1-lebon92.8-alpha.2]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8-alpha.1...v1.3.1-lebon92.8-alpha.2
+[v1.3.1-lebon92.8-alpha.1]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.7...v1.3.1-lebon92.8-alpha.1
 [v1.3.1-lebon92.7]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.6...v1.3.1-lebon92.7
 [v1.3.1-lebon92.6]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.5...v1.3.1-lebon92.6
 [v1.3.1-lebon92.5]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.4...v1.3.1-lebon92.5
