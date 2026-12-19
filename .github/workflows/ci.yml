@@ -198,7 +198,7 @@ jobs:
 
               # Default: software rendering when disabled/uninstalled
               out = subprocess.check_output(
-                  ["bash", "-c", f'. "{genv}"; echo "$DROIDDESK_GPU_ACTIVE|$GALLIUM_DRIVER|${{VK_DRIVER_FILES:-none}}"'],
+                  ["bash", "-c", '. "$1"; echo "$DROIDDESK_GPU_ACTIVE|$GALLIUM_DRIVER|${VK_DRIVER_FILES:-none}"', "_", genv],
                   env=env_g, text=True).strip()
               assert out == "software|llvmpipe|none", f"Unexpected default GPU settings: {out!r}"
               assert "disabled" in subprocess.check_output(["bash", tool, "status"], env=env_g, text=True)
@@ -214,7 +214,7 @@ jobs:
               env_v["MESA_GL_VERSION_OVERRIDE"] = "4.3COMPAT"
               env_v["LD_PRELOAD"] = "/usr/local/lib/droiddesk/virgl-hidden-window-fix.so:/tmp/other.so"
               out = subprocess.check_output(
-                  ["bash", "-c", f'. "{genv}"; echo "${{VTEST_SOCKET_NAME:-none}}|${{MESA_GL_VERSION_OVERRIDE:-none}}|${{LD_PRELOAD:-none}}"'],
+                  ["bash", "-c", '. "$1"; echo "${VTEST_SOCKET_NAME:-none}|${MESA_GL_VERSION_OVERRIDE:-none}|${LD_PRELOAD:-none}"', "_", genv],
                   env=env_v, text=True).strip()
               assert out == "none|none|/tmp/other.so", f"VirGL env leaked through gpu-env.sh: {out!r}"
 
