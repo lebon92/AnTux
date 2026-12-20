@@ -39,6 +39,7 @@ jobs:
               ("display-profile.sh", "cat > ~/bin/display-profile.sh << 'DPPROFEOF'\n", "\nDPPROFEOF\n"),
               ("xfce-first-run.sh", "cat > ~/.config/xfce-first-run.sh << 'FREOF'\n", "\nFREOF\n"),
               ("uninstall-droiddesk.sh (embedded)", "cat > ~/uninstall-droiddesk.sh << 'UNINSTEOF'\n", "\nUNINSTEOF\n"),
+              ("Ubuntu droiddesk-workstation.sh", "cat > /etc/profile.d/droiddesk-workstation.sh << 'PWSENV'\n", "\nPWSENV\n"),
               ("Ubuntu gpu-run", "cat > /usr/local/bin/gpu-run << 'PGPURUN'\n", "\nPGPURUN\n"),
               ("Ubuntu gpu-env.sh", "cat > /usr/local/lib/droiddesk/gpu-env.sh << 'PGPUENV'\n", "\nPGPUENV\n"),
               ("Ubuntu mali-panvk", "cat > /usr/local/bin/mali-panvk << 'PMALIPANVK'\n", "\nPMALIPANVK\n"),
@@ -66,6 +67,7 @@ jobs:
               ("proot-menu-sync.sh", "cat > ~/proot-menu-sync.sh << 'SYNCEOF'\n", "\nSYNCEOF\n"),
               ("display-profile.sh", "cat > ~/bin/display-profile.sh << 'DPPROFEOF'\n", "\nDPPROFEOF\n"),
               ("xfce-first-run.sh", "cat > ~/.config/xfce-first-run.sh << 'FREOF'\n", "\nFREOF\n"),
+              ("Ubuntu droiddesk-workstation.sh", "cat > /etc/profile.d/droiddesk-workstation.sh << 'PWSENV'\n", "\nPWSENV\n"),
               ("Ubuntu gpu-run", "cat > /usr/local/bin/gpu-run << 'PGPURUN'\n", "\nPGPURUN\n"),
               ("Ubuntu gpu-env.sh", "cat > /usr/local/lib/droiddesk/gpu-env.sh << 'PGPUENV'\n", "\nPGPUENV\n"),
               ("Ubuntu mali-panvk", "cat > /usr/local/bin/mali-panvk << 'PMALIPANVK'\n", "\nPMALIPANVK\n"),
@@ -198,12 +200,19 @@ jobs:
               env_g["DROIDDESK_PANVK_DIR"] = os.path.join(gdir, "driver")
               env_g["DROIDDESK_GPU_ENV"] = genv
 
-              # Default: software rendering when disabled/uninstalled, and XDG_RUNTIME_DIR initialized
+              # Default: software rendering when disabled/uninstalled, and XDG_RUNTIME_DIR + AppImage + UTF-8 locale initialized
               out = subprocess.check_output(
-                  ["bash", "-c", 'unset XDG_RUNTIME_DIR; . "$1"; echo "$DROIDDESK_GPU_ACTIVE|$GALLIUM_DRIVER|${VK_DRIVER_FILES:-none}|${XDG_RUNTIME_DIR:+set}"', "_", genv],
+                  ["bash", "-c", 'unset XDG_RUNTIME_DIR APPIMAGE_EXTRACT_AND_RUN; export LANG=C; . "$1"; echo "$DROIDDESK_GPU_ACTIVE|$GALLIUM_DRIVER|${VK_DRIVER_FILES:-none}|${XDG_RUNTIME_DIR:+set}|${APPIMAGE_EXTRACT_AND_RUN:-unset}|$LANG"', "_", genv],
                   env=env_g, text=True).strip()
-              assert out == "software|llvmpipe|none|set", f"Unexpected default GPU settings: {out!r}"
+              assert out == "software|llvmpipe|none|set|1|C.UTF-8", f"Unexpected default GPU settings: {out!r}"
               assert "disabled" in subprocess.check_output(["bash", tool, "status"], env=env_g, text=True)
+
+              # Default DROIDDESK_MALI_PANVK is auto (auto-enables on MediaTek Mali)
+              out_auto = subprocess.check_output(
+                  ["bash", "-c", f'unset DROIDDESK_MALI_PANVK; source "{lib}"; echo "$DROIDDESK_MALI_PANVK"'],
+                  env=env_h, stdin=subprocess.DEVNULL, text=True
+              ).strip()
+              assert out_auto == "auto", f"Expected DROIDDESK_MALI_PANVK=auto, got {out_auto!r}"
 
               # Trailing slash in DROIDDESK_PANVK_DIR is normalized cleanly
               env_slash = env_g.copy()

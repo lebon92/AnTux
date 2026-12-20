@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v1.3.1-lebon92.8-alpha.5] - 2026-12-20
+
+Release-candidate alpha from the `alpha/mali-panvk` branch. Activates the patched `mali-panvk` GPU driver **by default on MediaTek ARM Mali hardware** (with an automatic Mali-G615 safety guard) and adds comprehensive desktop/workstation compatibility upgrades.
+
+### Added & Improved
+- **MediaTek Mali hardware auto-enable by default (`termux-linux-setup.sh`, `mali-panvk`):**
+  - `DROIDDESK_MALI_PANVK` now defaults to `auto`: automatically downloads, SHA-256-verifies, probes headless, and enables `mali-panvk` during fresh installs on MediaTek ARM Mali devices (`ro.soc.manufacturer` / `ro.hardware` / `ro.board.platform` matching MediaTek / `mt6*` / `mt8*` with accessible `/dev/mali0`). Opt out anytime via `DROIDDESK_MALI_PANVK=0` or `mali-panvk disable`; force on non-MediaTek Mali via `DROIDDESK_MALI_PANVK=1`.
+  - **Mali-G615 safety guard (`mali-panvk enable --auto`):** Automatically detects the live GPU model via headless probe and skips auto-enabling on Mali-G615 (where kernel reboots have been reported), while keeping manual `mali-panvk enable` available with a clear warning.
+  - **`mali-panvk status` diagnostics:** Reports detected GPU model name and DMA-buf heap availability (`/dev/dma_heap/system-uncached`, `/dev/dma_heap/system`, `/dev/ion`).
+- **Full file & URL forwarding in `[P]` desktop launchers (`proot-menu-sync.sh`):**
+  - `[P]` wrappers now forward `"$@"` (with Termux `/tmp` path mapping) via `bash -s -- "${MAPPED_ARGS[@]}"` and preserve `%U`/`%F` in bridged `.desktop` files so opening `.blend`, `.mp4`, `.kicad_pcb`, `.kra`, `.pdf`, or `.docx` files from Thunar launches directly into the Ubuntu app with the file loaded.
+- **Browser, Electron IDE, CAD, creative & OpenCL compatibility (`proot-menu-sync.sh`, `gpu-env.sh`, `/etc/profile.d/droiddesk-workstation.sh`):**
+  - **Chromium / Chrome / Brave / Edge / Vivaldi / VS Code / Cursor / Obsidian / Discord / Slack / Electron:** Automatically passes `--ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan --disable-gpu-sandbox` alongside `--no-sandbox` when `mali-panvk` is active.
+  - **Ubuntu Firefox (`.deb`):** Automatically sets `MOZ_X11_EGL=1 MOZ_WEBRENDER=1` when `mali-panvk` is active.
+  - **Expanded GPU app routing:** Adds KiCad (`kicad`, `pcbnew`, `eeschema`), GIMP, Darktable, Inkscape, OBS, VLC, OpenSCAD, PrusaSlicer, OrcaSlicer, and Bambu Studio to `gpu-run`.
+  - **AppImage without FUSE & UTF-8 locale:** Exports `APPIMAGE_EXTRACT_AND_RUN=1` and `LANG=C.UTF-8` (when unset or `C`/`POSIX`) in `/etc/profile.d/droiddesk-workstation.sh`, `gpu-env.sh`, and `[P]` wrappers (eliminates Qt6/Krita/KiCad `C` locale warnings and lets ARM64 `.AppImage` apps run without `/dev/fuse`).
+  - **OpenCL 3.0 via Mesa Rusticl:** Exports `RUSTICL_ENABLE=zink,llvmpipe` when `mali-panvk` is active (verified live on `PanVK-G925-Immortalis MC12` with `mesa-opencl-icd`, `0` error on 64K-float SAXPY).
+  - **Desktop menu launcher for Display Profile:** Adds interactive `--menu` mode to `~/bin/display-profile.sh` and installs **Display Profile (Tablet / Monitor)** in the Settings menu (cleaned up cleanly by `uninstall-droiddesk.sh`).
+- **Upstream contributions:** All 4 C driver patch groups from DroidDesk's `0001-droiddesk-panvk-wsi-and-shadows.patch` were split, individually compile-verified across Mali v6–v14, and submitted upstream to `JimVulkan/mali-panvk` as PRs [#47](https://github.com/JimVulkan/mali-panvk/pull/47), [#48](https://github.com/JimVulkan/mali-panvk/pull/48), [#49](https://github.com/JimVulkan/mali-panvk/pull/49), and [#50](https://github.com/JimVulkan/mali-panvk/pull/50) (upstream `v1.7.0` already includes PR #42's legacy CSF 1.6–1.20 queue-group ioctls, `eventfd` wakeups, and `vk_sync_timeline_wait_many`).
+
+---
+
 ## [v1.3.1-lebon92.8-alpha.4] - 2026-12-20
 
 Alpha pre-release from the `alpha/mali-panvk` branch. Replaces `alpha.3` with a Mali CSF tiler heap fix for heavy multi-light high-poly Blender/CAD scenes plus daily-workstation integration upgrades.

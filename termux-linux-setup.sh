@@ -60,9 +60,11 @@ if [ -n "${PANEL1_SIZE}${PANEL1_ICON_SIZE}${PANEL2_SIZE}${PANEL2_ICON_SIZE}${DES
     UI_USER_OVERRIDDEN=true
 fi
 
-# ALPHA, ARM Mali only: install & enable the open mali-panvk driver for Ubuntu PRoot apps.
-# Off by default; can also be switched later inside Ubuntu with `mali-panvk enable|disable`.
-DROIDDESK_MALI_PANVK="${DROIDDESK_MALI_PANVK:-0}"
+# ARM Mali only: install & enable the open mali-panvk driver for Ubuntu PRoot apps.
+# "auto" (default): auto-enabled on MediaTek ARM Mali hardware (with Mali-G615 safety guard);
+# opt-in on non-MediaTek Mali. Override with 1 (force enable) or 0 (disable).
+DROIDDESK_MALI_PANVK="${DROIDDESK_MALI_PANVK:-auto}"
+IS_MEDIATEK=0
 
 # X11 keyboard layout (auto-detected from Android locale; override via XKB_LAYOUT=fr)
 XKB_LAYOUT="${XKB_LAYOUT:-}"
@@ -399,12 +401,16 @@ setup_environment() {
     CPU_ABI=$(getprop ro.product.cpu.abi 2>/dev/null || echo "arm64-v8a")
     SOC_VENDOR=$(getprop ro.soc.manufacturer 2>/dev/null || echo "")
     SOC_MODEL=$(getprop ro.soc.model 2>/dev/null || getprop ro.board.platform 2>/dev/null || echo "Unknown")
+    local soc_hw soc_plat soc_mtk
+    soc_hw=$(getprop ro.hardware 2>/dev/null || echo "")
+    soc_plat=$(getprop ro.board.platform 2>/dev/null || echo "")
+    soc_mtk=$(getprop ro.mediatek.platform 2>/dev/null || echo "")
     GPU_EGL=$(getprop ro.hardware.egl 2>/dev/null || echo "")
     GPU_VULKAN=$(getprop ro.hardware.vulkan 2>/dev/null || echo "")
 
     local egl_lc="${GPU_EGL,,}"
     local vk_lc="${GPU_VULKAN,,}"
-    local soc_lc="${SOC_VENDOR,,} ${SOC_MODEL,,}"
+    local soc_lc="${SOC_VENDOR,,} ${SOC_MODEL,,} ${soc_hw,,} ${soc_plat,,} ${soc_mtk,,}"
 
     echo -e "  [*] Device  : ${WHITE}${DEVICE_BRAND} ${DEVICE_MODEL}${NC}"
     echo -e "  [*] SoC     : ${WHITE}${SOC_VENDOR:-Unknown} ${SOC_MODEL}${NC} (${CPU_ABI})"
@@ -413,11 +419,24 @@ setup_environment() {
 
     # Accurate GPU detection: inspect actual EGL/Vulkan props & kernel device nodes.
     # Never infer Adreno from device brand (Samsung, Xiaomi, etc. also ship MediaTek/Exynos Mali!).
+    IS_MEDIATEK=0
+    if [[ "$soc_lc" == *"mediatek"* ]] || [[ "$soc_lc" == *"mt6"* ]] || [[ "$soc_lc" == *"mt8"* ]]; then
+        IS_MEDIATEK=1
+    fi
     if [[ "$egl_lc" == *"mali"* ]] || [[ "$vk_lc" == *"mali"* ]] || \
-       [[ -e "/dev/mali0" ]] || [[ "$soc_lc" == *"mediatek"* ]] || [[ "$soc_lc" == *"mt6"* ]]; then
+       [[ -e "/dev/mali0" ]] || [ "$IS_MEDIATEK" -eq 1 ]; then
         GPU_DRIVER="mali_virgl"
-        echo -e "  [*] GPU     : ${GREEN}ARM Mali (MediaTek/Exynos)${NC}"
-        echo -e "      ${CYAN}Mode: Official Mesa (llvmpipe for stable desktop) + VirGL/ANGLE (gpu-run for 3D)${NC}"
+        if [ "$IS_MEDIATEK" -eq 1 ]; then
+            echo -e "  [*] GPU     : ${GREEN}ARM Mali (MediaTek)${NC}"
+            if [ "$DROIDDESK_MALI_PANVK" != "0" ]; then
+                echo -e "      ${CYAN}Mode: Official Mesa desktop + mali-panvk Vulkan/Zink auto-enabled for Ubuntu apps${NC}"
+            else
+                echo -e "      ${CYAN}Mode: Official Mesa (llvmpipe desktop) + VirGL/ANGLE (mali-panvk opted out)${NC}"
+            fi
+        else
+            echo -e "  [*] GPU     : ${GREEN}ARM Mali (Exynos/Other)${NC}"
+            echo -e "      ${CYAN}Mode: Official Mesa (llvmpipe for stable desktop) + VirGL/ANGLE (optional 'mali-panvk enable')${NC}"
+        fi
     elif [[ -e "/dev/kgsl-3d0" ]] || [[ "$egl_lc" == *"adreno"* ]] || [[ "$vk_lc" == *"adreno"* ]]; then
         GPU_DRIVER="freedreno"
         echo -e "  [*] GPU     : ${GREEN}Qualcomm Adreno — Turnip + Zink Enabled${NC}"
@@ -869,7 +888,18 @@ exec "$@"
 PGPURUN
 chmod +x /usr/local/bin/gpu-run
 
-# ---- mali-panvk (ALPHA, ARM Mali only, off until 'mali-panvk enable') ----
+# ---- Ubuntu PRoot workstation defaults (AppImage without FUSE + UTF-8 locale) ----
+mkdir -p /etc/profile.d
+cat > /etc/profile.d/droiddesk-workstation.sh << 'PWSENV'
+# DroidDesk: allow AppImage apps to run in PRoot without /dev/fuse and keep UTF-8 locale for Qt/GTK.
+export APPIMAGE_EXTRACT_AND_RUN=1
+if [ -z "${LANG:-}" ] || [ "${LANG:-}" = "C" ] || [ "${LANG:-}" = "POSIX" ]; then
+    export LANG="C.UTF-8"
+fi
+PWSENV
+chmod 0644 /etc/profile.d/droiddesk-workstation.sh
+
+# ---- mali-panvk (ARM Mali: auto-enabled on MediaTek, optional on other Mali GPUs) ----
 mkdir -p /usr/local/lib/droiddesk
 cat > /usr/local/lib/droiddesk/gpu-env.sh << 'PGPUENV'
 # DroidDesk: choose the OpenGL/Vulkan driver for Ubuntu apps on ARM Mali. Sourced, not executed.
@@ -884,6 +914,10 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
     XDG_RUNTIME_DIR="/tmp/runtime-$(id -u)"
     export XDG_RUNTIME_DIR
     mkdir -p "$XDG_RUNTIME_DIR" 2>/dev/null && chmod 0700 "$XDG_RUNTIME_DIR" 2>/dev/null || true
+fi
+export APPIMAGE_EXTRACT_AND_RUN=1
+if [ -z "${LANG:-}" ] || [ "${LANG:-}" = "C" ] || [ "${LANG:-}" = "POSIX" ]; then
+    export LANG="C.UTF-8"
 fi
 _dd_vfix="/usr/local/lib/droiddesk/virgl-hidden-window-fix.so"
 case ":${LD_PRELOAD:-}:" in
@@ -907,6 +941,7 @@ if [ "${DROIDDESK_GPU:-}" != "software" ] && [ "${DROIDDESK_GPU:-}" != "virgl" ]
     export VK_DRIVER_FILES="$_dd_panvk/icd.json" VK_ICD_FILENAMES="$_dd_panvk/icd.json"
     export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink DROIDDESK_GPU_ACTIVE=panvk
     export MESA_SHADER_CACHE_MAX_SIZE="${MESA_SHADER_CACHE_MAX_SIZE:-2G}"
+    export RUSTICL_ENABLE="${RUSTICL_ENABLE:-zink,llvmpipe}"
 else
     if [ "${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ] || [ "${MESA_LOADER_DRIVER_OVERRIDE:-}" = "zink" ]; then
         unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE
@@ -918,7 +953,7 @@ PGPUENV
 
 cat > /usr/local/bin/mali-panvk << 'PMALIPANVK'
 #!/bin/bash
-# DroidDesk (ALPHA): hardware OpenGL/Vulkan for Ubuntu apps on ARM Mali.
+# DroidDesk: hardware OpenGL 4.6 / Vulkan 1.4 / OpenCL 3.0 for Ubuntu apps on ARM Mali.
 # Uses the open mali-panvk Vulkan driver (https://github.com/JimVulkan/mali-panvk, MIT license),
 # built from pinned upstream source with DroidDesk's C patch series (WSI sync, X11 fence,
 # GS struct outputs, VS multi-viewport, Bifrost RA vector-PHI, and CSF tiler heap fixes) —
@@ -927,9 +962,9 @@ set -u
 umask 022
 
 DRIVER_REV="4"
-RELEASE="v1.3.1-lebon92.8-alpha.4"
+RELEASE="v1.3.1-lebon92.8-alpha.5"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
-ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-droiddesk-alpha4.zip"
+ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-droiddesk-alpha5.zip"
 ZIP_URL="https://github.com/lebon92/DroidDesk/releases/download/${RELEASE}/${ZIP_NAME}"
 ZIP_SHA256="8251a7253c96edea7009d3d5616770942cdcbf8ac12d434749b8ad562974dfb7"
 DRIVER_SHA256="d84e52620ff1487ca46b7813f3918954750e65a39a399e92fc153c8ee208dbd8"
@@ -1084,8 +1119,13 @@ probe() {
 }
 
 cmd_enable() {
-    local force=0
-    [ "${1:-}" = "--reinstall" ] && force=1
+    local force=0 auto_mode=0
+    for arg in "$@"; do
+        case "$arg" in
+            --reinstall) force=1 ;;
+            --auto)      auto_mode=1 ;;
+        esac
+    done
     check_device
     check_writable enable
     command -v eglinfo >/dev/null 2>&1 || die "eglinfo is missing. Run: sudo apt install mesa-utils"
@@ -1098,12 +1138,27 @@ cmd_enable() {
         rm -f "$DIR/enabled"
         die "The driver failed verification on this GPU. Ubuntu apps stay on software rendering and gpu-run on VirGL."
     fi
+    printf '%s\n' "$name" > "$DIR/gpu_name" 2>/dev/null || true
+    chmod 0644 "$DIR/gpu_name" 2>/dev/null || true
+    case "$name" in
+        *[Gg]615*)
+            if [ "$auto_mode" -eq 1 ] && [ "${DROIDDESK_PANVK_ALLOW_G615:-0}" != "1" ]; then
+                rm -f "$DIR/enabled"
+                echo "[!] Mali-G615 detected ($name) — skipping automatic enable because kernel reboots"
+                echo "    have been reported on some Mali-G615 devices. Ubuntu apps keep software + VirGL."
+                echo "    To opt in manually at your own risk, run: mali-panvk enable"
+                return 0
+            fi
+            echo "[!] WARNING: Mali-G615 detected — kernel reboots have been reported on some G615 devices." >&2
+            echo "    Save your work before running 3D workloads. Turn off anytime with: mali-panvk disable" >&2
+            ;;
+    esac
     : > "$DIR/enabled" || die "Could not enable the driver."
     chmod 0644 "$DIR/enabled" 2>/dev/null || true
     echo "[+] Enabled: $name"
-    echo "    New Ubuntu shells and apps now use the GPU. Restart apps that are already open."
-    echo "    ALPHA: save your work. A GPU driver fault can freeze or restart the device."
-    echo "    Test it:     mali-panvk test"
+    echo "    New Ubuntu shells and apps now use the GPU (OpenGL 4.6, Vulkan 1.4, OpenCL 3.0)."
+    echo "    Restart apps that are already open."
+    echo "    Test it:     mali-panvk test --full"
     echo "    Turn it off: mali-panvk disable"
 }
 
@@ -1125,6 +1180,8 @@ cmd_install_file() {
         rm -f "$DIR/enabled"
         die "The provided driver failed verification on this GPU."
     fi
+    printf '%s\n' "$name" > "$DIR/gpu_name" 2>/dev/null || true
+    chmod 0644 "$DIR/gpu_name" 2>/dev/null || true
     : > "$DIR/enabled" || die "Could not enable the driver."
     chmod 0644 "$DIR/enabled" 2>/dev/null || true
     echo "[+] Installed & enabled: $name ($label)"
@@ -1153,12 +1210,24 @@ cmd_status() {
     else
         echo "Driver: outdated or from another DroidDesk version (run 'mali-panvk enable' to update)"
     fi
+    if [ -r "$DIR/gpu_name" ]; then
+        echo "GPU model: $(cat "$DIR/gpu_name" 2>/dev/null)"
+    fi
     if [ -r /dev/mali0 ] && [ -w /dev/mali0 ]; then
         echo "Mali GPU: found (accessible)"
     elif [ -e /dev/mali0 ]; then
         echo "Mali GPU: found (not accessible — check permissions on /dev/mali0)"
     else
         echo "Mali GPU: not found"
+    fi
+    if [ -r /dev/dma_heap/system-uncached ]; then
+        echo "DMA-buf heap: /dev/dma_heap/system-uncached (optimal)"
+    elif [ -r /dev/dma_heap/system ]; then
+        echo "DMA-buf heap: /dev/dma_heap/system (cached)"
+    elif [ -r /dev/ion ]; then
+        echo "DMA-buf heap: /dev/ion"
+    else
+        echo "DMA-buf heap: none readable"
     fi
     echo "This shell: ${DROIDDESK_GPU_ACTIVE:-not set by DroidDesk}"
 }
@@ -1250,7 +1319,7 @@ cmd_test() {
 }
 
 case "${1:-}" in
-    enable|on)    cmd_enable "${2:-}" ;;
+    enable|on)    shift; cmd_enable "$@" ;;
     reinstall)    cmd_enable --reinstall ;;
     install-file) shift; cmd_install_file "$@" ;;
     disable|off)  cmd_disable ;;
@@ -1258,8 +1327,8 @@ case "${1:-}" in
     test)         cmd_test "${2:-}" ;;
     remove)       cmd_remove ;;
     *)
-        echo "Usage: mali-panvk enable|disable|status|test [--full]|reinstall|install-file <so>|remove"
-        echo "ALPHA: GPU acceleration for all Ubuntu apps on ARM Mali (off by default)."
+        echo "Usage: mali-panvk enable [--auto|--reinstall]|disable|status|test [--full]|reinstall|install-file <so>|remove"
+        echo "Hardware OpenGL 4.6 / Vulkan 1.4 / OpenCL 3.0 for Ubuntu apps on ARM Mali."
         [ $# -eq 0 ] || exit 1
         ;;
 esac
@@ -1479,20 +1548,39 @@ CFGEOF
         proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$usercfg_guest" "$SETUP_USERNAME"
     rm -f "$usercfg_host"
 
-    # ALPHA, opt-in: mali-panvk GPU driver for Ubuntu apps (never fatal for the setup).
-    # Also auto-refresh an existing enabled installation on upgrade so stale driver revisions don't linger.
-    local panvk_already_enabled=0
+    # mali-panvk GPU driver for Ubuntu apps (never fatal for the setup):
+    # - DROIDDESK_MALI_PANVK=auto (default): auto-enable on MediaTek ARM Mali hardware (with Mali-G615 guard),
+    #   and refresh any already-enabled installation on upgrades.
+    # - DROIDDESK_MALI_PANVK=1: force enable on any accessible ARM Mali GPU.
+    # - DROIDDESK_MALI_PANVK=0: opt out (even on MediaTek).
+    local panvk_already_enabled=0 want_panvk=0 panvk_auto_flag=""
     if [ -n "$pd_root" ] && [ -e "$pd_root/usr/local/lib/droiddesk/mali-panvk/enabled" ]; then
         panvk_already_enabled=1
     elif [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled" ] || \
          [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}/usr/local/lib/droiddesk/mali-panvk/enabled" ]; then
         panvk_already_enabled=1
     fi
-    if [ "$DROIDDESK_MALI_PANVK" = "1" ] || [ "$panvk_already_enabled" = "1" ]; then
+    if [ "$DROIDDESK_MALI_PANVK" = "1" ]; then
+        want_panvk=1
+    elif [ "$DROIDDESK_MALI_PANVK" = "0" ]; then
+        want_panvk=0
+    elif [ "$panvk_already_enabled" = "1" ]; then
+        want_panvk=1
+    elif [ "$IS_MEDIATEK" -eq 1 ] && [ "$GPU_DRIVER" = "mali_virgl" ]; then
+        want_panvk=1
+        panvk_auto_flag="--auto"
+    fi
+    if [ "$want_panvk" = "1" ]; then
         if [ "$GPU_DRIVER" = "mali_virgl" ] && [ -r /dev/mali0 ] && [ -w /dev/mali0 ]; then
-            run_logged "Enabling/refreshing mali-panvk GPU driver in ${PROOT_LABEL} (alpha)..." \
-                proot-distro login "$PROOT_DISTRO" --shared-tmp -- /usr/local/bin/mali-panvk enable || \
-                echo -e "  ${YELLOW}[!]${NC} mali-panvk was not enabled; ${PROOT_LABEL} keeps software rendering + VirGL."
+            if [ -n "$panvk_auto_flag" ]; then
+                run_logged "Auto-enabling mali-panvk GPU driver for MediaTek Mali in ${PROOT_LABEL}..." \
+                    proot-distro login "$PROOT_DISTRO" --shared-tmp -- /usr/local/bin/mali-panvk enable --auto || \
+                    echo -e "  ${YELLOW}[!]${NC} mali-panvk was not enabled; ${PROOT_LABEL} keeps software rendering + VirGL."
+            else
+                run_logged "Enabling/refreshing mali-panvk GPU driver in ${PROOT_LABEL}..." \
+                    proot-distro login "$PROOT_DISTRO" --shared-tmp -- /usr/local/bin/mali-panvk enable || \
+                    echo -e "  ${YELLOW}[!]${NC} mali-panvk was not enabled; ${PROOT_LABEL} keeps software rendering + VirGL."
+            fi
         elif [ "$GPU_DRIVER" = "mali_virgl" ]; then
             echo -e "  ${YELLOW}[!]${NC} mali-panvk skipped: /dev/mali0 is missing or not accessible on this device."
         else
@@ -1676,12 +1764,25 @@ echo "Exit: $EXIT_CODE at $(date)"
 WRAPWFICA
     else
         cat >> "$target" << WRAPBODY
+MAPPED_ARGS=()
+for _arg in "\$@"; do
+    case "\$_arg" in
+        "\${TERMUX_PREFIX}/tmp/"*) MAPPED_ARGS+=("/tmp/\${_arg#"\${TERMUX_PREFIX}/tmp/"}") ;;
+        *) MAPPED_ARGS+=("\$_arg") ;;
+    esac
+done
 {
-echo "[+] Launching ${log_name} at \$(date)"
-"\$PROOT_BIN" login "\$PROOT_DISTRO" --shared-tmp "\${EXTRA_BINDS[@]}" -- /bin/bash -s << 'PROOTCMD'
+echo "[+] Launching ${log_name} (\$*) at \$(date)"
+"\$PROOT_BIN" login "\$PROOT_DISTRO" --shared-tmp "\${EXTRA_BINDS[@]}" -- /bin/bash -s -- "\${MAPPED_ARGS[@]}" << 'PROOTCMD'
 export DISPLAY=:0
 export PULSE_SERVER=127.0.0.1
-export XDG_RUNTIME_DIR=/tmp
+XDG_RUNTIME_DIR="/tmp/runtime-\$(id -u)"
+export XDG_RUNTIME_DIR
+mkdir -p "\$XDG_RUNTIME_DIR" 2>/dev/null && chmod 0700 "\$XDG_RUNTIME_DIR" 2>/dev/null || true
+if [ -z "\${LANG:-}" ] || [ "\${LANG:-}" = "C" ] || [ "\${LANG:-}" = "POSIX" ]; then
+    export LANG="C.UTF-8"
+fi
+export APPIMAGE_EXTRACT_AND_RUN=1
 export NO_AT_BRIDGE=1
 export GTK_A11Y=none
 export MESA_NO_ERROR=1
@@ -1733,11 +1834,18 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
 
     ORIGINAL_EXEC=$(grep "^Exec=" "$desktop_file" | head -1 | sed 's/^Exec=//')
     [ -z "$ORIGINAL_EXEC" ] && continue
+    EXEC_ARG=""
+    case "$ORIGINAL_EXEC" in
+        *"%U"*|*"%u"*) EXEC_ARG=" %U" ;;
+        *"%F"*|*"%f"*) EXEC_ARG=" %F" ;;
+    esac
     CLEAN_EXEC=$(echo "$ORIGINAL_EXEC" | sed 's/ %[a-zA-Z]//g; s/%[a-zA-Z]//g')
 
     APP_CMD="$CLEAN_EXEC"
     USE_GPU_RUN="false"
     USE_CITRIX_BINDS="false"
+    IS_CHROMIUM_ELECTRON="false"
+    IS_FIREFOX="false"
 
     if echo "$appname" | grep -qiE "libreoffice|soffice"; then
         APP_CMD="$CLEAN_EXEC --norestore --nofirststartwizard"
@@ -1746,38 +1854,48 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
         USE_CITRIX_BINDS="true"
     fi
     # Chromium/Electron apps refuse to run as root in PRoot without --no-sandbox
-    if echo "$appname $CLEAN_EXEC" | grep -qiE "(chromium|google-chrome|brave|microsoft-edge|code|discord|obsidian|cursor|electron)"; then
+    if echo "$appname $CLEAN_EXEC" | grep -qiE "(chromium|google-chrome|brave|microsoft-edge|vivaldi|(^|[ /._-])code([ .-]|$)|code-insiders|discord|obsidian|cursor|slack|electron)"; then
+        IS_CHROMIUM_ELECTRON="true"
         if [[ "$APP_CMD" != *"--no-sandbox"* ]]; then
             APP_CMD="$APP_CMD --no-sandbox"
         fi
     fi
-    if echo "$appname" | grep -qiE "blender|glmark|supertux|minetest|luanti|godot|freecad|krita|mpv"; then
+    if echo "$appname $CLEAN_EXEC" | grep -qiE "(^|[ /._-])firefox([ .-]|$)"; then
+        IS_FIREFOX="true"
+    fi
+    if echo "$appname" | grep -qiE "blender|glmark|supertux|minetest|luanti|godot|freecad|krita|kicad|pcbnew|eeschema|gimp|darktable|inkscape|obs|vlc|mpv|openscad|prusa-slicer|orca-slicer|bambu"; then
         USE_GPU_RUN="true"
     fi
 
     if [ "$GPU_IS_ADRENO" = "true" ] && [ "$USE_CITRIX_BINDS" != "true" ]; then
-        PROOT_LAUNCH_CMD="export GALLIUM_DRIVER=zink MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2 TU_DEBUG=noconform; dbus-run-session $APP_CMD"
-    elif [ "$USE_GPU_RUN" = "true" ] && echo "$appname" | grep -qiE "^blender"; then
+        PROOT_LAUNCH_CMD="export GALLIUM_DRIVER=zink MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2 TU_DEBUG=noconform; dbus-run-session $APP_CMD \"\$@\""
+    elif [ "$USE_CITRIX_BINDS" = "true" ]; then
+        PROOT_LAUNCH_CMD="unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE VTEST_SOCKET_NAME DROIDDESK_GPU_ACTIVE; export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD \"\$@\""
+    elif [ "$IS_CHROMIUM_ELECTRON" = "true" ]; then
+        # When mali-panvk is active, pass ANGLE/Vulkan flags so Chromium/VS Code/Electron use Mali GPU instead of CPU
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan --disable-gpu-sandbox \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
+    elif [ "$IS_FIREFOX" = "true" ]; then
+        # When mali-panvk is active, enable EGL + WebRender on Ubuntu Firefox
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then MOZ_X11_EGL=1 MOZ_WEBRENDER=1 dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
+    elif [ "$USE_GPU_RUN" = "true" ] && echo "$appname $CLEAN_EXEC" | grep -qiE "(^|[ /._-])blender([ .-]|$)"; then
         # When mali-panvk is active, Blender's native Vulkan backend doubles viewport FPS with full EEVEE shadows
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --gpu-backend vulkan; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD; else dbus-run-session $APP_CMD; fi"
-    elif [ "$USE_GPU_RUN" = "true" ] && echo "$appname" | grep -qiE "^mpv"; then
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --gpu-backend vulkan \"\$@\"; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
+    elif [ "$USE_GPU_RUN" = "true" ] && echo "$appname $CLEAN_EXEC" | grep -qiE "(^|[ /._-])mpv([ .-]|$)"; then
         # When mali-panvk is active, route mpv video output through libplacebo Vulkan (strip trailing -- so flags aren't parsed as files)
         MPV_BASE_CMD=$(echo "$APP_CMD" | sed 's/[[:space:]]*--[[:space:]]*$//')
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $MPV_BASE_CMD --vo=gpu-next --gpu-api=vulkan; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD; else dbus-run-session $APP_CMD; fi"
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $MPV_BASE_CMD --vo=gpu-next --gpu-api=vulkan -- \"\$@\"; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
     elif [ "$USE_GPU_RUN" = "true" ]; then
-        PROOT_LAUNCH_CMD="if [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD; else dbus-run-session $APP_CMD; fi"
-    elif [ "$USE_CITRIX_BINDS" = "true" ]; then
-        PROOT_LAUNCH_CMD="unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE VTEST_SOCKET_NAME DROIDDESK_GPU_ACTIVE; export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD"
+        PROOT_LAUNCH_CMD="if [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
     else
-        # gpu-env.sh picks software rendering unless mali-panvk (alpha) is enabled in Ubuntu
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi; dbus-run-session $APP_CMD"
+        # gpu-env.sh activates mali-panvk if enabled in Ubuntu, otherwise software rendering
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi; dbus-run-session $APP_CMD \"\$@\""
     fi
 
     write_proot_wrapper "$wrapper" "$appname" "${appname} error" "$USE_CITRIX_BINDS" "bash" "$PROOT_LAUNCH_CMD"
 
     cp "$desktop_file" "$output"
     sed -i \
-        -e "s|^Exec=.*|Exec=$wrapper|" \
+        -e "s|^Exec=.*|Exec=${wrapper}${EXEC_ARG}|" \
         -e "s|^TryExec=.*|TryExec=$wrapper|" \
         -e "s|^Icon=/usr/|Icon=${PROOT_ROOTFS}/usr/|" \
         -e "s|^Icon=/opt/|Icon=${PROOT_ROOTFS}/opt/|" \
@@ -2443,6 +2561,7 @@ rm -rf \
     "$HOME/.shortcuts/icons/Stop Linux Desktop.png" \
     "$HOME/.local/share/applications/proot-bridge" \
     "$HOME/.local/share/applications/proot-wfica.desktop" \
+    "$HOME/.local/share/applications/droiddesk-display-profile.desktop" \
     "$HOME/.local/share/mime/packages/Citrix-mime_types.xml" \
     "$HOME/.local/share/proot-wrappers" \
     "$HOME/.config/linux-gpu.sh" \
@@ -3078,6 +3197,28 @@ set -euo pipefail
 export DISPLAY="${DISPLAY:-:0}"
 
 MODE="${1:-}"
+if [ -z "$MODE" ] && [ -t 0 ]; then
+    MODE="--menu"
+fi
+if [ "$MODE" = "--menu" ]; then
+    echo "=============================================="
+    echo "  DroidDesk Display Profile Switcher"
+    echo "=============================================="
+    echo "  1) Tablet HiDPI      (144 DPI, touch bars)"
+    echo "  2) External Monitor  ( 96 DPI, 1080p/1440p)"
+    echo "  3) External 4K       (120 DPI, HiDPI 4K)"
+    echo "  4) Auto-detect       (from live xrandr)"
+    echo ""
+    read -r -p "Select profile [1-4]: " choice
+    case "${choice:-}" in
+        1) MODE="tablet" ;;
+        2) MODE="monitor" ;;
+        3) MODE="4k" ;;
+        4) MODE="auto" ;;
+        *) echo "Cancelled."; exit 0 ;;
+    esac
+fi
+
 case "$MODE" in
     tablet)
         DPI=144; P1=76; P1_IC=52; P2=68; P2_IC=46; DESK_IC=84; CUR=36; FONT_PT="15pt"; PAD="8px 16px"
@@ -3096,11 +3237,12 @@ case "$MODE" in
         exit 1
         ;;
     *)
-        echo "Usage: $(basename "$0") tablet|monitor|4k|auto"
+        echo "Usage: $(basename "$0") tablet|monitor|4k|auto|--menu"
         echo "  tablet  : 144 DPI, large touch-friendly bars (Galaxy Tab S11 Ultra 2960x1848)"
         echo "  monitor :  96 DPI, compact desktop bars (external 1080p/1440p USB-C display)"
         echo "  4k      : 120 DPI, medium HiDPI bars (external 4K USB-C display)"
         echo "  auto    : detect from current xrandr resolution"
+        echo "  --menu  : interactive profile selector"
         [ $# -eq 0 ] || exit 1
         exit 0
         ;;
@@ -3134,6 +3276,18 @@ pgrep -x xfdesktop >/dev/null 2>&1 && (sleep 1; xfdesktop --reload >/dev/null 2>
 echo "[+] Applied display profile: $MODE (${DPI} DPI, panel ${P1}px, cursor ${CUR}px)"
 DPPROFEOF
     chmod +x ~/bin/display-profile.sh
+
+    mkdir -p ~/.local/share/applications
+    cat > ~/.local/share/applications/droiddesk-display-profile.desktop << EOF
+[Desktop Entry]
+Name=Display Profile (Tablet / Monitor)
+Comment=Switch XFCE4 and Ubuntu DPI between tablet and external USB-C monitors
+Exec=${term_cmd} -e ${HOME}/bin/display-profile.sh
+Icon=preferences-desktop-display
+Type=Application
+Categories=Settings;System;
+Terminal=false
+EOF
 
     local gpu_test_comment="Verify VirGL/ANGLE acceleration with glxinfo & glxgears"
     [ "$GPU_DRIVER" = "freedreno" ] && gpu_test_comment="Verify Adreno Turnip + Zink acceleration with glxinfo & glxgears"
@@ -3397,10 +3551,16 @@ COMPLETE
         echo -e "     ${WHITE}glxinfo -B${NC}"
         echo -e "     ${WHITE}glxgears${NC}"
     else
-        echo -e "  ${GREEN}2. Test Mali 3D acceleration (inside desktop terminal):${NC}"
-        echo -e "     ${WHITE}gpu-run glxinfo -B${NC}"
-        echo -e "     ${WHITE}gpu-run glxgears${NC}"
-        echo -e "     ${GRAY}Alpha, inside Ubuntu: 'mali-panvk enable' runs all Ubuntu apps on the Mali GPU${NC}"
+        echo -e "  ${GREEN}2. Test Mali 3D acceleration (inside Ubuntu terminal):${NC}"
+        if [ "$IS_MEDIATEK" -eq 1 ] && [ "$DROIDDESK_MALI_PANVK" != "0" ]; then
+            echo -e "     ${WHITE}mali-panvk status${NC}           ${GRAY}(auto-enabled for MediaTek Mali)${NC}"
+            echo -e "     ${WHITE}mali-panvk test --full${NC}      ${GRAY}(OpenGL 4.6 + Vulkan 1.4 check)${NC}"
+            echo -e "     ${GRAY}Switch back to software + VirGL anytime: 'mali-panvk disable'${NC}"
+        else
+            echo -e "     ${WHITE}gpu-run glxinfo -B${NC}"
+            echo -e "     ${WHITE}gpu-run glxgears${NC}"
+            echo -e "     ${GRAY}Inside Ubuntu: 'mali-panvk enable' runs all Ubuntu apps on the Mali GPU${NC}"
+        fi
     fi
     echo ""
     echo -e "  ${GREEN}3. Open Ubuntu PRoot container:${NC}"
@@ -3443,7 +3603,7 @@ main() {
             echo "  DROIDDESK_SKIP_VNC=1              Skip optional VNC prompt"
             echo "  DROIDDESK_SKIP_OVERLAY_PROMPT=1   Skip Android overlay permission prompt"
             echo "  DROIDDESK_SKIP_PROOT_UPGRADE=1    Skip apt upgrade inside Ubuntu PRoot"
-            echo "  DROIDDESK_MALI_PANVK=1            ALPHA, ARM Mali only: GPU driver for all Ubuntu apps"
+            echo "  DROIDDESK_MALI_PANVK=auto|1|0     ARM Mali GPU driver for Ubuntu apps (default: auto on MediaTek)"
             exit 0
             ;;
     esac

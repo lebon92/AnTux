@@ -213,6 +213,7 @@ rm -rf \
     "$HOME/.shortcuts/icons/Stop Linux Desktop.png" \
     "$HOME/.local/share/applications/proot-bridge" \
     "$HOME/.local/share/applications/proot-wfica.desktop" \
+    "$HOME/.local/share/applications/droiddesk-display-profile.desktop" \
     "$HOME/.local/share/mime/packages/Citrix-mime_types.xml" \
     "$HOME/.local/share/proot-wrappers" \
     "$HOME/.config/linux-gpu.sh" \

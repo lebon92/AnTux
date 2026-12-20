@@ -180,32 +180,34 @@ Synced apps appear in your desktop application menu prefixed with `[P]`.
 
 ## ALPHA: Mali GPU for All Ubuntu Apps (mali-panvk)
 
-> [!WARNING]
-> Experimental and **off by default**. A GPU driver fault can freeze or restart your device, so save your work first. Tested only on the Galaxy Tab S11 Ultra (Mali-G925).
+> [!NOTE]
+> **Auto-enabled by default on MediaTek ARM Mali hardware** (with an automatic safety guard that skips auto-enable on Mali-G615 where kernel reboots have been reported; opt out anytime with `DROIDDESK_MALI_PANVK=0` or `mali-panvk disable`). Remains opt-in on non-MediaTek Mali GPUs (`mali-panvk enable`). Save your work when testing heavy 3D workloads.
 
-On ARM Mali, Ubuntu apps normally use software rendering, or VirGL when started with `gpu-run`. The open [mali-panvk](https://github.com/JimVulkan/mali-panvk) Vulkan driver, with Mesa's Zink on top, can run **every Ubuntu app** on the GPU without starting them one by one.
+On ARM Mali, the open [mali-panvk](https://github.com/JimVulkan/mali-panvk) Vulkan 1.4 driver — paired with Mesa Zink (OpenGL 4.6 Core/Compatibility & GLES 3.2) and Rusticl (`OpenCL 3.0`) — runs **every Ubuntu app** on the Mali GPU without starting them one by one.
 
-This is only in the alpha pre-release. In **Termux** (with the desktop stopped), run:
+In **Termux** (with the desktop stopped), run the latest alpha pre-release:
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.8-alpha.4/termux-linux-setup.sh -o setup-alpha.sh
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.8-alpha.5/termux-linux-setup.sh -o setup-alpha.sh
 bash setup-alpha.sh
 ```
 
-Then open the Ubuntu shell (`bash ~/start-proot.sh`) and choose:
+On MediaTek Mali devices, `mali-panvk` is downloaded, SHA-256-verified, probed, and enabled automatically during setup. Inside the Ubuntu shell (`bash ~/start-proot.sh`), you can also manage it anytime:
 
 ```bash
-mali-panvk enable       # download, verify SHA-256, check, and turn on
+mali-panvk status       # show driver, detected GPU model, and DMA-buf heap status
 mali-panvk test         # quick 3-scene check (~20s)
 mali-panvk test --full  # extended 6-scene OpenGL + native Vulkan (vkmark/vkcube) check
-mali-panvk disable      # back to software rendering + VirGL
+mali-panvk enable       # download, verify SHA-256, probe, and turn on
+mali-panvk disable      # switch back to software rendering + VirGL
 ```
 
-Open a new Ubuntu shell (or restart the app) after switching. `mali-panvk status` shows the current state and `mali-panvk remove` deletes the driver.
+Open a new Ubuntu shell (or restart the app) after switching. `mali-panvk remove` deletes the driver.
 
-- To turn it on during installation: `DROIDDESK_MALI_PANVK=1 bash setup-alpha.sh`
-- To pick a driver for one app: `DROIDDESK_GPU=panvk|virgl|software gpu-run <app>`
-- The Termux desktop and Termux apps are not affected; they stay on llvmpipe and VirGL.
+- Override during installation: `DROIDDESK_MALI_PANVK=auto|1|0 bash setup-alpha.sh` (`auto` enables on MediaTek Mali; `1` forces on any accessible Mali GPU; `0` keeps software + VirGL)
+- Pick a driver for one app: `DROIDDESK_GPU=panvk|virgl|software gpu-run <app>`
+- The Termux desktop and Termux apps stay on `llvmpipe` and VirGL for stability.
+- **Workstation compatibility:** `[P]` desktop launchers forward clicked files/URLs (`%U`/`%F`) into Ubuntu apps, auto-configure Vulkan/GPU acceleration for Blender, mpv, Chromium/VS Code/Electron, Firefox, Krita, KiCad, FreeCAD, and GIMP, set `APPIMAGE_EXTRACT_AND_RUN=1` (no FUSE required), fix UTF-8 locale (`C.UTF-8`), and export `RUSTICL_ENABLE=zink,llvmpipe` for OpenCL 3.0.
 
 Measured on the Galaxy Tab S11 Ultra (Dimensity 9400+ / Immortalis-G925 MC12) with `glmark2` in a 1280x720 window (frames per second, higher is better — direct A/B/C run on the same live XFCE4 desktop):
 
@@ -221,6 +223,11 @@ Measured on the Galaxy Tab S11 Ultra (Dimensity 9400+ / Immortalis-G925 MC12) wi
 
 Native Vulkan benchmark (**`vkmark`**, 1280x720 windowed on `PanVK-G925-Immortalis MC12`): **`1,083` composite score** (`vertex: 1049`, `texture: 1172`, `shading phong: 1079`, `effect2d: 1119`, `desktop: 1068`, `cube: 1059`, `clear: 1041` FPS — 0 errors).
 
+Native **Vulkan Compute** & **OpenCL 3.0** (`PanVK-G925-Immortalis MC12`):
+- FP32 Vulkan Compute throughput: **`1,131 GFLOPS`** (`1M`-float SAXPY in `3.31 ms`, `0` error).
+- Mesa Rusticl **OpenCL 3.0** (`RUSTICL_ENABLE=zink,llvmpipe` with `mesa-opencl-icd`): `64K`-float SAXPY executes with `0` error on `PanVK-G925-Immortalis MC12` (`8.2 GiB` global memory).
+- Verified creative & CAD apps: **Blender 5.0.1**, **Krita 6.0.1**, **KiCad 9.0.8** (`pcbnew` + 3D render), **GIMP 3.2.2**, and **mpv** (`--vo=gpu-next --gpu-api=vulkan` 1080p60).
+
 In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes (including heavy load and live XFCE4 desktop capture), the C-patched driver recorded **0 flickering or black frames** (0/3,656 headless + 0/532 live XFCE4 desktop frames).
 
 **Blender 5.0.1** (from Ubuntu's `apt`) starts and runs with `mali-panvk` in both OpenGL (Zink) and native Vulkan (`[P] Blender` launches in Vulkan mode automatically when `mali-panvk` is enabled, doubling viewport FPS; it refuses to start with VirGL). Measured on the same tablet:
@@ -233,7 +240,7 @@ In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes 
 | EEVEE shadows (multi-light & 125k-face Suzanne) | Reference | **Fixed (0 diff px)** | **Fixed (0 diff px)** |
 
 > [!TIP]
-> **Reproducible source build:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver directly from the `v1.3.1-lebon92.8-alpha.4` release (built from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch)). You can rebuild it yourself inside Ubuntu PRoot at any time:
+> **Reproducible source build:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver directly from the `v1.3.1-lebon92.8-alpha.5` release (built from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch); all 4 patch groups have also been submitted upstream as PRs [#47](https://github.com/JimVulkan/mali-panvk/pull/47), [#48](https://github.com/JimVulkan/mali-panvk/pull/48), [#49](https://github.com/JimVulkan/mali-panvk/pull/49), and [#50](https://github.com/JimVulkan/mali-panvk/pull/50)). You can rebuild it yourself inside Ubuntu PRoot at any time:
 > ```bash
 > bash scripts/build-mali-panvk.sh
 > ```
@@ -249,8 +256,8 @@ Some names and icons in Blender's window can be blank at startup until that part
 |---|---|
 | `bash ~/start-x11.sh` | Start desktop via Termux:X11 (auto-starts Mali VirGL/ANGLE when present) |
 | `gpu-run <app>` | Run a Termux or Ubuntu PRoot OpenGL/3D app with Mali VirGL/ANGLE acceleration |
-| `mali-panvk enable` / `disable` / `test [--full]` | **Alpha**, inside Ubuntu: run all Ubuntu apps on the ARM Mali GPU |
-| `bash ~/bin/display-profile.sh tablet\|monitor\|4k\|auto` | Switch XFCE4 + Ubuntu DPI/panel scaling between tablet and external USB-C monitors |
+| `mali-panvk status` / `enable` / `disable` / `test [--full]` | Inside Ubuntu: manage ARM Mali OpenGL 4.6 / Vulkan 1.4 / OpenCL 3.0 driver (auto-enabled on MediaTek) |
+| `bash ~/bin/display-profile.sh tablet\|monitor\|4k\|auto\|--menu` | Switch XFCE4 + Ubuntu DPI/panel scaling between tablet and external USB-C monitors (also in Settings menu) |
 | `bash ~/start-proot.sh` | Enter the Ubuntu PRoot shell (`--shared-tmp`, audio, and `gpu-run` configured) |
 | `bash ~/proot-menu-sync.sh` | Sync installed Ubuntu PRoot GUI apps into your desktop menu |
 | `bash ~/stop-linux.sh` | Cleanly shut down all running Linux sessions and background services |
@@ -264,7 +271,7 @@ Some names and icons in Blender's window can be blank at startup until that part
 - `VIRGL_BACKEND=angle-vulkan|angle-gl|native|off bash ~/start-x11.sh` — Switch Mali VirGL backend
 - `DROIDDESK_SKIP_OVERLAY_PROMPT=1 bash setup.sh` — Skip Android "Display over other apps" settings prompt
 - `DROIDDESK_SKIP_PROOT_UPGRADE=1 bash setup.sh` — Skip automatic `apt-get upgrade` inside Ubuntu PRoot
-- `DROIDDESK_MALI_PANVK=1 bash setup.sh` — **Alpha**, ARM Mali only: enable `mali-panvk` for Ubuntu apps during setup
+- `DROIDDESK_MALI_PANVK=auto|1|0 bash setup.sh` — ARM Mali GPU driver for Ubuntu apps (default: `auto`, auto-enabled on MediaTek Mali)
 
 ---
 
