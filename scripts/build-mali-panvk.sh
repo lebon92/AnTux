@@ -7,7 +7,8 @@
 #   4. Vertex-shader gl_ViewportIndex (VK_EXT_shader_viewport_index_layer / shaderOutputViewportIndex)
 #      + dynamic indirect GS primitive buffer sizing (fixes high-poly Blender EEVEE shadows & speeds them up)
 #   5. Bifrost RA vector-PHI (PHI.tableN) offset propagation & split-remap fixes (fixes Blender Vulkan punctual shadows)
-#   6. GCC 15 ternary type-safety fix in JM draw path
+#   6. Mali CSF tiler heap lazy ceiling raised from 128 MiB to 768 MiB (192x4 MiB, 12 MiB initial) with kbase fallback
+#   7. GCC 15 ternary type-safety fix in JM draw path
 set -euo pipefail
 
 UPSTREAM_REPO="https://github.com/JimVulkan/mali-panvk.git"
@@ -53,5 +54,5 @@ echo "[+] Built: $BUILT_SO (sha256: $(sha256sum "$BUILT_SO" | awk '{print $1}'))
 if [ "$INSTALL_AFTER" = "1" ] && command -v mali-panvk >/dev/null 2>&1; then
     echo "[*] Installing and verifying via mali-panvk install-file..."
     mali-panvk install-file "$BUILT_SO" \
-        "v1.7.0 (source-built by DroidDesk: WSI sync, X11 fence, GS structs, VS multi-viewport, RA vector-PHI fix)"
+        "v1.7.0 (source-built by DroidDesk: WSI sync, X11 fence, GS structs, VS multi-viewport, RA vector-PHI, 768M tiler heap)"
 fi

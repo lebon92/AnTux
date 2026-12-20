@@ -119,6 +119,22 @@ index 777942a..1b846af 100644
        /* A direct draw with restart: every instance it has, and at most the primitives it
         * would have without restart. */
        if (direct_restart) {
+diff --git a/src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c b/src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c
+index 8df8837..17a975a 100644
+--- a/src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c
++++ b/src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c
+@@ -837,7 +837,10 @@ init_tiler(struct panvk_gpu_queue *queue)
+       if (!pan_kmod_kbase_csf_tiler_heap_create(
+              dev->kmod.dev, tiler_heap->chunk_size, phys_dev->csf.tiler.initial_chunks,
+              phys_dev->csf.tiler.max_chunks, 65535, &tiler_heap->context.dev_addr,
+-             &first_chunk)) {
++             &first_chunk) &&
++          !pan_kmod_kbase_csf_tiler_heap_create(
++             dev->kmod.dev, tiler_heap->chunk_size, phys_dev->csf.tiler.initial_chunks,
++             64, 65535, &tiler_heap->context.dev_addr, &first_chunk)) {
+          result = panvk_errorf(dev, VK_ERROR_INITIALIZATION_FAILED,
+                                "Failed to create a tiler heap context");
+          goto err_free_desc;
 diff --git a/src/panfrost/vulkan/jm/panvk_vX_cmd_draw.c b/src/panfrost/vulkan/jm/panvk_vX_cmd_draw.c
 index a5fb0ab..0d9fd1f 100644
 --- a/src/panfrost/vulkan/jm/panvk_vX_cmd_draw.c
@@ -240,6 +256,29 @@ index f2825d2..7a732f6 100644
        }
  
        if (st->xfb_dwords)
+diff --git a/src/panfrost/vulkan/panvk_physical_device.c b/src/panfrost/vulkan/panvk_physical_device.c
+index 79c25a9..7e6fd4a 100644
+--- a/src/panfrost/vulkan/panvk_physical_device.c
++++ b/src/panfrost/vulkan/panvk_physical_device.c
+@@ -561,10 +561,14 @@ panvk_physical_device_init(struct panvk_physical_device *device,
+       goto fail;
+ 
+    if (arch >= 10) {
+-      /* XXX: Make dri options for thoses */
+-      device->csf.tiler.chunk_size = 2 * 1024 * 1024;
+-      device->csf.tiler.initial_chunks = 5;
+-      device->csf.tiler.max_chunks = 64;
++      /* XXX: Make dri options for those.
++       * Use 4 MiB chunks with a 192-chunk (768 MiB) lazy on-demand ceiling
++       * (only 12 MiB allocated upfront, staying within kbase MEM_JIT_INIT's
++       * 255-allocation budget) so high-poly multi-light scenes (e.g. Blender
++       * EEVEE virtual shadow maps) do not hit fatal tiler heap OOM. */
++      device->csf.tiler.chunk_size = 4 * 1024 * 1024;
++      device->csf.tiler.initial_chunks = 3;
++      device->csf.tiler.max_chunks = 192;
+    }
+ 
+    if (arch != 10)
 diff --git a/src/panfrost/vulkan/panvk_vX_cmd_draw.c b/src/panfrost/vulkan/panvk_vX_cmd_draw.c
 index 04493db..d6c48c0 100644
 --- a/src/panfrost/vulkan/panvk_vX_cmd_draw.c

@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v1.3.1-lebon92.8-alpha.4] - 2026-12-20
+
+Alpha pre-release from the `alpha/mali-panvk` branch. Replaces `alpha.3` with a Mali CSF tiler heap fix for heavy multi-light high-poly Blender/CAD scenes plus daily-workstation integration upgrades.
+
+### Upgrading from alpha.1 / alpha.2 / alpha.3
+- Run the `alpha.4` setup script, then `mali-panvk enable` in Ubuntu. It upgrades the driver to `DRIVER_REV=4` (768 MiB on-demand CSF tiler heap) and refreshes desktop launchers and workstation helpers.
+
+### Fixed
+- **Mali CSF `tiler heap out of memory` on high-poly multi-light scenes (`panvk_physical_device.c`, `panvk_vX_gpu_queue.c`):** Raised the lazy on-demand CSF tiler heap ceiling from `128 MiB` (`64×2 MiB`) to `768 MiB` (`192×4 MiB`, keeping initial upfront allocation at `12 MiB` and falling back gracefully to `64` chunks on constrained `kbase` kernels). Fixes `zink: DEVICE LOST!` and Blender Vulkan crashes when rendering 125k-face `subsurf=4` scenes with multiple simultaneous punctual shadow maps (`POINT` + `SPOT`).
+- **Missing `XDG_RUNTIME_DIR` in Ubuntu PRoot (`gpu-env.sh`):** Automatically initializes `/tmp/runtime-$(id -u)` (`0700`) when unset, fixing `XDG_RUNTIME_DIR is invalid or not set` errors in Vulkan (`vkcube`), Qt, GTK, and Electron apps.
+
+### Added & Improved
+- **Automatic Vulkan acceleration for `[P] Blender` and `[P] mpv` (`proot-menu-sync.sh`):** When `mali-panvk` is active, `[P] Blender` automatically passes `--gpu-backend vulkan` (~2× viewport FPS with identical 0-diff EEVEE shadows) and `[P] mpv` passes `--vo=gpu-next --gpu-api=vulkan`; also routes FreeCAD and Krita through `gpu-run`. Falls back transparently if `mali-panvk` is disabled.
+- **Larger persistent Mesa shader cache (`gpu-env.sh`):** Exports `MESA_SHADER_CACHE_MAX_SIZE=2G` when `mali-panvk` is active so Blender, browsers, and 3D apps stay warm across launches.
+- **Extended GPU test suite (`mali-panvk test --full`):** Runs 6 diverse `glmark2` scenes (`build`, `shadow`, `jellyfish`, `desktop`, `refract`, `terrain`) plus native Vulkan `vkmark` / `vkcube --wsi xcb` and GPU fault verification.
+- **Workstation display profile switcher (`~/bin/display-profile.sh tablet|monitor|4k|auto`):** 1-command XFCE4 + `Xft.dpi` scaling switch between the 14.6" tablet display (`144 DPI`) and external USB-C monitors (`96 DPI` / `120 DPI`).
+
+---
+
 ## [v1.3.1-lebon92.8-alpha.3] - 2026-12-19
 
 Alpha pre-release from the `alpha/mali-panvk` branch. Replaces `alpha.2` with a clean source-built C-patched `mali-panvk` driver (no binary patching), full Blender 5 EEVEE shadows in both OpenGL and Vulkan modes, higher `glmark2` throughput, and all code-review hardening fixes.
@@ -183,6 +202,7 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v1.3.1-lebon92.8-alpha.4]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8-alpha.3...v1.3.1-lebon92.8-alpha.4
 [v1.3.1-lebon92.8-alpha.3]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8-alpha.2...v1.3.1-lebon92.8-alpha.3
 [v1.3.1-lebon92.8-alpha.2]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8-alpha.1...v1.3.1-lebon92.8-alpha.2
 [v1.3.1-lebon92.8-alpha.1]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.7...v1.3.1-lebon92.8-alpha.1

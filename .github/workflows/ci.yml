@@ -36,6 +36,7 @@ jobs:
           src = open("termux-linux-setup.sh").read()
           for name, start, end in [
               ("proot-menu-sync.sh", "cat > ~/proot-menu-sync.sh << 'SYNCEOF'\n", "\nSYNCEOF\n"),
+              ("display-profile.sh", "cat > ~/bin/display-profile.sh << 'DPPROFEOF'\n", "\nDPPROFEOF\n"),
               ("xfce-first-run.sh", "cat > ~/.config/xfce-first-run.sh << 'FREOF'\n", "\nFREOF\n"),
               ("uninstall-droiddesk.sh (embedded)", "cat > ~/uninstall-droiddesk.sh << 'UNINSTEOF'\n", "\nUNINSTEOF\n"),
               ("Ubuntu gpu-run", "cat > /usr/local/bin/gpu-run << 'PGPURUN'\n", "\nPGPURUN\n"),
@@ -63,6 +64,7 @@ jobs:
           src = open("termux-linux-setup.sh").read()
           for name, start, end in [
               ("proot-menu-sync.sh", "cat > ~/proot-menu-sync.sh << 'SYNCEOF'\n", "\nSYNCEOF\n"),
+              ("display-profile.sh", "cat > ~/bin/display-profile.sh << 'DPPROFEOF'\n", "\nDPPROFEOF\n"),
               ("xfce-first-run.sh", "cat > ~/.config/xfce-first-run.sh << 'FREOF'\n", "\nFREOF\n"),
               ("Ubuntu gpu-run", "cat > /usr/local/bin/gpu-run << 'PGPURUN'\n", "\nPGPURUN\n"),
               ("Ubuntu gpu-env.sh", "cat > /usr/local/lib/droiddesk/gpu-env.sh << 'PGPUENV'\n", "\nPGPUENV\n"),
@@ -196,11 +198,11 @@ jobs:
               env_g["DROIDDESK_PANVK_DIR"] = os.path.join(gdir, "driver")
               env_g["DROIDDESK_GPU_ENV"] = genv
 
-              # Default: software rendering when disabled/uninstalled
+              # Default: software rendering when disabled/uninstalled, and XDG_RUNTIME_DIR initialized
               out = subprocess.check_output(
-                  ["bash", "-c", '. "$1"; echo "$DROIDDESK_GPU_ACTIVE|$GALLIUM_DRIVER|${VK_DRIVER_FILES:-none}"', "_", genv],
+                  ["bash", "-c", 'unset XDG_RUNTIME_DIR; . "$1"; echo "$DROIDDESK_GPU_ACTIVE|$GALLIUM_DRIVER|${VK_DRIVER_FILES:-none}|${XDG_RUNTIME_DIR:+set}"', "_", genv],
                   env=env_g, text=True).strip()
-              assert out == "software|llvmpipe|none", f"Unexpected default GPU settings: {out!r}"
+              assert out == "software|llvmpipe|none|set", f"Unexpected default GPU settings: {out!r}"
               assert "disabled" in subprocess.check_output(["bash", tool, "status"], env=env_g, text=True)
 
               # Trailing slash in DROIDDESK_PANVK_DIR is normalized cleanly

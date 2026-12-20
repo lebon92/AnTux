@@ -197,6 +197,7 @@ rm -rf \
     "$HOME/setup.sh" \
     "$HOME/bin/shutdown-desktop.sh" \
     "$HOME/bin/test-mali-gpu.sh" \
+    "$HOME/bin/display-profile.sh" \
     "${TERMUX_PREFIX}/bin/gpu-run" \
     "$HOME/Desktop/Firefox.desktop" \
     "$HOME/Desktop/Files.desktop" \

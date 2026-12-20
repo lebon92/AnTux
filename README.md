@@ -188,16 +188,17 @@ On ARM Mali, Ubuntu apps normally use software rendering, or VirGL when started 
 This is only in the alpha pre-release. In **Termux** (with the desktop stopped), run:
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.8-alpha.3/termux-linux-setup.sh -o setup-alpha.sh
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.8-alpha.4/termux-linux-setup.sh -o setup-alpha.sh
 bash setup-alpha.sh
 ```
 
 Then open the Ubuntu shell (`bash ~/start-proot.sh`) and choose:
 
 ```bash
-mali-panvk enable     # download, check, and turn on
-mali-panvk test       # draw three test scenes; watch for black flashes or GPU errors
-mali-panvk disable    # back to software rendering + VirGL
+mali-panvk enable       # download, verify SHA-256, check, and turn on
+mali-panvk test         # quick 3-scene check (~20s)
+mali-panvk test --full  # extended 6-scene OpenGL + native Vulkan (vkmark/vkcube) check
+mali-panvk disable      # back to software rendering + VirGL
 ```
 
 Open a new Ubuntu shell (or restart the app) after switching. `mali-panvk status` shows the current state and `mali-panvk remove` deletes the driver.
@@ -206,27 +207,33 @@ Open a new Ubuntu shell (or restart the app) after switching. `mali-panvk status
 - To pick a driver for one app: `DROIDDESK_GPU=panvk|virgl|software gpu-run <app>`
 - The Termux desktop and Termux apps are not affected; they stay on llvmpipe and VirGL.
 
-Measured on the Galaxy Tab S11 Ultra (Dimensity 9400+ / Immortalis-G925 MC12) with `glmark2` in a 1280x720 window (frames per second, higher is better):
+Measured on the Galaxy Tab S11 Ultra (Dimensity 9400+ / Immortalis-G925 MC12) with `glmark2` in a 1280x720 window (frames per second, higher is better — direct A/B/C run on the same live XFCE4 desktop):
 
-| Scene | Software | VirGL (`gpu-run`) | mali-panvk (alpha.2 binary patch) | mali-panvk (DroidDesk C source build) |
-|---|---|---|---|---|
-| `build` (`use-vbo=true`) | — | — | — | **358** |
-| `refract` | 12 | 60–76 | 210–222 | **277** |
-| `terrain` | 4 | 45–55 | 155–157 | **176** |
+| Scene (1280x720) | Software (`llvmpipe`) | VirGL (`gpu-run`) | mali-panvk (DroidDesk C source build) |
+|---|---|---|---|
+| `build` (`use-vbo=true`) | 208 | 100 | **360** |
+| `shadow` | 105 | 97 | **334** |
+| `jellyfish` | 64 | 99 | **376** |
+| `desktop` (`blur-radius=5`) | 30 | 89 | **324** |
+| `refract` | 12 | 79 | **267** |
+| `terrain` | 3 | 59 | **183** |
+| **Composite Score** | **69** | **86** | **306** |
 
-In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes (including heavy load), the C-patched driver recorded **0 flickering or black frames out of 3,656 captured frames**.
+Native Vulkan benchmark (**`vkmark`**, 1280x720 windowed on `PanVK-G925-Immortalis MC12`): **`1,083` composite score** (`vertex: 1049`, `texture: 1172`, `shading phong: 1079`, `effect2d: 1119`, `desktop: 1068`, `cube: 1059`, `clear: 1041` FPS — 0 errors).
 
-**Blender 5.0.1** (from Ubuntu's `apt`) starts and runs with `mali-panvk` in both OpenGL (Zink) and native Vulkan (`gpu-run blender --gpu-backend vulkan`) modes (it refuses to start with VirGL). Measured on the same tablet:
+In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes (including heavy load and live XFCE4 desktop capture), the C-patched driver recorded **0 flickering or black frames** (0/3,656 headless + 0/532 live XFCE4 desktop frames).
+
+**Blender 5.0.1** (from Ubuntu's `apt`) starts and runs with `mali-panvk` in both OpenGL (Zink) and native Vulkan (`[P] Blender` launches in Vulkan mode automatically when `mali-panvk` is enabled, doubling viewport FPS; it refuses to start with VirGL). Measured on the same tablet:
 
 | | Software | mali-panvk (OpenGL) | mali-panvk (Blender's Vulkan mode) |
 |---|---|---|---|
 | Orbiting, solid view (1920x1080) | 4 fps | 26 fps | 44 fps |
 | Orbiting, rendered view (1920x1080) | 1.4 fps | 11 fps | 23 fps |
-| One 1280x720 EEVEE image (full shadows) | 16.2 s | **2.8 s** | **2.9 s** |
-| EEVEE shadows (plane, cubes, Suzanne up to 125k faces) | Reference | **Fixed (0 diff px)** | **Fixed (0 diff px)** |
+| One 1280x720 EEVEE image (full shadows) | 16.2 s | **2.1–2.8 s** | **2.3–2.9 s** |
+| EEVEE shadows (multi-light & 125k-face Suzanne) | Reference | **Fixed (0 diff px)** | **Fixed (0 diff px)** |
 
 > [!TIP]
-> **Reproducible source build:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver directly from the `v1.3.1-lebon92.8-alpha.3` release (built from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch)). You can rebuild it yourself inside Ubuntu PRoot at any time:
+> **Reproducible source build:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver directly from the `v1.3.1-lebon92.8-alpha.4` release (built from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch)). You can rebuild it yourself inside Ubuntu PRoot at any time:
 > ```bash
 > bash scripts/build-mali-panvk.sh
 > ```
@@ -242,7 +249,8 @@ Some names and icons in Blender's window can be blank at startup until that part
 |---|---|
 | `bash ~/start-x11.sh` | Start desktop via Termux:X11 (auto-starts Mali VirGL/ANGLE when present) |
 | `gpu-run <app>` | Run a Termux or Ubuntu PRoot OpenGL/3D app with Mali VirGL/ANGLE acceleration |
-| `mali-panvk enable` / `disable` / `test` | **Alpha**, inside Ubuntu: run all Ubuntu apps on the ARM Mali GPU |
+| `mali-panvk enable` / `disable` / `test [--full]` | **Alpha**, inside Ubuntu: run all Ubuntu apps on the ARM Mali GPU |
+| `bash ~/bin/display-profile.sh tablet\|monitor\|4k\|auto` | Switch XFCE4 + Ubuntu DPI/panel scaling between tablet and external USB-C monitors |
 | `bash ~/start-proot.sh` | Enter the Ubuntu PRoot shell (`--shared-tmp`, audio, and `gpu-run` configured) |
 | `bash ~/proot-menu-sync.sh` | Sync installed Ubuntu PRoot GUI apps into your desktop menu |
 | `bash ~/stop-linux.sh` | Cleanly shut down all running Linux sessions and background services |

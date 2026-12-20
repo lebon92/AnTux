@@ -877,9 +877,14 @@ cat > /usr/local/lib/droiddesk/gpu-env.sh << 'PGPUENV'
 # Override for one shell or app with DROIDDESK_GPU=panvk or DROIDDESK_GPU=software.
 _dd_panvk="${DROIDDESK_PANVK_DIR:-/usr/local/lib/droiddesk/mali-panvk}"
 _dd_panvk="${_dd_panvk%/}"
-_dd_req_rev="3"
+_dd_req_rev="4"
 _dd_rev=""
 [ -r "$_dd_panvk/revision" ] && IFS= read -r _dd_rev < "$_dd_panvk/revision" 2>/dev/null
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+    XDG_RUNTIME_DIR="/tmp/runtime-$(id -u)"
+    export XDG_RUNTIME_DIR
+    mkdir -p "$XDG_RUNTIME_DIR" 2>/dev/null && chmod 0700 "$XDG_RUNTIME_DIR" 2>/dev/null || true
+fi
 _dd_vfix="/usr/local/lib/droiddesk/virgl-hidden-window-fix.so"
 case ":${LD_PRELOAD:-}:" in
     *":$_dd_vfix:"*)
@@ -901,6 +906,7 @@ if [ "${DROIDDESK_GPU:-}" != "software" ] && [ "${DROIDDESK_GPU:-}" != "virgl" ]
     unset LIBGL_ALWAYS_SOFTWARE MESA_NO_ERROR
     export VK_DRIVER_FILES="$_dd_panvk/icd.json" VK_ICD_FILENAMES="$_dd_panvk/icd.json"
     export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink DROIDDESK_GPU_ACTIVE=panvk
+    export MESA_SHADER_CACHE_MAX_SIZE="${MESA_SHADER_CACHE_MAX_SIZE:-2G}"
 else
     if [ "${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ] || [ "${MESA_LOADER_DRIVER_OVERRIDE:-}" = "zink" ]; then
         unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE
@@ -915,18 +921,18 @@ cat > /usr/local/bin/mali-panvk << 'PMALIPANVK'
 # DroidDesk (ALPHA): hardware OpenGL/Vulkan for Ubuntu apps on ARM Mali.
 # Uses the open mali-panvk Vulkan driver (https://github.com/JimVulkan/mali-panvk, MIT license),
 # built from pinned upstream source with DroidDesk's C patch series (WSI sync, X11 fence,
-# GS struct outputs, VS multi-viewport, and Bifrost RA vector-PHI fixes) — or installed from
-# a local build via 'install-file' — with Mesa's Zink providing OpenGL on top of it.
+# GS struct outputs, VS multi-viewport, Bifrost RA vector-PHI, and CSF tiler heap fixes) —
+# or installed from a local build via 'install-file' — with Mesa's Zink providing OpenGL.
 set -u
 umask 022
 
-DRIVER_REV="3"
-RELEASE="v1.3.1-lebon92.8-alpha.3"
+DRIVER_REV="4"
+RELEASE="v1.3.1-lebon92.8-alpha.4"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
-ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-droiddesk-alpha3.zip"
+ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-droiddesk-alpha4.zip"
 ZIP_URL="https://github.com/lebon92/DroidDesk/releases/download/${RELEASE}/${ZIP_NAME}"
-ZIP_SHA256="95bf1d1bbfb6441c4f2f90b002d526d9697e48ea890c10cdbbcd09b3b4770be2"
-DRIVER_SHA256="64d092e39ad63ed7c3e198d68396fb111e764015f2e964df763406e7de90e0f9"
+ZIP_SHA256="8251a7253c96edea7009d3d5616770942cdcbf8ac12d434749b8ad562974dfb7"
+DRIVER_SHA256="d84e52620ff1487ca46b7813f3918954750e65a39a399e92fc153c8ee208dbd8"
 
 DIR="${DROIDDESK_PANVK_DIR:-/usr/local/lib/droiddesk/mali-panvk}"
 DIR="${DIR%/}"
@@ -1158,10 +1164,12 @@ cmd_status() {
 }
 
 cmd_test() {
+    local full=0
+    [ "${1:-}" = "--full" ] && full=1
     check_device
     [ -e "$DRIVER" ] || die "Run 'mali-panvk enable' first."
     rev_ok || die "Installed driver revision is outdated. Run 'mali-panvk enable' to update."
-    local name rc faults disp_num
+    local name rc faults disp_num vk_log vk_rc vk_faults
     name=$(probe) || true
     [ -n "$name" ] || die "The driver does not answer on this GPU. Run: mali-panvk disable"
     echo "[+] Renderer: $name"
@@ -1183,17 +1191,53 @@ cmd_test() {
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends glmark2-x11; } >/dev/null 2>&1 </dev/null || \
             die "Could not install glmark2. Run: sudo apt update && sudo apt install glmark2-x11"
     fi
-    echo "[*] Drawing three test scenes in a window (about 20 seconds)..."
-    echo "    Please watch it: the picture should be steady, without black flashes."
-    # shellcheck source=/dev/null
-    ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"
-      exec timeout -k 5 60 glmark2 -s 1280x720 -b build:use-vbo=true:duration=5 -b refract:duration=5 -b terrain:duration=5 ) > "$TEST_LOG" 2>&1
+    if [ "$full" -eq 1 ]; then
+        echo "[*] Running extended GPU test (6 OpenGL scenes + native Vulkan if installed)..."
+        echo "    Please watch it: the picture should be steady, without black flashes."
+        # shellcheck source=/dev/null
+        ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"
+          exec timeout -k 5 120 glmark2 -s 1280x720 \
+            -b build:use-vbo=true:duration=3 \
+            -b shadow:duration=3 \
+            -b jellyfish:duration=3 \
+            -b desktop:blur-radius=5:effect=blur:passes=1:separable=true:windows=4:duration=3 \
+            -b refract:duration=3 \
+            -b terrain:duration=3 ) > "$TEST_LOG" 2>&1
+    else
+        echo "[*] Drawing three test scenes in a window (about 20 seconds)..."
+        echo "    Please watch it: the picture should be steady, without black flashes."
+        # shellcheck source=/dev/null
+        ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"
+          exec timeout -k 5 60 glmark2 -s 1280x720 -b build:use-vbo=true:duration=5 -b refract:duration=5 -b terrain:duration=5 ) > "$TEST_LOG" 2>&1
+    fi
     rc=$?
     grep -oE '^\[[a-z]+\]|FPS: [0-9]+' "$TEST_LOG" | paste -d' ' - - 2>/dev/null | sed 's/^/    /'
     faults=$(count_gpu_faults "$TEST_LOG")
     if ! grep -qiE 'GL_RENDERER:.*panvk' "$TEST_LOG"; then
         echo "[-] Failed: X11 GLX did not use PanVK (likely fell back to software rendering). Log: $TEST_LOG"
         return 1
+    fi
+    if [ "$full" -eq 1 ] && command -v vkmark >/dev/null 2>&1; then
+        echo "[*] Running native Vulkan benchmark (vkmark)..."
+        vk_log="/tmp/mali-panvk-vktest-$(id -u).log"
+        # shellcheck source=/dev/null
+        ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"
+          exec timeout -k 5 60 vkmark -s 1280x720 -b vertex:duration=2 -b shading:shading=phong:duration=2 -b cube:duration=2 ) > "$vk_log" 2>&1
+        vk_rc=$?
+        grep -E 'Device Name:|FPS:|vkmark Score' "$vk_log" 2>/dev/null | sed 's/^/    /'
+        vk_faults=$(count_gpu_faults "$vk_log")
+        faults=$((faults + vk_faults))
+        [ "$vk_rc" -eq 0 ] || rc=$vk_rc
+    elif [ "$full" -eq 1 ] && command -v vkcube >/dev/null 2>&1; then
+        echo "[*] Checking native Vulkan WSI (vkcube --wsi xcb)..."
+        vk_log="/tmp/mali-panvk-vktest-$(id -u).log"
+        # shellcheck source=/dev/null
+        ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"
+          exec timeout -k 3 4 vkcube --wsi xcb ) > "$vk_log" 2>&1
+        vk_rc=$?
+        vk_faults=$(count_gpu_faults "$vk_log")
+        faults=$((faults + vk_faults))
+        [ "$vk_rc" -eq 0 ] || [ "$vk_rc" -eq 124 ] || rc=$vk_rc
     fi
     if [ "$rc" -eq 0 ] && [ "$faults" -eq 0 ]; then
         echo "[+] No GPU errors (PanVK verified). If the picture flickered or went black,"
@@ -1211,10 +1255,10 @@ case "${1:-}" in
     install-file) shift; cmd_install_file "$@" ;;
     disable|off)  cmd_disable ;;
     status)       cmd_status ;;
-    test)         cmd_test ;;
+    test)         cmd_test "${2:-}" ;;
     remove)       cmd_remove ;;
     *)
-        echo "Usage: mali-panvk enable|disable|status|test|reinstall|install-file <so>|remove"
+        echo "Usage: mali-panvk enable|disable|status|test [--full]|reinstall|install-file <so>|remove"
         echo "ALPHA: GPU acceleration for all Ubuntu apps on ARM Mali (off by default)."
         [ $# -eq 0 ] || exit 1
         ;;
@@ -1707,12 +1751,19 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
             APP_CMD="$APP_CMD --no-sandbox"
         fi
     fi
-    if echo "$appname" | grep -qiE "blender|glmark|supertux|minetest|luanti|godot"; then
+    if echo "$appname" | grep -qiE "blender|glmark|supertux|minetest|luanti|godot|freecad|krita|mpv"; then
         USE_GPU_RUN="true"
     fi
 
     if [ "$GPU_IS_ADRENO" = "true" ] && [ "$USE_CITRIX_BINDS" != "true" ]; then
         PROOT_LAUNCH_CMD="export GALLIUM_DRIVER=zink MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2 TU_DEBUG=noconform; dbus-run-session $APP_CMD"
+    elif [ "$USE_GPU_RUN" = "true" ] && echo "$appname" | grep -qiE "^blender"; then
+        # When mali-panvk is active, Blender's native Vulkan backend doubles viewport FPS with full EEVEE shadows
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --gpu-backend vulkan; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD; else dbus-run-session $APP_CMD; fi"
+    elif [ "$USE_GPU_RUN" = "true" ] && echo "$appname" | grep -qiE "^mpv"; then
+        # When mali-panvk is active, route mpv video output through libplacebo Vulkan (strip trailing -- so flags aren't parsed as files)
+        MPV_BASE_CMD=$(echo "$APP_CMD" | sed 's/[[:space:]]*--[[:space:]]*$//')
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $MPV_BASE_CMD --vo=gpu-next --gpu-api=vulkan; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD; else dbus-run-session $APP_CMD; fi"
     elif [ "$USE_GPU_RUN" = "true" ]; then
         PROOT_LAUNCH_CMD="if [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD; else dbus-run-session $APP_CMD; fi"
     elif [ "$USE_CITRIX_BINDS" = "true" ]; then
@@ -2376,6 +2427,7 @@ rm -rf \
     "$HOME/setup.sh" \
     "$HOME/bin/shutdown-desktop.sh" \
     "$HOME/bin/test-mali-gpu.sh" \
+    "$HOME/bin/display-profile.sh" \
     "${TERMUX_PREFIX}/bin/gpu-run" \
     "$HOME/Desktop/Firefox.desktop" \
     "$HOME/Desktop/Files.desktop" \
@@ -3017,6 +3069,71 @@ else
 fi
 TESTEOF
     chmod +x ~/bin/test-mali-gpu.sh
+
+    # Workstation display profile switcher (tablet HiDPI <-> external USB-C monitor <-> 4K)
+    cat > ~/bin/display-profile.sh << 'DPPROFEOF'
+#!/data/data/com.termux/files/usr/bin/bash
+# Switch XFCE4 + Xft/Ubuntu DPI & panel scaling between tablet and external USB-C monitors.
+set -euo pipefail
+export DISPLAY="${DISPLAY:-:0}"
+
+MODE="${1:-}"
+case "$MODE" in
+    tablet)
+        DPI=144; P1=76; P1_IC=52; P2=68; P2_IC=46; DESK_IC=84; CUR=36; FONT_PT="15pt"; PAD="8px 16px"
+        ;;
+    monitor|1080p)
+        DPI=96; P1=44; P1_IC=28; P2=40; P2_IC=28; DESK_IC=48; CUR=24; FONT_PT="11pt"; PAD="4px 10px"
+        ;;
+    4k|1440p)
+        DPI=120; P1=56; P1_IC=36; P2=52; P2_IC=34; DESK_IC=64; CUR=30; FONT_PT="13pt"; PAD="6px 12px"
+        ;;
+    auto)
+        if [ -x "$HOME/.config/xfce-first-run.sh" ]; then
+            exec bash "$HOME/.config/xfce-first-run.sh"
+        fi
+        echo "[-] ~/.config/xfce-first-run.sh not found." >&2
+        exit 1
+        ;;
+    *)
+        echo "Usage: $(basename "$0") tablet|monitor|4k|auto"
+        echo "  tablet  : 144 DPI, large touch-friendly bars (Galaxy Tab S11 Ultra 2960x1848)"
+        echo "  monitor :  96 DPI, compact desktop bars (external 1080p/1440p USB-C display)"
+        echo "  4k      : 120 DPI, medium HiDPI bars (external 4K USB-C display)"
+        echo "  auto    : detect from current xrandr resolution"
+        [ $# -eq 0 ] || exit 1
+        exit 0
+        ;;
+esac
+
+# Update Xft.dpi for Ubuntu PRoot GTK/Qt/X11 apps
+printf 'Xft.dpi: %s\n' "$DPI" > "$HOME/.Xresources"
+command -v xrdb >/dev/null 2>&1 && xrdb -merge "$HOME/.Xresources" 2>/dev/null || true
+
+# Update XFCE4 settings live if running
+if command -v xfconf-query >/dev/null 2>&1; then
+    xfconf-query -c xsettings -p /Xft/DPI -n -t int -s "$DPI" 2>/dev/null || true
+    xfconf-query -c xsettings -p /Gtk/CursorThemeSize -n -t int -s "$CUR" 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s "$P1" 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s "$P1_IC" 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-2/size -n -t int -s "$P2" 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-2/icon-size -n -t int -s "$P2_IC" 2>/dev/null || true
+    xfconf-query -c xfce4-desktop -p /desktop-icons/icon-size -n -t uint -s "$DESK_IC" 2>/dev/null || true
+fi
+
+if [ -r "$HOME/.config/xfce-ui-profile.sh" ]; then
+    # shellcheck source=/dev/null
+    . "$HOME/.config/xfce-ui-profile.sh"
+    if declare -F write_xfce_panel_css >/dev/null 2>&1; then
+        write_xfce_panel_css "$MODE (manual)" "$FONT_PT" "$PAD"
+    fi
+fi
+
+pgrep -x xfce4-panel >/dev/null 2>&1 && (xfce4-panel --restart >/dev/null 2>&1 &)
+pgrep -x xfdesktop >/dev/null 2>&1 && (sleep 1; xfdesktop --reload >/dev/null 2>&1 &)
+echo "[+] Applied display profile: $MODE (${DPI} DPI, panel ${P1}px, cursor ${CUR}px)"
+DPPROFEOF
+    chmod +x ~/bin/display-profile.sh
 
     local gpu_test_comment="Verify VirGL/ANGLE acceleration with glxinfo & glxgears"
     [ "$GPU_DRIVER" = "freedreno" ] && gpu_test_comment="Verify Adreno Turnip + Zink acceleration with glxinfo & glxgears"
