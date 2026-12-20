@@ -6,6 +6,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v1.3.1-lebon92.8] - 2026-12-20
+
+Major main-branch release promoting the `alpha/mali-panvk` series (`alpha.1`–`alpha.5`) into `main`. Delivers full **OpenGL 4.6, Vulkan 1.4, and OpenCL 3.0 hardware GPU acceleration** for Ubuntu PRoot apps on ARM Mali (auto-enabled by default on MediaTek hardware) alongside comprehensive daily-workstation integration upgrades.
+
+### Highlights Since `v1.3.1-lebon92.7`
+
+#### Added
+- **Source-built, C-patched `mali-panvk` GPU driver for Ubuntu PRoot apps (`mali-panvk`, `gpu-env.sh`):**
+  - Runs all Ubuntu PRoot OpenGL 4.6 (Core & Compatibility via Mesa Zink), Vulkan 1.4 (native), and OpenCL 3.0 (via Mesa Rusticl) workloads directly on ARM Mali GPUs (`306` composite score in `glmark2` — 4.4× software / 3.6× VirGL; `1,083` in `vkmark`; `1,131 GFLOPS` FP32 Vulkan compute; `0/532` flickering frames on live XFCE4).
+  - **Auto-enabled by default on MediaTek ARM Mali hardware** (`DROIDDESK_MALI_PANVK=auto`, with an automatic **Mali-G615 safety guard** that skips auto-enable on G615 where kernel reboots have been reported; opt out with `DROIDDESK_MALI_PANVK=0` or `mali-panvk disable`; opt in on non-MediaTek Mali via `mali-panvk enable` or `DROIDDESK_MALI_PANVK=1`).
+  - Full lifecycle CLI inside Ubuntu: `mali-panvk enable|disable|status|test [--full]|reinstall|install-file <so>|remove`, reporting detected GPU model and DMA-buf heap status.
+  - Reproducible source-build pipeline: [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch) against pinned `JimVulkan/mali-panvk v1.7.0` (`f434375`), `scripts/build-mali-panvk.sh`, and `.github/workflows/build-mali-panvk.yml` (`ubuntu-24.04-arm`). All 4 patch groups were submitted upstream as PRs [#47](https://github.com/JimVulkan/mali-panvk/pull/47), [#48](https://github.com/JimVulkan/mali-panvk/pull/48), [#49](https://github.com/JimVulkan/mali-panvk/pull/49), and [#50](https://github.com/JimVulkan/mali-panvk/pull/50).
+- **Workstation desktop & `[P]` launcher upgrades (`proot-menu-sync.sh`, `gpu-env.sh`, `/etc/profile.d/droiddesk-workstation.sh`):**
+  - **File & URL forwarding (`"$@"` + `%U`/`%F`):** Opening files (`.blend`, `.mp4`, `.kra`, `.kicad_pcb`, `.pdf`, `.docx`) from Thunar into `[P]` Ubuntu apps forwards arguments cleanly with Termux `/tmp` path translation.
+  - **Automatic GPU profiles:** `[P] Blender` launches with `--gpu-backend vulkan`, `[P] mpv` with `--vo=gpu-next --gpu-api=vulkan`, Ubuntu Chromium/VS Code/Electron/Obsidian apps with ANGLE/Vulkan flags + `--no-sandbox`, and CAD/creative apps (Krita, KiCad, FreeCAD, GIMP, Darktable, Inkscape, OBS, VLC, OpenSCAD, 3D slicers) route through `gpu-run`. *(Removed the unused Ubuntu PRoot Firefox rule from `alpha.5` since DroidDesk installs Firefox natively in Termux.)*
+  - **Ubuntu PRoot compatibility polish:** Initializes `XDG_RUNTIME_DIR` (`/tmp/runtime-$(id -u)`, `0700`), exports `APPIMAGE_EXTRACT_AND_RUN=1` (AppImages run without `/dev/fuse`), sets UTF-8 locale (`LANG=C.UTF-8`), configures `MESA_SHADER_CACHE_MAX_SIZE=2G`, and exports `RUSTICL_ENABLE=zink,llvmpipe` for OpenCL 3.0.
+  - **Display Profile Switcher (`~/bin/display-profile.sh`):** Switch XFCE4 + `Xft.dpi` scaling between `tablet` (144 DPI), `monitor` (96 DPI), `4k` (120 DPI), or `auto`, available both via CLI and the **Settings → Display Profile (Tablet / Monitor)** desktop menu launcher.
+- **Expanded CI validation (`.github/workflows/ci.yml`):** Full `bash -n`, `shellcheck`, embedded uninstaller byte-for-byte parity, and isolated smoke tests covering all root and embedded Ubuntu/Termux scripts.
+
+#### Fixed
+- **Zero black/flickering frames on Termux:X11 (`wsi_common_x11.c`, `wsi_common_drm.c`):** Waits on GPU present fences across all present modes on non-Xwayland X11 without altering swapchain image count and handles already-signaled `SYNC_FD` (`fd < 0`) per the Vulkan spec.
+- **Blender 5 EEVEE shadows & high-poly multi-light stability (`bi_ra.c`, `panvk_nir_lower_gs.c`, `panvk_vX_shader.c`, `panvk_physical_device.c`, `panvk_vX_gpu_queue.c`, `panvk_vX_cmd_draw.c`, `panvk_cmd_draw.h`):** Fixed 4 Bifrost/Valhall/5th-Gen RA/out-of-SSA bugs, recursive struct/matrix GS outputs, dynamic 16 MiB indirect GS scratch sizing, VS `shaderOutputViewportIndex` / `VK_EXT_shader_viewport_index_layer` on v10+, GCC 15 JM build error, and raised the lazy CSF tiler heap ceiling from `128 MiB` to `768 MiB` (`192×4 MiB`, `12 MiB` initial, fallback to `64` chunks) — achieving `MAD 0.00` / `0` diff pixels between OpenGL and Vulkan on 125k-face multi-light EEVEE renders.
+- **Driver & environment isolation:** Clean VirGL env/preload scrubbing in `gpu-env.sh` and `gpu-run`, Termux bionic binary protection, Citrix software-only preservation, and `THIRD_PARTY_NOTICES.md` MIT attribution for `mali-panvk`.
+
+---
+
 ## [v1.3.1-lebon92.8-alpha.5] - 2026-12-20
 
 Release-candidate alpha from the `alpha/mali-panvk` branch. Activates the patched `mali-panvk` GPU driver **by default on MediaTek ARM Mali hardware** (with an automatic Mali-G615 safety guard) and adds comprehensive desktop/workstation compatibility upgrades.

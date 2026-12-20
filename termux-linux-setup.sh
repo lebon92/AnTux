@@ -8,8 +8,9 @@
 #  - ARM Mali: Official Mesa (llvmpipe for stable desktop) +
 #    VirGL/ANGLE (`virgl_test_server_android`) + `gpu-run`
 #    for on-demand Mali 3D hardware acceleration
-#  - ARM Mali in Ubuntu PRoot (alpha, opt-in): open mali-panvk Vulkan
-#    driver + Zink for every Ubuntu app (`mali-panvk enable`)
+#  - ARM Mali in Ubuntu PRoot: open mali-panvk Vulkan 1.4 + Zink
+#    OpenGL 4.6 + OpenCL 3.0 (auto-enabled on MediaTek Mali, opt-in
+#    on other Mali GPUs via `mali-panvk enable`)
 #  - Qualcomm Adreno: Official Mesa Zink + Turnip (Freedreno)
 #  - Interactive Desktop selector (XFCE4 recommended, LXQt, MATE, KDE Plasma)
 #  - Fast Cloudflare CDN Termux mirrors + IPv4/timeout guards
@@ -798,7 +799,7 @@ cat > /usr/local/bin/gpu-run << 'PGPURUN'
 #!/bin/bash
 # Run a Linux GUI/3D app inside PRoot with GPU acceleration
 # - Qualcomm Adreno (already on Zink): passes through directly
-# - ARM Mali (MediaTek/Exynos): uses mali-panvk + Zink if enabled (alpha, see 'mali-panvk'),
+# - ARM Mali (MediaTek/Exynos): uses mali-panvk + Zink if enabled (see 'mali-panvk'),
 #   otherwise routes via VirGL + ANGLE over /tmp/.virgl_test
 if [ $# -eq 0 ]; then
     echo "Usage: gpu-run <command> [args...]"
@@ -962,9 +963,9 @@ set -u
 umask 022
 
 DRIVER_REV="4"
-RELEASE="v1.3.1-lebon92.8-alpha.5"
+RELEASE="v1.3.1-lebon92.8"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
-ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-droiddesk-alpha5.zip"
+ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-droiddesk.zip"
 ZIP_URL="https://github.com/lebon92/DroidDesk/releases/download/${RELEASE}/${ZIP_NAME}"
 ZIP_SHA256="8251a7253c96edea7009d3d5616770942cdcbf8ac12d434749b8ad562974dfb7"
 DRIVER_SHA256="d84e52620ff1487ca46b7813f3918954750e65a39a399e92fc153c8ee208dbd8"
@@ -1625,7 +1626,7 @@ RCEOF
 if [ "\$GPU_DRIVER" = "mali_virgl" ]; then
     cat >> "\$_RC_HOST" << 'MALIRCEOF'
 # Safe software rendering by default; use 'gpu-run <app>' for Mali VirGL/ANGLE 3D!
-# After 'mali-panvk enable' (alpha), every app in this shell uses the Mali GPU.
+# When 'mali-panvk' is enabled (default on MediaTek Mali), every app in this shell uses the Mali GPU.
 if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then
     . /usr/local/lib/droiddesk/gpu-env.sh
 else
@@ -1633,7 +1634,7 @@ else
     export GALLIUM_DRIVER=llvmpipe
 fi
 if [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ]; then
-    echo "  GPU: ARM Mali (mali-panvk + Zink, alpha | turn off: 'mali-panvk disable')"
+    echo "  GPU: ARM Mali (mali-panvk + Zink | turn off: 'mali-panvk disable')"
 else
     echo "  GPU: ARM Mali (default: llvmpipe | 3D accel: 'gpu-run <app>')"
 fi
@@ -1845,7 +1846,6 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
     USE_GPU_RUN="false"
     USE_CITRIX_BINDS="false"
     IS_CHROMIUM_ELECTRON="false"
-    IS_FIREFOX="false"
 
     if echo "$appname" | grep -qiE "libreoffice|soffice"; then
         APP_CMD="$CLEAN_EXEC --norestore --nofirststartwizard"
@@ -1860,9 +1860,6 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
             APP_CMD="$APP_CMD --no-sandbox"
         fi
     fi
-    if echo "$appname $CLEAN_EXEC" | grep -qiE "(^|[ /._-])firefox([ .-]|$)"; then
-        IS_FIREFOX="true"
-    fi
     if echo "$appname" | grep -qiE "blender|glmark|supertux|minetest|luanti|godot|freecad|krita|kicad|pcbnew|eeschema|gimp|darktable|inkscape|obs|vlc|mpv|openscad|prusa-slicer|orca-slicer|bambu"; then
         USE_GPU_RUN="true"
     fi
@@ -1874,9 +1871,6 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
     elif [ "$IS_CHROMIUM_ELECTRON" = "true" ]; then
         # When mali-panvk is active, pass ANGLE/Vulkan flags so Chromium/VS Code/Electron use Mali GPU instead of CPU
         PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan --disable-gpu-sandbox \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
-    elif [ "$IS_FIREFOX" = "true" ]; then
-        # When mali-panvk is active, enable EGL + WebRender on Ubuntu Firefox
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then MOZ_X11_EGL=1 MOZ_WEBRENDER=1 dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
     elif [ "$USE_GPU_RUN" = "true" ] && echo "$appname $CLEAN_EXEC" | grep -qiE "(^|[ /._-])blender([ .-]|$)"; then
         # When mali-panvk is active, Blender's native Vulkan backend doubles viewport FPS with full EEVEE shadows
         PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --gpu-backend vulkan \"\$@\"; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
@@ -3179,7 +3173,7 @@ else
                   "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}"; do
         [ -e "\$ROOTFS/usr/local/lib/droiddesk/mali-panvk/enabled" ] || continue
         echo ""
-        echo "=== 3. ${PROOT_LABEL} apps (mali-panvk + Zink, alpha) ==="
+        echo "=== 3. ${PROOT_LABEL} apps (mali-panvk + Zink) ==="
         proot-distro login "${PROOT_DISTRO}" --shared-tmp -- env DISPLAY="\${DISPLAY:-:0}" /usr/local/bin/mali-panvk test
         echo ""
         read -r -p "Press Enter to close..."

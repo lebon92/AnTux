@@ -10,7 +10,7 @@ This fork enhances upstream [DroidDesk](https://github.com/orailnoor/DroidDesk) 
 
 | Device | Form Factor | SoC / GPU | GPU Pipeline | UI Profile |
 |---|---|---|---|---|
-| **Samsung Galaxy Tab S11 Ultra** | 14.6" HiDPI Tablet | MediaTek Dimensity 9400+ / ARM Mali-G925 | Official Mesa + VirGL/ANGLE (`gpu-run`) | Large Tablet (`144 DPI`, `76 px` bar) |
+| **Samsung Galaxy Tab S11 Ultra** | 14.6" HiDPI Tablet | MediaTek Dimensity 9400+ / ARM Immortalis-G925 MC12 | Termux: Mesa + VirGL/ANGLE · Ubuntu PRoot: **`mali-panvk` Vulkan 1.4 + Zink OpenGL 4.6 + OpenCL 3.0** *(auto-enabled)* | Large Tablet (`144 DPI`, `76 px` bar) |
 | **Samsung Galaxy Z Fold 7** | Foldable Smartphone | Qualcomm Snapdragon 8 Elite / Adreno 830 | Official Mesa + Turnip / Zink | Phone / Compact (`44 px` bar) |
 
 Works on any **ARM64 Android** phone or tablet (including other MediaTek Dimensity / Exynos Mali devices such as the Galaxy Tab S10 Ultra, and Qualcomm Snapdragon / Adreno devices).
@@ -21,17 +21,17 @@ Works on any **ARM64 Android** phone or tablet (including other MediaTek Dimensi
 
 - **Interactive Desktop Selector:** Choose your desktop environment at the start of installation — **XFCE4 (Recommended)**, **LXQt**, **MATE**, or **KDE Plasma**.
 - **Hardware-Aware GPU Stack:**
-  - **ARM Mali (MediaTek / Exynos):** Official Termux `mesa` (`llvmpipe`/`swrast`, compositing off) keeps the desktop shell crash-free, paired with **`virglrenderer-android` + Google `angle-android`** and a **`gpu-run <app>`** wrapper for on-demand Mali 3D acceleration in both native Termux and Ubuntu PRoot.
+  - **ARM Mali (MediaTek / Exynos):** Official Termux `mesa` (`llvmpipe`/`swrast`, compositing off) keeps the desktop shell crash-free, paired with `virglrenderer-android` + Google `angle-android` in Termux and our C-patched **`mali-panvk` Vulkan 1.4 + Mesa Zink OpenGL 4.6 + Rusticl OpenCL 3.0** driver inside Ubuntu PRoot (**auto-enabled by default on MediaTek Mali** with a Mali-G615 safety guard; opt-in on Exynos/other Mali GPUs).
   - **Qualcomm Adreno (Snapdragon):** Official Termux `mesa` + **`mesa-vulkan-icd-freedreno`** (Turnip + Zink) hardware acceleration.
   - Automatically installs the matching Vulkan loader (`vulkan-loader-android` on Mali vs. `vulkan-loader-generic` on Adreno) and avoids conflicting legacy TUR `mesa-zink` packages.
-- **Responsive HiDPI, Keyboard & Terminal Polish:** Detects device class and verifies live `xrandr` dimensions on first boot to scale DPI, taskbars, icons, and cursors across large tablets, standard tablets, and phones. Automatically configures the X11 XKB keymap from Android's locale (AZERTY, QWERTZ, etc.) and forces `DejaVu Sans Mono` for clean terminal rendering.
-- **Native Termux + Ubuntu PRoot Hybrid:** Runs core desktop apps natively in Termux (via X11 and TUR repos) while giving you a full **Ubuntu PRoot** container (`proot-distro 5.4+`, `--shared-tmp`, PulseAudio over AAudio/TCP, `gpu-run`) for anything available via `apt`.
-- **Automatic PRoot App Menu Bridge (`proot-menu-sync.sh`):** Scans GUI apps installed inside Ubuntu PRoot and adds them straight to your desktop app menu, automatically handling `--no-sandbox` for Chromium/Electron apps, icon syncing, and Citrix Workspace PRoot fixes.
+- **Responsive HiDPI, Keyboard & Workstation Polish:** Detects device class and verifies live `xrandr` dimensions on first boot to scale DPI, taskbars, icons, and cursors across large tablets, standard tablets, and phones, with a 1-click **Display Profile (Tablet / Monitor)** switcher (`~/bin/display-profile.sh`) for external USB-C monitors. Automatically configures the X11 XKB keymap from Android's locale (AZERTY, QWERTZ, etc.), exports `APPIMAGE_EXTRACT_AND_RUN=1` and `LANG=C.UTF-8` in Ubuntu PRoot, and forces `DejaVu Sans Mono` for clean terminal rendering.
+- **Native Termux + Ubuntu PRoot Hybrid:** Runs core desktop apps natively in Termux (via X11 and TUR repos) while giving you a full **Ubuntu PRoot** container (`proot-distro 5.4+`, `--shared-tmp`, PulseAudio over AAudio/TCP, `mali-panvk` / `gpu-run`) for anything available via `apt`.
+- **Automatic PRoot App Menu Bridge (`proot-menu-sync.sh`):** Scans GUI apps installed inside Ubuntu PRoot and adds them straight to your desktop app menu with **file & URL forwarding** (`%U`/`%F`), automatic Vulkan launch for Blender & mpv, ANGLE/Vulkan GPU flags + `--no-sandbox` for Ubuntu Chromium/Electron/VS Code apps, CAD/creative GPU routing (Krita, KiCad, FreeCAD, GIMP, Darktable), icon syncing, and Citrix Workspace PRoot fixes.
 - **Fast, Self-Healing Installer:** Pins Cloudflare CDN Termux mirrors over IPv4 with retry/timeout guards, repairs interrupted `dpkg` state automatically, logs full output to `~/droiddesk-setup.log`, and cleans up cleanly on `Ctrl+C`.
 
 ### Tested Applications
 
-LibreOffice, VS Code (`code-oss`), Firefox, Claude Code, Blender, Wireshark, Metasploit, Citrix Workspace (`icaclient`), and local offline LLMs all run on-device.
+LibreOffice, VS Code (`code-oss`), Firefox (Termux), Claude Code, Blender 5 (OpenGL & native Vulkan with full EEVEE shadows), Krita, KiCad (3D PCB viewer), GIMP, mpv (Vulkan `gpu-next`), Wireshark, Metasploit, Citrix Workspace (`icaclient`), and local offline LLMs all run on-device.
 
 ---
 
@@ -178,21 +178,14 @@ Synced apps appear in your desktop application menu prefixed with `[P]`.
 
 ---
 
-## ALPHA: Mali GPU for All Ubuntu Apps (mali-panvk)
+## ARM Mali GPU Acceleration for Ubuntu Apps (`mali-panvk`)
 
 > [!NOTE]
-> **Auto-enabled by default on MediaTek ARM Mali hardware** (with an automatic safety guard that skips auto-enable on Mali-G615 where kernel reboots have been reported; opt out anytime with `DROIDDESK_MALI_PANVK=0` or `mali-panvk disable`). Remains opt-in on non-MediaTek Mali GPUs (`mali-panvk enable`). Save your work when testing heavy 3D workloads.
+> **Auto-enabled by default on MediaTek ARM Mali hardware** (with an automatic safety guard that skips auto-enable on Mali-G615 where kernel reboots have been reported; opt out anytime with `DROIDDESK_MALI_PANVK=0` or `mali-panvk disable`). Opt-in on non-MediaTek Mali GPUs (`mali-panvk enable`). Save your work before heavy 3D stress tests.
 
-On ARM Mali, the open [mali-panvk](https://github.com/JimVulkan/mali-panvk) Vulkan 1.4 driver — paired with Mesa Zink (OpenGL 4.6 Core/Compatibility & GLES 3.2) and Rusticl (`OpenCL 3.0`) — runs **every Ubuntu app** on the Mali GPU without starting them one by one.
+On ARM Mali, the open [mali-panvk](https://github.com/JimVulkan/mali-panvk) Vulkan 1.4 driver — built from pinned upstream source with DroidDesk's C patch series and paired with Mesa Zink (OpenGL 4.6 Core/Compatibility & GLES 3.2) and Mesa Rusticl (`OpenCL 3.0`) — runs **every Ubuntu PRoot app** directly on the Mali GPU without starting them one by one.
 
-In **Termux** (with the desktop stopped), run the latest alpha pre-release:
-
-```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.8-alpha.5/termux-linux-setup.sh -o setup-alpha.sh
-bash setup-alpha.sh
-```
-
-On MediaTek Mali devices, `mali-panvk` is downloaded, SHA-256-verified, probed, and enabled automatically during setup. Inside the Ubuntu shell (`bash ~/start-proot.sh`), you can also manage it anytime:
+On MediaTek Mali devices, `bash setup.sh` downloads, SHA-256-verifies, probes headless, and enables `mali-panvk` automatically during installation. Inside the Ubuntu shell (`bash ~/start-proot.sh`), you can manage and verify it anytime:
 
 ```bash
 mali-panvk status       # show driver, detected GPU model, and DMA-buf heap status
@@ -204,10 +197,10 @@ mali-panvk disable      # switch back to software rendering + VirGL
 
 Open a new Ubuntu shell (or restart the app) after switching. `mali-panvk remove` deletes the driver.
 
-- Override during installation: `DROIDDESK_MALI_PANVK=auto|1|0 bash setup-alpha.sh` (`auto` enables on MediaTek Mali; `1` forces on any accessible Mali GPU; `0` keeps software + VirGL)
+- Override during installation: `DROIDDESK_MALI_PANVK=auto|1|0 bash setup.sh` (`auto` enables on MediaTek Mali; `1` forces on any accessible Mali GPU; `0` keeps software + VirGL)
 - Pick a driver for one app: `DROIDDESK_GPU=panvk|virgl|software gpu-run <app>`
-- The Termux desktop and Termux apps stay on `llvmpipe` and VirGL for stability.
-- **Workstation compatibility:** `[P]` desktop launchers forward clicked files/URLs (`%U`/`%F`) into Ubuntu apps, auto-configure Vulkan/GPU acceleration for Blender, mpv, Chromium/VS Code/Electron, Firefox, Krita, KiCad, FreeCAD, and GIMP, set `APPIMAGE_EXTRACT_AND_RUN=1` (no FUSE required), fix UTF-8 locale (`C.UTF-8`), and export `RUSTICL_ENABLE=zink,llvmpipe` for OpenCL 3.0.
+- The Termux desktop and native Termux apps (including Termux Firefox and `code-oss`) stay on Termux's `llvmpipe` and VirGL for stability.
+- **Workstation compatibility:** `[P]` desktop launchers forward clicked files/URLs (`%U`/`%F`) into Ubuntu apps, auto-configure Vulkan/GPU acceleration for Blender, mpv, Ubuntu Chromium/VS Code/Electron apps, Krita, KiCad, FreeCAD, and GIMP, set `APPIMAGE_EXTRACT_AND_RUN=1` (no FUSE required), fix UTF-8 locale (`C.UTF-8`), keep a `2G` Mesa shader cache, and export `RUSTICL_ENABLE=zink,llvmpipe` for OpenCL 3.0.
 
 Measured on the Galaxy Tab S11 Ultra (Dimensity 9400+ / Immortalis-G925 MC12) with `glmark2` in a 1280x720 window (frames per second, higher is better — direct A/B/C run on the same live XFCE4 desktop):
 
@@ -240,7 +233,7 @@ In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes 
 | EEVEE shadows (multi-light & 125k-face Suzanne) | Reference | **Fixed (0 diff px)** | **Fixed (0 diff px)** |
 
 > [!TIP]
-> **Reproducible source build:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver directly from the `v1.3.1-lebon92.8-alpha.5` release (built from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch); all 4 patch groups have also been submitted upstream as PRs [#47](https://github.com/JimVulkan/mali-panvk/pull/47), [#48](https://github.com/JimVulkan/mali-panvk/pull/48), [#49](https://github.com/JimVulkan/mali-panvk/pull/49), and [#50](https://github.com/JimVulkan/mali-panvk/pull/50)). You can rebuild it yourself inside Ubuntu PRoot at any time:
+> **Reproducible source build:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver directly from the `v1.3.1-lebon92.8` release (built from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch); all 4 patch groups have also been submitted upstream as PRs [#47](https://github.com/JimVulkan/mali-panvk/pull/47), [#48](https://github.com/JimVulkan/mali-panvk/pull/48), [#49](https://github.com/JimVulkan/mali-panvk/pull/49), and [#50](https://github.com/JimVulkan/mali-panvk/pull/50)). You can rebuild it yourself inside Ubuntu PRoot at any time:
 > ```bash
 > bash scripts/build-mali-panvk.sh
 > ```
