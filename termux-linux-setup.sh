@@ -1649,7 +1649,7 @@ CFGEOF
     #   and refresh any already-enabled installation on upgrades.
     # - DROIDDESK_MALI_PANVK=1: force enable on any accessible ARM Mali GPU.
     # - DROIDDESK_MALI_PANVK=0: opt out (even on MediaTek).
-    local panvk_already_enabled=0 want_panvk=0 panvk_auto_flag=""
+    local panvk_already_enabled=0 want_panvk=0 panvk_auto_flag="" panvk_refresh_failed=0
     if [ -n "$pd_root" ] && [ -e "$pd_root/usr/local/lib/droiddesk/mali-panvk/enabled" ]; then
         panvk_already_enabled=1
     elif [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled" ] || \
@@ -1699,7 +1699,7 @@ CFGEOF
             else
                 run_logged "Enabling/refreshing mali-panvk GPU driver in ${PROOT_LABEL}..." \
                     proot-distro login "$PROOT_DISTRO" --shared-tmp -- /usr/local/bin/mali-panvk enable || \
-                    echo -e "  ${YELLOW}[!]${NC} mali-panvk was not enabled; ${PROOT_LABEL} keeps software rendering + VirGL."
+                    panvk_refresh_failed=1
             fi
         elif [ "$GPU_DRIVER" = "mali_virgl" ]; then
             echo -e "  ${YELLOW}[!]${NC} mali-panvk skipped: /dev/mali0 is missing or not accessible on this device."
@@ -1712,6 +1712,11 @@ CFGEOF
        { [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled" ] || \
          [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}/usr/local/lib/droiddesk/mali-panvk/enabled" ]; }; then
         PANVK_ACTIVE=1
+    fi
+    if [ "$panvk_refresh_failed" -eq 1 ] && [ "$PANVK_ACTIVE" -eq 1 ]; then
+        echo -e "  ${YELLOW}[!]${NC} The mali-panvk driver was not updated; ${PROOT_LABEL} keeps the driver it had. See ${LOG_FILE}"
+    elif [ "$panvk_refresh_failed" -eq 1 ]; then
+        echo -e "  ${YELLOW}[!]${NC} mali-panvk was not enabled; ${PROOT_LABEL} keeps software rendering + VirGL. See ${LOG_FILE}"
     fi
 
     # ---- start-proot.sh ----

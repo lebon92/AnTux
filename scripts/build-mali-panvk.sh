@@ -43,7 +43,7 @@ BUILD_DEPS=(
     python3-mako python3-yaml python3-ply python3-packaging
     libelf-dev libxml2-dev libzstd-dev libdrm-dev libexpat1-dev zlib1g-dev
     libx11-dev libx11-xcb-dev libxext-dev libxcb1-dev libxcb-dri3-dev libxcb-present-dev
-    libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-keysyms1-dev
+    libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev
     libxrandr-dev libxshmfence-dev libwayland-dev libwayland-bin wayland-protocols
 )
 
@@ -58,7 +58,7 @@ elif [ $# -gt 0 ]; then
 fi
 
 missing=()
-for tool in git gcc g++ meson ninja python3 glslangValidator pkg-config bison flex wayland-scanner strip; do
+for tool in git gcc g++ meson ninja python3 glslangValidator pkg-config bison flex wayland-scanner strip readelf; do
     command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
 done
 if [ ${#missing[@]} -gt 0 ]; then
@@ -95,6 +95,24 @@ echo "[*] Building libvulkan_panfrost.so via build-glibc.sh..."
 BUILT_SO="$SRC_DIR/build-glibc/libvulkan_panfrost.so"
 [ -r "$BUILT_SO" ] || { echo "[-] Build completed but $BUILT_SO is missing." >&2; exit 1; }
 echo "[+] Built: $BUILT_SO (sha256: $(sha256sum "$BUILT_SO" | awk '{print $1}'))"
+
+# Libraries every DroidDesk Ubuntu install has. The build picks up others on its own when their
+# development packages are present (libxcb-keysyms, libdisplay-info...), and then the driver doesn't
+# load on systems without them.
+KNOWN_LIBS=" libwayland-client.so.0 libxcb.so.1 libX11-xcb.so.1 libxcb-dri3.so.0 libxcb-present.so.0
+ libxcb-xfixes.so.0 libxcb-sync.so.1 libxcb-randr.so.0 libxcb-shm.so.0 libxshmfence.so.1 libstdc++.so.6
+ libm.so.6 libgcc_s.so.1 libc.so.6 ld-linux-aarch64.so.1 "
+extra_libs=""
+for lib in $(readelf -d "$BUILT_SO" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p'); do
+    grep -qF " $lib " <<< "${KNOWN_LIBS//$'\n'/ }" || extra_libs="$extra_libs $lib"
+done
+if [ -n "$extra_libs" ]; then
+    echo "[!] This driver also needs:$extra_libs" >&2
+    if [ "$INSTALL_AFTER" != "1" ]; then
+        echo "[-] It would not load on other systems. Remove the matching -dev packages and rebuild in a clean folder." >&2
+        exit 1
+    fi
+fi
 
 # The release asset's name; upstream's package script doesn't know the DroidDesk patch.
 for zip_file in "$SRC_DIR"/dist/mali-panvk-glibc-*.zip; do
