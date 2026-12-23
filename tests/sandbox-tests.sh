@@ -95,6 +95,7 @@ test_option_values() {
     for v in "off 0" "0 0" "no 0" "1 1" "ON 1" "auto auto" "maybe auto"; do
         same "DROIDDESK_MALI_PANVK=${v% *}" "${v#* }" "$(HOME="$W" DROIDDESK_MALI_PANVK="${v% *}" bash -c '. "$1" 2>/dev/null; echo "$DROIDDESK_MALI_PANVK"' _ "$lib")"
     done
+    same "DROIDDESK_TERMUX_PANVK=off" "0 auto" "$(HOME="$W" DROIDDESK_TERMUX_PANVK=off bash -c '. "$1" 2>/dev/null; echo "$DROIDDESK_TERMUX_PANVK $DROIDDESK_MALI_PANVK"' _ "$lib")"
 }
 
 # ---- display-profile.sh and uninstall-droiddesk.sh ----
@@ -135,8 +136,53 @@ emacs.x: 1" "$(cat "$x")"
 text/plain=mousepad.desktop" "$(cat "$home/.config/mimeapps.list")"
 }
 
+# ---- termux-panvk: install, guard and crash protection, with a pretend GPU ----
+test_termux_panvk() {
+    local d="$W/t" state; mkdir -p "$d/bin" "$d/home/.config"; state="$d/home/.config/droiddesk-gpu-session"
+    embedded TPANVK > "$d/tool.sh"; : > "$d/mali"; echo boot1 > "$d/boot"
+    cat > "$d/bin/vulkaninfo" <<'E'
+#!/bin/bash
+[ -n "${VK_DRIVER_FILES:-}" ] || { echo "  deviceName   = $FAKE_GPU"; exit; }
+grep -q good "$(sed -n 's/.*library_path": "\(.*\)".*/\1/p' "$VK_DRIVER_FILES")" && echo "  deviceName   = PanVK test"
+E
+    printf '#!/bin/bash\necho "renderer: PanVK test"\n' > "$d/bin/eglinfo"
+    printf '#!/bin/bash\ncase "$1" in persist.vendor*) echo "$FAKE_REASON" ;; ro.soc.manufacturer) echo "$FAKE_SOC" ;; esac\n' > "$d/bin/getprop"
+    printf '#!/bin/bash\necho "ii "\n' > "$d/bin/dpkg-query"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/ln"; chmod +x "$d/bin"/*
+    echo good > "$d/good"; echo broken > "$d/broken"
+    tp() {
+        env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES HOME="$d/home" PREFIX="$d" PATH="$d/bin:$PATH" DROIDDESK_TERMUX_PANVK_DIR="$d/drv" \
+            DROIDDESK_MALI_DEV="$d/mali" DROIDDESK_BOOT_ID="$d/boot" bash "$d/tool.sh" "$@" 2>&1
+    }
+    on() { if [ -e "$d/drv/enabled" ]; then echo on; else echo off; fi; }
+    export FAKE_GPU="Mali-G925" FAKE_SOC="Mediatek" FAKE_REASON=""
+    tp install-file "$d/broken" >/dev/null; same "Termux: broken driver is not enabled" "off" "$(on)"
+    tp install-file "$d/good" >/dev/null;   same "Termux: good driver is enabled" "on" "$(on)"
+    tp install-file "$d/broken" >/dev/null; same "Termux: broken driver leaves the good one" "on good" "$(on) $(cat "$d/drv/libvulkan_panfrost.so")"
+    tp disable >/dev/null; tp enable --auto >/dev/null; same "Termux: setup respects 'disable'" "off" "$(on)"
+    rm -f "$d/drv/disabled"
+    FAKE_SOC="QTI";           has "Termux: only on MediaTek" "not a MediaTek device" "$(tp enable)"
+    FAKE_SOC="Mediatek" FAKE_GPU="Mali-G615 MC6"; tp enable --auto >/dev/null; same "Termux: G615 is not enabled" "off" "$(on)"
+    FAKE_GPU="Mali-G925";     tp enable --auto >/dev/null; same "Termux: setup keeps an own build" "on" "$(on)"
+
+    begin() { tp session-begin "$1" >"$d/note" && echo gpu || echo cpu; }
+    same "session: first start" "gpu" "$(begin 999999)"
+    same "session: crash in the first minute" "cpu" "$(tp session-end 999999 1; begin 999998)"
+    same "session: then the GPU again" "gpu" "$(begin 999997)"
+    same "session: closed by Android later" "gpu" "$(tp session-stable 999997; begin 999996)"
+    same "session: normal end" "gpu none" "$(tp session-end 999996 0; [ -e "$state" ] || n=none; echo "$(begin 999995) ${n:-state}")"
+    tp session-stable 999995; echo boot2 > "$d/boot"; FAKE_REASON="kernel_panic"
+    same "session: kernel crash while running" "cpu" "$(begin 999994)"
+    has "session: the reason is shown" "kernel_panic" "$(cat "$d/note")"
+    begin 999993 >/dev/null; echo boot3 > "$d/boot"; FAKE_REASON="reboot,userrequested"
+    same "session: restarted by the user" "gpu" "$(begin 999992)"
+    tp session-end 111 1; same "session: an older start script doesn't interfere" "999992" "$(cut -d' ' -f1 "$state")"
+    echo broken > "$d/drv/libvulkan_panfrost.so"; same "session: driver does not answer" "cpu" "$(begin 999991)"
+    unset FAKE_GPU FAKE_SOC FAKE_REASON
+}
+
 test_menu_sync
 test_mali_panvk
+test_termux_panvk
 test_option_values
 test_uninstall
 [ "$FAILED" -eq 0 ] && echo "All sandbox tests passed."

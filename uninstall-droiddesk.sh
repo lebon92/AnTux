@@ -188,6 +188,11 @@ fi
 # ---- 3. Remove DroidDesk scripts, shortcuts, configs, and logs ----
 echo -e "${CYAN}[3/4] Removing DroidDesk scripts, shortcuts, and configuration...${NC}"
 
+# Mali GPU driver for Termux: also switches back to Android's Vulkan loader
+if [ -d "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" ] && [ -x "${TERMUX_PREFIX}/bin/termux-panvk" ]; then
+    "${TERMUX_PREFIX}/bin/termux-panvk" remove >/dev/null 2>&1 || true
+fi
+
 # Icons that proot-menu-sync.sh copied from Ubuntu (it keeps the list)
 ICONS_DIR="$HOME/.local/share/icons/hicolor"
 if [ -f "$HOME/.local/share/proot-wrappers/.synced-icons" ]; then
@@ -216,6 +221,9 @@ rm -rf \
     "$HOME/bin/test-mali-gpu.sh" \
     "$HOME/bin/display-profile.sh" \
     "${TERMUX_PREFIX}/bin/gpu-run" \
+    "${TERMUX_PREFIX}/bin/termux-panvk" \
+    "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" \
+    "$HOME/.config/droiddesk-gpu-session" \
     "$HOME/Desktop/Firefox.desktop" \
     "$HOME/Desktop/Files.desktop" \
     "$HOME/Desktop/Terminal.desktop" \

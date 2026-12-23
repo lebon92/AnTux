@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v1.3.1-lebon92.10-alpha.1] - 2026-12-23
+
+Alpha pre-release from `alpha/termux-panvk`. The stable version stays `v1.3.1-lebon92.9`.
+
+### Added
+- **Mali GPU for the whole Termux desktop on MediaTek devices**, as on Qualcomm Adreno: the XFCE session, all Termux apps started from it, Firefox page drawing, and window compositing. Uses `mali-panvk` built for Termux; no `gpu-run` needed. See [docs/termux-panvk-alpha.md](docs/termux-panvk-alpha.md).
+- `termux-panvk enable|disable|status|test|install-file|remove`, and `DROIDDESK_TERMUX_PANVK=auto|1|0` for the setup.
+- **Crash protection:** if the GPU desktop fails within a minute, or the device restarts by itself while it runs, the next start uses software rendering once and says why.
+- Termux's `gpu-run` accepts `DROIDDESK_GPU=panvk|virgl|software`.
+
+### Unchanged
+- Qualcomm Adreno, other Mali devices, Mali-G615, and the Ubuntu driver.
+
+---
+
 ## [v1.3.1-lebon92.9] - 2026-12-23
 
 Fixes from a full audit of `v1.3.1-lebon92.8`, with a rebuilt Mali driver (`DRIVER_REV=5`). Re-run the setup script to get them; it also updates the driver.
@@ -278,6 +293,7 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v1.3.1-lebon92.10-alpha.1]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.9...v1.3.1-lebon92.10-alpha.1
 [v1.3.1-lebon92.9]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8...v1.3.1-lebon92.9
 [v1.3.1-lebon92.8]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.7...v1.3.1-lebon92.8
 [v1.3.1-lebon92.8-alpha.4]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8-alpha.3...v1.3.1-lebon92.8-alpha.4

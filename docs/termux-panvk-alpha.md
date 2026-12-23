@@ -1,13 +1,53 @@
-# Alpha: mali-panvk natively in Termux (no PRoot)
+# Alpha: the whole Termux desktop on the Mali GPU (MediaTek)
 
-Status: working prototype on one device. Nothing here is used by `termux-linux-setup.sh`.
+Since `v1.3.1-lebon92.10-alpha.1`, the setup gives MediaTek Mali devices the same kind of desktop that Qualcomm
+Adreno devices have: the XFCE session, every Termux app started from it, and window compositing run with the GPU
+driver selected. Before, only apps started through `gpu-run` were accelerated.
 
-Test device: Galaxy Tab SM-X936B, MediaTek MT6991, Mali-G925-Immortalis MC12, Android 17, Termux 0.118.3,
-Termux Mesa 26.3.3, Termux:X11 at 120 Hz. Tested on 2026-12-23. No other Mali GPU has been tested.
+It is an alpha. It has been tested on one device: Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925-Immortalis
+MC12), Android 17, Termux 0.118.3, Termux Mesa 26.3.3, Termux:X11 at 120 Hz.
 
-This branch contains `v1.3.1-lebon92.9`, and the numbers below include a clean build with that release's
-driver patch. mali-panvk is for ARM Mali only: on a Snapdragon phone (Galaxy Z Fold 7, Adreno 830) `setup`
-refuses, and `run` starts the app on Termux's own Adreno driver.
+## What runs where
+
+| | MediaTek Mali, this alpha | Qualcomm Adreno |
+| --- | --- | --- |
+| Desktop session and Termux apps | mali-panvk + Zink | Turnip + Zink |
+| Window compositing | on | on |
+| Firefox pages | GPU (`MOZ_WEBRENDER=1`) | Firefox decides |
+| Ubuntu (`[P]`) apps | mali-panvk for Ubuntu | software rendering |
+| VNC session | software rendering | Turnip + Zink |
+
+xfwm4 draws its effects through the X server, on both kinds of device. Apps draw with OpenGL or Vulkan on the GPU.
+
+## Use
+
+```bash
+termux-panvk status        # is it on, which driver, which GPU
+termux-panvk disable       # software rendering from the next desktop start; the setup respects this
+termux-panvk enable        # on again
+termux-panvk test
+DROIDDESK_GPU=software gpu-run <app>   # one app without the GPU; also virgl
+DROIDDESK_TERMUX_PANVK=0 bash setup.sh # install without it
+```
+
+To go back to the stable release, run its setup script. It restores the CPU desktop and Android's Vulkan loader.
+
+## Safety
+
+- Only MediaTek devices with an accessible Mali GPU. Mali-G615 is recognised with Android's own driver before
+  mali-panvk runs, and is left out because kernel reboots were reported there.
+- A driver is only installed after it has answered through Vulkan and drawn through OpenGL on the device.
+- Every desktop start checks the driver first. The start uses software rendering, once, and shows a notification if
+  the driver does not answer, if the last GPU desktop failed within a minute, or if the device restarted on its own
+  while the GPU desktop was running. Restarts by the user do not count (`persist.vendor.aeev.last.boot.reason`).
+- An app that crashes later is not moved to another driver. Restart it, with `DROIDDESK_GPU=software` if needed.
+
+## How it works
+
+- Driver, ICD file and links to Android's Vulkan library are in `$PREFIX/opt/droiddesk-mali-panvk`.
+- `~/.config/linux-gpu.sh` selects the driver for the session while `enabled` exists in that folder.
+- `vulkan-loader-generic` replaces `vulkan-loader-android`, as on Adreno, because Android's loader ignores ICD files.
+  VirGL still gets Android's loader through its own library path.
 
 ## Feasibility
 
@@ -16,25 +56,23 @@ refuses, and `run` starts the app on Termux's own Adreno driver.
 | Can PanVK be built for Bionic with X11 presentation? | Yes. Upstream v1.7.0 plus patches `0001` and `0002` builds on the tablet with Termux's Clang 21. |
 | Can Termux's own Mesa use it for OpenGL? | Yes. Termux Mesa already ships Zink with GLX and EGL. It reports OpenGL 4.6 and OpenGL ES 3.2. |
 | Does the default Vulkan loader work? | No. `vulkan-loader-android` points to Android's own `libvulkan.so`, which ignores `VK_DRIVER_FILES`. |
-| Can the Khronos loader be installed instead? | Not safely. `vulkan-loader-generic` conflicts with `vulkan-loader-android`, so installing it changes Vulkan for all of Termux. |
-| What works instead? | Unpack the Khronos loader into a private folder and add that folder to `LD_LIBRARY_PATH` for the chosen app only. |
+| Can the Khronos loader be installed instead? | Yes. `vulkan-loader-generic` replaces `vulkan-loader-android`, which changes Vulkan for all of Termux. |
+| What does the alpha do? | It installs the Khronos loader, as on Adreno, and gives VirGL Android's loader separately. |
 
 `0002-termux-bionic-x11.patch` is adapted from the termux-packages Mesa patches: `getprogname`, temporary
 file path, no `pthread_cancel`, mutex handling, `reallocarray`, `memfd`. It also makes Mesa treat Termux as
 Linux with X11 rather than as Android. It hard-codes the standard Termux prefix.
 
-## Build
+## Build the driver
 
 ```bash
 bash scripts/build-mali-panvk-termux.sh --install-deps
-bash scripts/termux-panvk-alpha.sh setup
-bash scripts/termux-panvk-alpha.sh run glxinfo -B
-bash scripts/termux-panvk-alpha.sh remove
+termux-panvk install-file ~/mali-panvk-termux/dist-termux/libvulkan_panfrost.so
 ```
 
-The driver is written to `~/mali-panvk-termux/dist-termux`. A build from an empty folder took 3 min 22 s and 8 min 42 s on the test tablet.
+Builds from an empty folder took between 3 min 22 s and 8 min 42 s on the test tablet.
 
-## Results
+## Results of the driver
 
 glmark2, 1280x720 window, 6 scenes of 3 seconds each:
 
@@ -72,25 +110,24 @@ mpv, 1080p60 clip on the 120 Hz screen, `--video-sync=display-resample`. No run 
 `--profile=fast` clearly helps in PRoot. Native runs were smoother than PRoot with the default profile, apart
 from single runs with 38 and 47 delayed frames that did not repeat. With `--profile=fast` the two are about equal.
 
-## Architecture plan
+## Results of the desktop
 
-1. **Desktop stays on llvmpipe.** `start-x11.sh` is not changed. On the test device xfwm4, xfce4-panel, xfdesktop
-   and xfce4-session had the llvmpipe variables set, no open handle on `/dev/mali0` and no PanVK library loaded.
-2. **One private folder.** `~/.local/share/droiddesk-termux-panvk` holds the driver, its ICD file and the Khronos
-   loader. Removing the folder removes the feature. No package is replaced.
-3. **Opt-in per app.** `termux-panvk-alpha.sh run <app>` sets the variables for that app only. If integrated, this
-   would become `DROIDDESK_GPU=panvk gpu-run <app>`, with VirGL still the default for `gpu-run`.
-4. **Fallback before launch.** If the GPU is not accessible or the driver was never verified, the app starts through
-   `gpu-run`: VirGL, then llvmpipe. An app that is already running cannot be moved to another driver; restart it.
-5. **G615 check first.** `setup` reads the GPU name from Android's own driver and refuses G615 before PanVK runs.
-   `DROIDDESK_PANVK_ALLOW_G615=1` overrides this.
-6. **Adreno and Ubuntu unchanged.** The launcher needs `/dev/mali0`, and it does not touch the PRoot container.
-   Checked on an Adreno 830 phone.
+Started from the XFCE panel's environment, without `gpu-run` or extra options:
 
-## Before integrating
+| Check | Result |
+| --- | --- |
+| Firefox | WebRender on the GPU; 95-115 FPS on the WebGL 2 test page |
+| code-oss | GPU compositing, rasterisation, WebGL and 2D canvas enabled |
+| Ubuntu apps started from the desktop | their own mali-panvk, no settings leak from Termux |
+| Compositing on / off, glmark2 build, jellyfish, terrain | 373, 368, 180 / 291, 328, 167 (one run each) |
+| Flicker with compositing on | none |
+| Firefox, code-oss, mpv and glmark2 together, moving and resizing windows, over 2 minutes | no crash, no driver error, memory released afterwards |
+| Desktop requests while Firefox and mpv draw (move, resize, activate) | 20-60 ms, the same with compositing off |
+| Session killed 5 seconds after start | next start on llvmpipe with a notification, the one after on the GPU again |
 
-- Test on a second Mali generation.
-- Publish a prebuilt driver with a pinned checksum, so users do not have to compile it.
-- Pin the Khronos loader version. `setup` currently downloads whichever version Termux offers.
-- Child processes inherit the variables. Check apps that start other programs, such as the code-oss terminal.
-- Run longer sessions. These tests lasted seconds to minutes and did not cover suspend or thermal throttling.
+
+## Before a beta
+
+- Daily use for a while, including suspend, long sessions and heat.
+- A second MediaTek Mali device.
+- LXQt, MATE and KDE Plasma: only XFCE has been tested. KDE's own compositor uses OpenGL much more than xfwm4.

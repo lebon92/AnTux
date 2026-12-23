@@ -65,15 +65,20 @@ fi
 # "auto" (default): auto-enabled on MediaTek ARM Mali hardware (with Mali-G615 safety guard);
 # opt-in on non-MediaTek Mali. Override with 1 (force enable) or 0 (disable).
 DROIDDESK_MALI_PANVK="${DROIDDESK_MALI_PANVK:-auto}"
-case "${DROIDDESK_MALI_PANVK,,}" in
-    1|on|yes|true|enable|enabled)     DROIDDESK_MALI_PANVK=1 ;;
-    0|off|no|false|disable|disabled)  DROIDDESK_MALI_PANVK=0 ;;
-    auto) DROIDDESK_MALI_PANVK=auto ;;
-    *)
-        echo "[!] DROIDDESK_MALI_PANVK='$DROIDDESK_MALI_PANVK' is not auto, 1 or 0. Using auto." >&2
-        DROIDDESK_MALI_PANVK=auto
-        ;;
-esac
+# The same driver for the Termux desktop and all Termux apps (alpha), also with "auto" on MediaTek Mali.
+DROIDDESK_TERMUX_PANVK="${DROIDDESK_TERMUX_PANVK:-auto}"
+for _opt in DROIDDESK_MALI_PANVK DROIDDESK_TERMUX_PANVK; do
+    case "${!_opt,,}" in
+        1|on|yes|true|enable|enabled)     printf -v "$_opt" 1 ;;
+        0|off|no|false|disable|disabled)  printf -v "$_opt" 0 ;;
+        auto) printf -v "$_opt" auto ;;
+        *)
+            echo "[!] $_opt='${!_opt}' is not auto, 1 or 0. Using auto." >&2
+            printf -v "$_opt" auto
+            ;;
+    esac
+done
+TERMUX_PANVK_DIR="${TERMUX_PREFIX}/opt/droiddesk-mali-panvk"
 IS_MEDIATEK=0
 # Set by step_proot: 1 when Ubuntu apps really run on mali-panvk after this setup.
 PANVK_ACTIVE=0
@@ -642,12 +647,14 @@ step_desktop() {
 
     # Always install official mesa + matching libc++ + the right Vulkan loader
     # upfront (vulkan-loader-android and vulkan-loader-generic conflict with each other:
-    # Mali uses Android's vendor Vulkan via vulkan-loader-android; Adreno Turnip needs vulkan-loader-generic).
+    # Mali uses Android's vendor Vulkan via vulkan-loader-android; Adreno Turnip needs vulkan-loader-generic,
+    # and so does mali-panvk in Termux, which 'termux-panvk enable' switches to).
     # On Mali/non-Adreno, also install mesa-vulkan-icd-virtio to satisfy the `vulkan-icd` metapackage
     # (pulled in later by firefox/code-oss -> ffmpeg -> libplacebo) without pulling in mesa-vulkan-icd-swrast
     # + vulkan-loader-generic, which would otherwise silently remove vulkan-loader-android.
     # Trailing '-' tells apt to atomically replace the conflicting loader if already installed.
-    if [ "$GPU_DRIVER" = "freedreno" ]; then
+    if [ "$GPU_DRIVER" = "freedreno" ] || \
+       { [ -e "$TERMUX_PANVK_DIR/enabled" ] && [ "$DROIDDESK_TERMUX_PANVK" != "0" ]; }; then
         install_pkg "libc++ mesa vulkan-loader-generic vulkan-loader-android-" "Official Mesa, libc++ & Generic Vulkan Loader"
     else
         install_pkg "libc++ mesa vulkan-loader-android mesa-vulkan-icd-virtio vulkan-loader-generic-" "Official Mesa, libc++ & Android Vulkan Loader"
@@ -682,6 +689,7 @@ step_gpu() {
         # vulkan-tools: vulkaninfo names the GPU before mali-panvk is enabled (Mali-G615 guard)
         install_pkg_group "Mesa Demos, Google ANGLE & VirGL Renderer" \
             mesa-demos angle-android virglrenderer-android vulkan-tools
+        setup_termux_panvk
     elif [ "$GPU_DRIVER" == "freedreno" ]; then
         # Qualcomm Adreno: Turnip ICD (uses vulkan-loader-generic installed in Step 4)
         install_pkg_group "Mesa Demos & Turnip Adreno Vulkan Driver" \
@@ -691,11 +699,293 @@ step_gpu() {
     fi
 }
 
+# mali-panvk for the Termux desktop and Termux apps (alpha): MediaTek Mali only
+setup_termux_panvk() {
+    write_termux_panvk
+    if [ "$DROIDDESK_TERMUX_PANVK" = "0" ]; then
+        if [ -e "$TERMUX_PANVK_DIR/enabled" ]; then
+            run_logged "Turning the Mali GPU desktop off (DROIDDESK_TERMUX_PANVK=0)..." termux-panvk disable || true
+        fi
+        return 0
+    fi
+    [ "$IS_MEDIATEK" -eq 1 ] && [ -r /dev/mali0 ] && [ -w /dev/mali0 ] || return 0
+    install_pkg_group "Libraries for the Mali GPU driver" \
+        libandroid-shmem libdrm libx11 libxcb libxshmfence xcb-util-keysyms curl unzip
+    local flag="--auto"
+    [ "$DROIDDESK_TERMUX_PANVK" = "1" ] && flag=""
+    # shellcheck disable=SC2086
+    run_logged "Setting up the Mali GPU for the desktop and Termux apps (alpha)..." termux-panvk enable $flag || true
+    if [ ! -e "$TERMUX_PANVK_DIR/enabled" ]; then
+        echo -e "  ${YELLOW}[!]${NC} The desktop stays on software rendering. Details: ${LOG_FILE} or 'termux-panvk enable'"
+    fi
+}
+
+write_termux_panvk() {
+    cat > "${TERMUX_PREFIX}/bin/termux-panvk" << 'TPANVK'
+#!/data/data/com.termux/files/usr/bin/bash
+# DroidDesk (alpha): Mali GPU driver for the Termux desktop and all Termux apps on MediaTek devices.
+# mali-panvk (https://github.com/JimVulkan/mali-panvk, MIT license) built for Android's C library,
+# with Mesa's Zink for OpenGL. ~/.config/linux-gpu.sh selects it while it is enabled.
+# Ubuntu apps have their own build of the driver: see 'mali-panvk' inside Ubuntu.
+set -u
+umask 022
+
+DRIVER_REV="1"
+RELEASE="v1.3.1-lebon92.10-alpha.1"
+UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
+ZIP_NAME="mali-panvk-termux-27.0.0-devel-f434375-droiddesk.zip"
+ZIP_URL="${DROIDDESK_TERMUX_PANVK_URL:-https://github.com/lebon92/DroidDesk/releases/download/${RELEASE}/${ZIP_NAME}}"
+ZIP_SHA256="fdc748d821bc576d622f05dd1927a5669473a79498d4aab83811d413d6b683b9"
+DRIVER_SHA256="d928816af2cd82042c3be9c8b48a2b7d4b9097774be1375a28d02a11282c467c"
+
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+DIR="${DROIDDESK_TERMUX_PANVK_DIR:-$PREFIX/opt/droiddesk-mali-panvk}"
+DIR="${DIR%/}"
+STATE="$HOME/.config/droiddesk-gpu-session"
+MALI_DEV="${DROIDDESK_MALI_DEV:-/dev/mali0}"
+WORK=""
+trap '[ -n "$WORK" ] && rm -rf "$WORK"' EXIT
+
+die() { echo "[-] $*" >&2; exit 1; }
+[ -n "$DIR" ] && [ "$DIR" != "/" ] || die "Invalid folder: '$DIR'"
+sha_ok() { [ -r "$1" ] && echo "$2  $1" | sha256sum -c --status - >/dev/null 2>&1; }
+gpu_ok() { [ -r "$MALI_DEV" ] && [ -w "$MALI_DEV" ]; }
+
+is_mediatek() {
+    local id
+    id="$(getprop ro.soc.manufacturer 2>/dev/null) $(getprop ro.hardware 2>/dev/null) $(getprop ro.board.platform 2>/dev/null) $(getprop ro.mediatek.platform 2>/dev/null)"
+    case "${id,,}" in *mediatek*|*mt6*|*mt8*) return 0 ;; esac
+    return 1
+}
+
+# Android's own Vulkan driver, for VirGL and for naming the GPU: the Khronos loader that mali-panvk
+# needs replaces the Termux package that points to it.
+link_android_vulkan() {
+    mkdir -p "$DIR/android-vulkan" || return 1
+    ln -sfn /system/lib64/libvulkan.so "$DIR/android-vulkan/libvulkan.so"
+    ln -sfn /system/lib64/libvulkan.so "$DIR/android-vulkan/libvulkan.so.1"
+}
+
+device_names() { sed -n 's/^[[:space:]]*deviceName[[:space:]]*= //p'; }
+
+android_gpu_name() {
+    env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES LD_LIBRARY_PATH="$DIR/android-vulkan" \
+        timeout -k 5 20 vulkaninfo --summary 2>/dev/null </dev/null | device_names | grep -i -m1 mali || true
+}
+
+write_icd() {
+    printf '{\n    "ICD": {\n        "api_version": "1.4.363",\n        "library_arch": "64",\n        "library_path": "%s"\n    },\n    "file_format_version": "1.0.1"\n}\n' \
+        "$2" > "$1"
+}
+
+# Name of the GPU if the driver answers through Vulkan, and with "full" also draws through OpenGL.
+probe() {
+    local icd="$1" name
+    name=$(env -u LD_LIBRARY_PATH VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" \
+        timeout -k 5 20 vulkaninfo --summary 2>/dev/null </dev/null | device_names | grep -i -m1 panvk) || return 1
+    if [ "${2:-}" = "full" ]; then
+        env -u LD_LIBRARY_PATH -u LIBGL_ALWAYS_SOFTWARE -u DISPLAY VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" \
+            MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink timeout -k 5 40 eglinfo -B 2>/dev/null </dev/null | \
+            grep -qiE 'renderer.*panvk' || return 1
+    fi
+    echo "$name"
+}
+
+use_loader() {
+    local want="$1" other="$2"
+    dpkg-query -W -f='${db:Status-Abbrev}' "$want" 2>/dev/null | grep -q '^ii' && return 0
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o Dpkg::Options::=--force-confold "$want" "$other-" >/dev/null 2>&1 </dev/null
+}
+
+# Install the driver file $1 (with NOTICE $2) once it works on this GPU; the current one stays until then.
+install_checked() {
+    local name label="$3"
+    echo "[*] Checking the driver on this GPU..."
+    use_loader vulkan-loader-generic vulkan-loader-android || die "Could not install vulkan-loader-generic. Nothing was changed."
+    rm -rf "$DIR/new"; mkdir -p "$DIR/new" || die "Could not create $DIR/new"
+    cp "$1" "$DIR/new/libvulkan_panfrost.so" && chmod 0700 "$DIR/new/libvulkan_panfrost.so" || die "Could not copy the driver."
+    [ -r "$2" ] && cp "$2" "$DIR/new/NOTICE.txt"
+    write_icd "$DIR/new/icd.json" "$DIR/new/libvulkan_panfrost.so" || die "Could not write icd.json"
+    name=$(probe "$DIR/new/icd.json" full) || name=""
+    if [ -z "$name" ]; then
+        rm -rf "$DIR/new"
+        [ -e "$DIR/enabled" ] || use_loader vulkan-loader-android vulkan-loader-generic
+        die "The driver does not work on this GPU. The desktop keeps what it used before."
+    fi
+    mv -f "$DIR/new/libvulkan_panfrost.so" "$DIR/libvulkan_panfrost.so" || die "Could not install the driver."
+    [ -e "$DIR/new/NOTICE.txt" ] && mv -f "$DIR/new/NOTICE.txt" "$DIR/NOTICE.txt"
+    write_icd "$DIR/icd.json" "$DIR/libvulkan_panfrost.so"
+    rm -rf "$DIR/new"
+    echo "$label" > "$DIR/VERSION"; echo "$name" > "$DIR/gpu_name"
+}
+
+fetch_driver() {
+    WORK=$(mktemp -d) || die "Could not create a temporary folder."
+    echo "[*] Downloading mali-panvk for Termux (${RELEASE}, 5 MB)..."
+    curl -fsSL --retry 3 --connect-timeout 25 --max-time 300 -o "$WORK/driver.zip" "$ZIP_URL" || die "Download failed: $ZIP_URL"
+    sha_ok "$WORK/driver.zip" "$ZIP_SHA256" || die "The download's checksum is wrong. Nothing was installed."
+    unzip -q -j "$WORK/driver.zip" -d "$WORK/x" || die "Could not unpack the driver."
+    sha_ok "$WORK/x/libvulkan_panfrost.so" "$DRIVER_SHA256" || die "Unexpected driver file. Nothing was installed."
+}
+
+check_device() {
+    gpu_ok || die "No accessible ARM Mali GPU ($MALI_DEV). mali-panvk is only for ARM Mali; nothing was changed."
+    is_mediatek || [ "${DROIDDESK_PANVK_ALLOW_ANY_MALI:-0}" = 1 ] || \
+        die "This is not a MediaTek device. To try anyway: DROIDDESK_PANVK_ALLOW_ANY_MALI=1 termux-panvk enable"
+    command -v vulkaninfo >/dev/null 2>&1 && command -v eglinfo >/dev/null 2>&1 || die "Missing tools. Run: pkg install vulkan-tools mesa-demos"
+}
+
+guard_g615() {
+    local auto="$1" android_name
+    link_android_vulkan || die "Could not write to $DIR"
+    android_name=$(android_gpu_name)
+    [ "${DROIDDESK_PANVK_ALLOW_G615:-0}" = 1 ] && return 0
+    case "$android_name" in
+        *[Gg]615*)
+            echo "[!] $android_name: kernel reboots have been reported on some Mali-G615 devices." >&2
+            [ "$auto" -eq 0 ] || return 1
+            die "Not enabled. At your own risk: DROIDDESK_PANVK_ALLOW_G615=1 termux-panvk enable" ;;
+        "")
+            echo "[!] Android did not report the GPU's name, so a Mali-G615 can't be ruled out." >&2
+            [ "$auto" -eq 0 ] || return 1 ;;
+    esac
+}
+
+finish_enable() {
+    rm -f "$DIR/disabled" "$STATE"
+    : > "$DIR/enabled" || die "Could not enable the driver."
+    echo "[+] Enabled: $(cat "$DIR/gpu_name")"
+    echo "    The desktop and Termux apps use the GPU from the next desktop start (bash ~/start-x11.sh)."
+}
+
+cmd_enable() {
+    local auto=0
+    [ "${1:-}" = "--auto" ] && auto=1
+    check_device
+    if [ "$auto" -eq 1 ] && [ -e "$DIR/disabled" ]; then
+        echo "[*] Left off: you turned it off with 'termux-panvk disable'."
+        return 0
+    fi
+    guard_g615 "$auto" || return 0
+    if [ -e "$DIR/custom" ] && [ -s "$DIR/icd.json" ] && [ "$auto" -eq 1 ]; then
+        echo "[*] Keeping your own driver build ($(cat "$DIR/VERSION" 2>/dev/null)). For the released one: termux-panvk enable"
+        use_loader vulkan-loader-generic vulkan-loader-android || die "Could not install vulkan-loader-generic."
+        probe "$DIR/icd.json" full >/dev/null || die "Your driver build does not work any more. Run: termux-panvk enable"
+    elif sha_ok "$DIR/libvulkan_panfrost.so" "$DRIVER_SHA256" && [ -s "$DIR/icd.json" ]; then
+        use_loader vulkan-loader-generic vulkan-loader-android || die "Could not install vulkan-loader-generic."
+        probe "$DIR/icd.json" full >/dev/null || { rm -f "$DIR/enabled"; die "The driver does not work on this GPU. The desktop uses software rendering."; }
+    else
+        fetch_driver
+        install_checked "$WORK/x/libvulkan_panfrost.so" "$WORK/x/NOTICE.txt" "$UPSTREAM_BASE, DroidDesk Termux build ($RELEASE, rev $DRIVER_REV)"
+        rm -f "$DIR/custom"
+    fi
+    finish_enable
+}
+
+cmd_install_file() {
+    [ -n "${1:-}" ] && [ -r "$1" ] || die "Usage: termux-panvk install-file <path-to-libvulkan_panfrost.so>"
+    check_device
+    guard_g615 0
+    install_checked "$1" "" "own build ($(sha256sum "$1" | cut -c1-12))"
+    : > "$DIR/custom"
+    finish_enable
+}
+
+cmd_disable() {
+    mkdir -p "$DIR" && : > "$DIR/disabled" && rm -f "$DIR/enabled" "$STATE" || die "Could not write to $DIR"
+    echo "[+] Disabled. The desktop and Termux apps use software rendering from the next desktop start."
+    echo "    'gpu-run <app>' still offers VirGL. Turn it on again with: termux-panvk enable"
+}
+
+cmd_remove() {
+    rm -f "$DIR/enabled" "$STATE"
+    use_loader vulkan-loader-android vulkan-loader-generic || echo "[!] Could not switch back to vulkan-loader-android." >&2
+    rm -rf "${DIR:?}"
+    echo "[+] Removed. The desktop and Termux apps use software rendering."
+}
+
+cmd_status() {
+    if [ -e "$DIR/enabled" ]; then echo "termux-panvk: enabled"; else echo "termux-panvk: disabled"; fi
+    echo "Driver: $(cat "$DIR/VERSION" 2>/dev/null || echo "not installed")"
+    [ -r "$DIR/gpu_name" ] && echo "GPU: $(cat "$DIR/gpu_name")"
+    if gpu_ok; then echo "Mali GPU: accessible"; else echo "Mali GPU: not accessible"; fi
+    echo "This shell: ${DROIDDESK_GPU_ACTIVE:-not started from the desktop}"
+}
+
+cmd_test() {
+    [ -s "$DIR/icd.json" ] || die "Run 'termux-panvk enable' first."
+    echo "[*] Vulkan and OpenGL without a window..."
+    echo "[+] $(probe "$DIR/icd.json" full || die "The driver does not answer. Run: termux-panvk disable")"
+    [ -S "${TMPDIR:-$PREFIX/tmp}/.X11-unix/X0" ] || { echo "    Start the desktop to test in a window."; return 0; }
+    echo "[*] Desktop: $(DISPLAY="${DISPLAY:-:0}" gpu-run glxinfo -B 2>/dev/null | sed -n 's/^OpenGL renderer string: //p')"
+}
+
+# ---- Crash protection, called by ~/start-x11.sh ----
+# The state file holds the start script's PID, Android's boot ID and "starting" or "running".
+# session-begin returns 1, with the reason on stdout, if this start should use software rendering.
+boot_id() { cat "${DROIDDESK_BOOT_ID:-/proc/sys/kernel/random/boot_id}" 2>/dev/null; }
+
+session_begin() {
+    local pid="$1" old_pid="" old_boot="" phase="" reason
+    [ -e "$DIR/enabled" ] || return 0
+    [ -r "$STATE" ] && read -r old_pid old_boot phase < "$STATE"
+    rm -f "$STATE"
+    if [ -n "$phase" ] && [ "$old_boot" != "$(boot_id)" ]; then
+        reason=$(getprop persist.vendor.aeev.last.boot.reason 2>/dev/null)
+        case "$reason" in
+            *userrequested*|*shutdown*|*ota*|*recovery*) ;;
+            *) echo "The device restarted while the GPU desktop was running (reason: ${reason:-unknown})."; return 1 ;;
+        esac
+    elif [ "$phase" = "starting" ] && ! kill -0 "$old_pid" 2>/dev/null; then
+        echo "The last GPU desktop ended within a minute of starting."; return 1
+    fi
+    probe "$DIR/icd.json" >/dev/null || { echo "The Mali GPU driver did not answer."; return 1; }
+    mkdir -p "$(dirname "$STATE")"
+    echo "$pid $(boot_id) starting" > "$STATE"
+}
+
+session_stable() {
+    local pid="$1" old_pid="" old_boot="" phase=""
+    [ -r "$STATE" ] && read -r old_pid old_boot phase < "$STATE"
+    [ "$old_pid" = "$pid" ] && echo "$pid $old_boot running" > "$STATE"
+    return 0
+}
+
+# A normal end clears the state. An error in the first minute keeps it, so the next start is careful.
+session_end() {
+    local pid="$1" rc="$2" old_pid="" old_boot="" phase=""
+    [ -r "$STATE" ] && read -r old_pid old_boot phase < "$STATE"
+    [ "$old_pid" = "$pid" ] || return 0
+    [ "$rc" -ne 0 ] && [ "$phase" = "starting" ] || rm -f "$STATE"
+}
+
+case "${1:-}" in
+    enable|on)      shift; cmd_enable "$@" ;;
+    disable|off)    cmd_disable ;;
+    status)         cmd_status ;;
+    test)           cmd_test ;;
+    install-file)   shift; cmd_install_file "$@" ;;
+    remove)         cmd_remove ;;
+    session-begin)  session_begin "${2:-0}" ;;
+    session-stable) session_stable "${2:-0}" ;;
+    session-end)    session_end "${2:-0}" "${3:-0}" ;;
+    session-stop)   rm -f "$STATE" ;;
+    *)
+        echo "Usage: termux-panvk enable|disable|status|test|install-file <so>|remove"
+        echo "Mali GPU for the desktop and all Termux apps on MediaTek devices (alpha)."
+        [ $# -eq 0 ] || exit 1
+        ;;
+esac
+TPANVK
+    chmod +x "${TERMUX_PREFIX}/bin/termux-panvk"
+}
+
 # The GPU's name as Android's own Vulkan driver reports it. Used to recognise GPUs that mali-panvk
 # must not touch automatically, so it must never load mali-panvk itself.
 android_gpu_name() {
     command -v vulkaninfo >/dev/null 2>&1 || return 0
-    env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES timeout 20 vulkaninfo --summary 2>/dev/null | \
+    env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES LD_LIBRARY_PATH="$TERMUX_PANVK_DIR/android-vulkan" \
+        timeout 20 vulkaninfo --summary 2>/dev/null | \
         sed -n 's/^[[:space:]]*deviceName[[:space:]]*= //p' | grep -i -m1 'mali' || true
 }
 
@@ -1122,7 +1412,8 @@ rollback_driver() {
 android_gpu_name() {
     local tool="${DROIDDESK_VULKANINFO:-/data/data/com.termux/files/usr/bin/vulkaninfo}"
     [ -x "$tool" ] || return 0
-    env -u LD_PRELOAD -u LD_LIBRARY_PATH -u VK_DRIVER_FILES -u VK_ICD_FILENAMES \
+    env -u LD_PRELOAD -u VK_DRIVER_FILES -u VK_ICD_FILENAMES \
+        LD_LIBRARY_PATH=/data/data/com.termux/files/usr/opt/droiddesk-mali-panvk/android-vulkan \
         timeout -k 5 20 "$tool" --summary 2>/dev/null </dev/null | \
         sed -n 's/^[[:space:]]*deviceName[[:space:]]*= //p' | grep -i -m1 'mali' || true
 }
@@ -2259,16 +2550,29 @@ export XDG_DATA_DIRS="${TERMUX_PREFIX}/share:\${XDG_DATA_DIRS}"
 export XDG_CONFIG_DIRS="${TERMUX_PREFIX}/etc/xdg:\${XDG_CONFIG_DIRS}"
 EOF
     else
-        # ARM Mali (MediaTek Dimensity / Exynos) & generic GPUs:
-        # Keep desktop shell rock-solid on official Mesa llvmpipe, and run 3D apps
-        # with Mali VirGL + ANGLE acceleration via 'gpu-run <app>'.
+        # ARM Mali & generic GPUs: mali-panvk + Zink for the whole session once 'termux-panvk enable' has
+        # succeeded (MediaTek), otherwise software rendering with VirGL + ANGLE through 'gpu-run <app>'.
         cat > ~/.config/linux-gpu.sh << EOF
-# ARM Mali / Non-Adreno: stable llvmpipe for desktop shell
-# Use 'gpu-run <app>' for on-demand Mali hardware acceleration via VirGL + ANGLE!
-export LIBGL_ALWAYS_SOFTWARE=1
-export MESA_LOADER_DRIVER_OVERRIDE=swrast
-export GALLIUM_DRIVER=llvmpipe
-export MESA_NO_ERROR=1
+# Sourced by the desktop's start script, gpu-run and Ubuntu's xdg-open.
+# DROIDDESK_GPU=software or virgl keeps mali-panvk out. Turn it off for good with: termux-panvk disable
+_dd_tp="${TERMUX_PANVK_DIR}"
+if [ -e "\$_dd_tp/enabled" ] && [ -s "\$_dd_tp/icd.json" ] && [ -r /dev/mali0 ] && [ -w /dev/mali0 ] && \\
+   [ "\${DROIDDESK_GPU:-}" != "software" ] && [ "\${DROIDDESK_GPU:-}" != "virgl" ]; then
+    unset LIBGL_ALWAYS_SOFTWARE MESA_NO_ERROR
+    export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink ZINK_DESCRIPTORS=lazy
+    export VK_DRIVER_FILES="\$_dd_tp/icd.json" VK_ICD_FILENAMES="\$_dd_tp/icd.json"
+    export MESA_SHADER_CACHE_MAX_SIZE="\${MESA_SHADER_CACHE_MAX_SIZE:-2G}"
+    export MOZ_WEBRENDER=1  # Firefox draws pages on the GPU
+    export DROIDDESK_GPU_ACTIVE=panvk
+else
+    unset VK_DRIVER_FILES VK_ICD_FILENAMES MOZ_WEBRENDER ZINK_DESCRIPTORS
+    export LIBGL_ALWAYS_SOFTWARE=1
+    export MESA_LOADER_DRIVER_OVERRIDE=swrast
+    export GALLIUM_DRIVER=llvmpipe
+    export MESA_NO_ERROR=1
+    export DROIDDESK_GPU_ACTIVE=software
+fi
+unset _dd_tp
 export NO_AT_BRIDGE=1
 export GTK_A11Y=none
 export XDG_DATA_DIRS="${TERMUX_PREFIX}/share:\${XDG_DATA_DIRS}"
@@ -2279,7 +2583,8 @@ EOF
     # ---- Native Termux gpu-run helper for Mali VirGL/ANGLE 3D ----
     cat > "${TERMUX_PREFIX}/bin/gpu-run" << GPUEOF
 #!/data/data/com.termux/files/usr/bin/bash
-# Run any native Termux OpenGL/3D app with Mali hardware acceleration via VirGL + ANGLE
+# Run a native Termux app on the GPU: mali-panvk if enabled (see 'termux-panvk'), otherwise VirGL + ANGLE
+# Pick for one app: DROIDDESK_GPU=panvk|virgl|software gpu-run <command>
 TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
 VIRGL_SOCK="\${TERMUX_TMP}/.virgl_test"
 
@@ -2296,6 +2601,17 @@ if [ "${GPU_DRIVER}" = "freedreno" ]; then
     exec "\$@"
 fi
 
+if [ "\${DROIDDESK_GPU:-}" != "virgl" ]; then
+    . "\$HOME/.config/linux-gpu.sh"
+    if [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ] || [ "\${DROIDDESK_GPU:-}" = "software" ]; then
+        exec "\$@"
+    fi
+    if [ "\${DROIDDESK_GPU:-}" = "panvk" ]; then
+        echo "[gpu-run] Error: DROIDDESK_GPU=panvk requested, but mali-panvk is not enabled (see 'termux-panvk status')." >&2
+        exit 1
+    fi
+fi
+
 if [ ! -S "\$VIRGL_SOCK" ]; then
     echo "[gpu-run] VirGL server not running (socket \$VIRGL_SOCK missing)." >&2
     echo "[gpu-run] Start it with: virgl_test_server_android --angle-vulkan &" >&2
@@ -2308,7 +2624,8 @@ fi
 
 unset LIBGL_ALWAYS_SOFTWARE
 unset MESA_LOADER_DRIVER_OVERRIDE
-unset VK_ICD_FILENAMES
+unset VK_ICD_FILENAMES VK_DRIVER_FILES MOZ_WEBRENDER
+export DROIDDESK_GPU_ACTIVE=virgl
 export VTEST_SOCKET_NAME="\$VIRGL_SOCK"
 export GALLIUM_DRIVER=virpipe
 export MESA_GL_VERSION_OVERRIDE=4.3COMPAT
@@ -2346,7 +2663,19 @@ echo "      GPU profile: \${GPU_DRIVER}"
 echo "=============================================="
 echo ""
 
+# Mali GPU desktop: software rendering for this start if the last one ended in a crash
+GPU_NOTE=""
+if command -v termux-panvk >/dev/null 2>&1; then
+    GPU_NOTE="\$(termux-panvk session-begin \$\$ 2>/dev/null)" || DROIDDESK_GPU=software
+fi
 source ~/.config/linux-gpu.sh 2>/dev/null || true
+unset DROIDDESK_GPU DBUS_SESSION_BUS_ADDRESS
+if [ -n "\$GPU_NOTE" ]; then
+    echo "[!] \$GPU_NOTE"
+    echo "    This start uses software rendering. The next one tries the GPU again."
+elif [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ]; then
+    echo "[*] Desktop and apps: Mali GPU (mali-panvk + Zink). Turn off: termux-panvk disable"
+fi
 
 export USER="${SETUP_USERNAME}"
 export LOGNAME="${SETUP_USERNAME}"
@@ -2389,9 +2718,9 @@ if [ "\$GPU_DRIVER" = "mali_virgl" ] && command -v virgl_test_server_android >/d
         local sock="\$TERMUX_TMP/.virgl_test"
         rm -f "\$sock"
         if [ -n "\$flag" ]; then
-            env -u LIBGL_ALWAYS_SOFTWARE -u MESA_LOADER_DRIVER_OVERRIDE -u GALLIUM_DRIVER virgl_test_server_android --socket-path "\$sock" "\$flag" > "\$VIRGL_LOG" 2>&1 &
+            env -u LIBGL_ALWAYS_SOFTWARE -u MESA_LOADER_DRIVER_OVERRIDE -u GALLIUM_DRIVER -u VK_DRIVER_FILES -u VK_ICD_FILENAMES LD_LIBRARY_PATH="${TERMUX_PANVK_DIR}/android-vulkan" virgl_test_server_android --socket-path "\$sock" "\$flag" > "\$VIRGL_LOG" 2>&1 &
         else
-            env -u LIBGL_ALWAYS_SOFTWARE -u MESA_LOADER_DRIVER_OVERRIDE -u GALLIUM_DRIVER virgl_test_server_android --socket-path "\$sock" > "\$VIRGL_LOG" 2>&1 &
+            env -u LIBGL_ALWAYS_SOFTWARE -u MESA_LOADER_DRIVER_OVERRIDE -u GALLIUM_DRIVER -u VK_DRIVER_FILES -u VK_ICD_FILENAMES LD_LIBRARY_PATH="${TERMUX_PANVK_DIR}/android-vulkan" virgl_test_server_android --socket-path "\$sock" > "\$VIRGL_LOG" 2>&1 &
         fi
         local vpid=\$!
         for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -2482,7 +2811,10 @@ echo "----------------------------------------------"
 echo ""
 
 cleanup_x11_session() {
+    local rc="\$1"
     trap - EXIT INT TERM
+    [ -z "\${STABLE_PID:-}" ] || kill "\$STABLE_PID" 2>/dev/null
+    command -v termux-panvk >/dev/null 2>&1 && termux-panvk session-end \$\$ "\$rc"
     echo ""
     echo "[*] Cleaning up Linux desktop services..."
     pkill -TERM -f "^([^ ]*/)?proot .*(containers|installed-rootfs)/${PROOT_DISTRO}([/: ]|\$)" 2>/dev/null || true
@@ -2496,7 +2828,26 @@ cleanup_x11_session() {
     am start --user 0 -n com.termux/.app.TermuxActivity >/dev/null 2>&1 || true
     echo "[+] Desktop session closed cleanly."
 }
-trap cleanup_x11_session EXIT INT TERM
+trap 'cleanup_x11_session \$?' EXIT
+trap 'cleanup_x11_session 0; exit 130' INT TERM
+
+if [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ]; then
+    (sleep 60; termux-panvk session-stable \$\$) >/dev/null 2>&1 &
+    STABLE_PID=\$!
+elif [ -n "\$GPU_NOTE" ] && command -v notify-send >/dev/null 2>&1; then
+    # Tell the user on the desktop too: with a home-screen shortcut nobody reads the terminal
+    (
+        panel_pid() { pgrep -x "xfce4-panel|lxqt-panel|mate-panel|plasmashell" | head -1; }
+        for _ in \$(seq 30); do
+            [ -n "\$(panel_pid)" ] && break
+            sleep 1
+        done
+        sleep 8  # the app menu sync restarts the panel once
+        PANEL_PID=\$(panel_pid)
+        DBUS_ADDR=\$(tr '\\0' '\\n' < "/proc/\$PANEL_PID/environ" | grep '^DBUS_SESSION_BUS_ADDRESS=' | head -1)
+        env "\$DBUS_ADDR" notify-send -t 20000 "Desktop started without the GPU" "\$GPU_NOTE The next start tries the GPU again."
+    ) >/dev/null 2>&1 &
+fi
 
 ${SESSION_ENV:+${SESSION_ENV}
 }${EXEC_CMD}
@@ -2509,6 +2860,7 @@ LAUNCHEREOF
 #!/data/data/com.termux/files/usr/bin/bash
 TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
 echo "Stopping all Linux desktop sessions cleanly..."
+command -v termux-panvk >/dev/null 2>&1 && termux-panvk session-stop
 
 # 1. Ask XFCE4 session to log out gracefully so open apps can flush/save state
 if pgrep -x "xfce4-session" >/dev/null 2>&1 && command -v xfce4-session-logout >/dev/null 2>&1; then
@@ -2772,6 +3124,11 @@ fi
 # ---- 3. Remove DroidDesk scripts, shortcuts, configs, and logs ----
 echo -e "${CYAN}[3/4] Removing DroidDesk scripts, shortcuts, and configuration...${NC}"
 
+# Mali GPU driver for Termux: also switches back to Android's Vulkan loader
+if [ -d "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" ] && [ -x "${TERMUX_PREFIX}/bin/termux-panvk" ]; then
+    "${TERMUX_PREFIX}/bin/termux-panvk" remove >/dev/null 2>&1 || true
+fi
+
 # Icons that proot-menu-sync.sh copied from Ubuntu (it keeps the list)
 ICONS_DIR="$HOME/.local/share/icons/hicolor"
 if [ -f "$HOME/.local/share/proot-wrappers/.synced-icons" ]; then
@@ -2800,6 +3157,9 @@ rm -rf \
     "$HOME/bin/test-mali-gpu.sh" \
     "$HOME/bin/display-profile.sh" \
     "${TERMUX_PREFIX}/bin/gpu-run" \
+    "${TERMUX_PREFIX}/bin/termux-panvk" \
+    "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" \
+    "$HOME/.config/droiddesk-gpu-session" \
     "$HOME/Desktop/Firefox.desktop" \
     "$HOME/Desktop/Files.desktop" \
     "$HOME/Desktop/Terminal.desktop" \
@@ -3060,7 +3420,7 @@ XSEOF
 
         # ---- Window manager (xfwm4.xml) ----
         local use_comp="false"
-        [ "$GPU_DRIVER" = "freedreno" ] && use_comp="true"
+        { [ "$GPU_DRIVER" = "freedreno" ] || [ -e "$TERMUX_PANVK_DIR/enabled" ]; } && use_comp="true"
 
         cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml << XWEOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -3774,7 +4134,9 @@ step_vnc_optional() {
 
         cat > ~/.vnc/xstartup << VNCSTARTUP
 #!/data/data/com.termux/files/usr/bin/bash
+[ "${GPU_DRIVER}" = "freedreno" ] || DROIDDESK_GPU=software  # mali-panvk needs Termux:X11
 source ~/.config/linux-gpu.sh 2>/dev/null || true
+unset DROIDDESK_GPU
 if command -v setxkbmap >/dev/null 2>&1; then
     LAUNCH_XKB_LAYOUT="\${XKB_LAYOUT:-${XKB_LAYOUT:-us}}"
     LAUNCH_XKB_VARIANT="\${XKB_VARIANT:-${XKB_VARIANT}}"
@@ -3856,6 +4218,11 @@ COMPLETE
         echo -e "     ${WHITE}glxinfo -B${NC}"
         echo -e "     ${WHITE}glxgears${NC}"
     else
+        if [ -e "$TERMUX_PANVK_DIR/enabled" ]; then
+            echo -e "  ${GREEN}   The desktop and all Termux apps use the Mali GPU (alpha):${NC}"
+            echo -e "     ${WHITE}termux-panvk status${NC}         ${GRAY}(turn off: 'termux-panvk disable')${NC}"
+            echo ""
+        fi
         echo -e "  ${GREEN}2. Test Mali 3D acceleration (inside Ubuntu terminal):${NC}"
         if [ "$PANVK_ACTIVE" -eq 1 ]; then
             echo -e "     ${WHITE}mali-panvk status${NC}           ${GRAY}(enabled: Ubuntu apps use the Mali GPU)${NC}"
@@ -3909,6 +4276,7 @@ main() {
             echo "  DROIDDESK_SKIP_OVERLAY_PROMPT=1   Skip Android overlay permission prompt"
             echo "  DROIDDESK_SKIP_PROOT_UPGRADE=1    Skip apt upgrade inside Ubuntu PRoot"
             echo "  DROIDDESK_MALI_PANVK=auto|1|0     ARM Mali GPU driver for Ubuntu apps (default: auto on MediaTek)"
+            echo "  DROIDDESK_TERMUX_PANVK=auto|1|0   ARM Mali GPU driver for the desktop and Termux apps (alpha, same default)"
             exit 0
             ;;
     esac
