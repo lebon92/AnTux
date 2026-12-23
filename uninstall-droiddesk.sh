@@ -191,15 +191,9 @@ if [ -d "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" ] && [ -x "${TERMUX_PREFIX}/
     "${TERMUX_PREFIX}/bin/termux-panvk" remove >/dev/null 2>&1 || true
 fi
 
-# GNOME (alpha) has its own container: it follows the choice made for Ubuntu
-if [ -x "${TERMUX_PREFIX}/bin/droiddesk-gnome" ]; then
-    if [ "$REMOVE_UBUNTU" = "yes" ]; then
-        "${TERMUX_PREFIX}/bin/droiddesk-gnome" remove
-        rm -f "${TERMUX_PREFIX}/bin/droiddesk-gnome"
-    else
-        "${TERMUX_PREFIX}/bin/droiddesk-gnome" stop >/dev/null 2>&1 || true
-        echo "  [*] Kept GNOME and its container. Remove them with: droiddesk-gnome remove"
-    fi
+# GNOME (alpha). 2.1.0-alpha.1 had a second container for it.
+if [ "$REMOVE_UBUNTU" = "yes" ] && [ -d "${TERMUX_PREFIX}/var/lib/proot-distro/containers/ubuntu-gnome" ]; then
+    proot-distro remove ubuntu-gnome || true
 fi
 
 # Icons that proot-menu-sync.sh copied from Ubuntu (it keeps the list)
@@ -230,6 +224,8 @@ rm -rf \
     "$HOME/bin/display-profile.sh" \
     "${TERMUX_PREFIX}/bin/gpu-run" \
     "${TERMUX_PREFIX}/bin/termux-panvk" \
+    "${TERMUX_PREFIX}/bin/droiddesk-gnome" \
+    "$HOME/.config/droiddesk-gnome-layout" \
     "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" \
     "$HOME/.config/droiddesk-gpu-session" \
     "$HOME/.config/droiddesk-version" \
@@ -339,7 +335,7 @@ if [ "$REMOVE_PACKAGES" = "yes" ]; then
         PKGS_TO_REMOVE=$(dpkg-query -W -f='${Status}\t${Package}\n' \
             xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter thunar mousepad \
             termux-x11-nightly virglrenderer-android angle-android mesa-demos \
-            firefox code-oss proot-distro proot 2>/dev/null \
+            firefox code-oss anland proot-distro proot 2>/dev/null \
             | awk -F'\t' '$1 ~ /installed$/ {print $2}')
         if [ -n "$PKGS_TO_REMOVE" ]; then
             echo "  [*] Removing: $PKGS_TO_REMOVE"

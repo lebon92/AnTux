@@ -1,7 +1,10 @@
 # GNOME on Wayland (alpha)
 
-Since `v2.1.0-alpha.1`, the setup can add Ubuntu 26.04's own GNOME 50 desktop next to XFCE4. It is an experiment to
-find out whether GNOME is usable every day. XFCE4 stays the recommended desktop.
+The setup can install Ubuntu 26.04's own GNOME 50 desktop instead of XFCE4. It is an experiment to find out whether
+GNOME is usable every day. XFCE4 stays the recommended desktop.
+
+An install has one desktop and one Ubuntu. To change from one to the other, run `bash ~/uninstall-droiddesk.sh`, then the
+setup again. (`v2.1.0-alpha.1` installed both, with a second Ubuntu for GNOME.)
 
 ## What you need
 
@@ -19,20 +22,18 @@ page above.
 ## Use
 
 ```bash
-droiddesk-gnome start      # stop XFCE4 first: bash ~/stop-linux.sh
+droiddesk-gnome start
 droiddesk-gnome stop       # or "Shut Down GNOME" in the dock
 droiddesk-gnome status
 droiddesk-gnome shell      # terminal in GNOME's Ubuntu
-droiddesk-gnome remove     # deletes GNOME, its Ubuntu and all files in it
 GNOME_SCALE=1.33 droiddesk-gnome start   # 1, 1.33, 2 (default) or 2.67
 ```
 
-GNOME has its own Ubuntu, separate from the one XFCE4 uses. Install apps in it with `sudo apt install <package>`.
+Install apps with `sudo apt install <package>` in **Ubuntu Terminal**; they appear in GNOME's app list.
 Snap packages don't work without systemd, so Firefox comes from Mozilla's repository.
 
-The dock has two terminals: **Termux Terminal** (Termux itself) and **Linux Container (Ubuntu)** (the Ubuntu that XFCE4
-uses). For GNOME's own Ubuntu, run `droiddesk-gnome shell` in Termux Terminal. **Files** has shortcuts to Android's storage and system folder, Termux, and the
-folders of both Ubuntus. A shortcut you remove is not added again. Android Storage appears after `termux-setup-storage`
+The dock has two terminals: **Termux Terminal** (Termux itself) and **Ubuntu Terminal** (GNOME's Ubuntu, in PRoot). **Files**
+has shortcuts to Android's storage and system folder, to Termux and to Ubuntu's root folder. A shortcut you remove is not added again. Android Storage appears after `termux-setup-storage`
 in Termux and a restart of GNOME.
 
 ## How it works
@@ -82,6 +83,6 @@ swap modes, `mesa_glthread` and full shader precision made no difference.
 - GNOME System Monitor doesn't start, because Android blocks `/proc/cgroups`. `htop` works.
 - GNOME Shell uses 0.5 to 1 GB of memory.
 - No lock screen, log-out, suspend, network, Bluetooth or battery information: these need systemd services.
-- Apps from Termux and from XFCE4's Ubuntu are not in GNOME's menu.
+- Apps installed in Termux are not in GNOME's app list.
 - If the Anland app shows "Not connected", stop GNOME, close the app and start again.
 - Not tested: long sessions, sleep, external monitors, other devices.

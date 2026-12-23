@@ -126,8 +126,8 @@ jobs:
               assert "--uninstall" in out and "DESKTOP_ENV" in out
               assert not os.path.exists(os.path.join(h_help, "droiddesk-setup.log"))
 
-              # 2. DESKTOP_ENV: XFCE4 is the only desktop, anything else falls back to it
-              for val in [None, "xfce4", "XFCE", "1", "2", "other"]:
+              # 2. DESKTOP_ENV: XFCE4 by default, GNOME only when asked for
+              for val, expected in [(None, "XFCE4"), ("xfce4", "XFCE4"), ("XFCE", "XFCE4"), ("1", "XFCE4"), ("2", "GNOME"), ("gnome", "GNOME"), ("other", "XFCE4")]:
                   env = env_h.copy()
                   env.pop("DESKTOP_ENV", None)
                   if val is not None:
@@ -136,7 +136,7 @@ jobs:
                       ["bash", "-c", f'source "{lib}"; select_desktop >/dev/null; echo "$DE_NAME"'],
                       env=env, stdin=subprocess.DEVNULL, text=True
                   ).strip()
-                  assert res == "XFCE4", f"{val!r} -> {res!r}"
+                  assert res == expected, f"{val!r} -> {res!r}"
 
               # 3. step_theme + xfce-first-run.sh shared CSS helper
               th = tempfile.mkdtemp(dir=tmp)

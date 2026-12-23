@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **One desktop per install.** Choosing GNOME no longer installs XFCE4 and a second Ubuntu. The setup refuses to put one desktop on top of the other.
+- `droiddesk-gnome remove` is gone: the uninstaller removes GNOME.
+
+### Added
+- GNOME: **Termux Terminal** and **Ubuntu Terminal** in the dock, and shortcuts to Android, Termux and Ubuntu folders in Files.
+
+### Fixed
+- GNOME's own terminal is hidden: it never worked in PRoot, although the notes of `v2.1.0-alpha.1` listed it as working.
+
+---
+
 ## [v2.1.0-alpha.1] - 2026-12-23
 
 Alpha pre-release from `alpha/gnome`, on top of `v2.0.0-beta.1`.

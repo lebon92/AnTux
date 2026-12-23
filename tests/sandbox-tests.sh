@@ -81,17 +81,19 @@ test_gnome() {
     touch "$d/mali0"; has "GNOME: refuses without the GPU driver" "mali-panvk enable" "$(dg install)"
     has "GNOME: start before install" "not installed" "$(dg start)"
     touch "$root/ubuntu/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled"
-    mkdir -p "$root/ubuntu-gnome/rootfs/usr/local/bin" "$root/ubuntu-gnome/rootfs/etc"; printf '#!/bin/bash\n' > "$root/ubuntu-gnome/rootfs/usr/local/bin/droiddesk-gnome-session"; chmod +x "$root/ubuntu-gnome/rootfs/usr/local/bin/droiddesk-gnome-session"
+    printf '#!/bin/bash\n' > "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session"; chmod +x "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session"
     has "GNOME: the missing app is explained" "AnlandTermux-5.13.5-compatible.apk" "$(TERMUX_APK_RELEASE=F_DROID dg start)"
     has "GNOME: the app for Termux from GitHub" "AnlandTermux-5.13.5.apk" "$(TERMUX_APK_RELEASE=GITHUB dg start)"
     touch "$d/app" "$d/run-xfce4-session"; has "GNOME: not together with XFCE4" "XFCE4 desktop is running" "$(dg start)"; rm "$d/run-xfce4-session"
     has "GNOME: the app doesn't connect" "did not connect" "$(dg start)"
     printf '#!/bin/bash\necho "consumer connected"\n' > "$d/bin/anland"; echo "fr oss" > "$d/home/.config/droiddesk-gnome-layout"; : > "$d/calls"
     GNOME_SCALE=1.33 dg start >/dev/null
-    has "GNOME: keyboard and scale are passed on" "login ubuntu-gnome --user ubuntu --shared-tmp -- /usr/local/bin/droiddesk-gnome-session fr oss 1.3333333730697632" "$(cat "$d/calls")"
+    has "GNOME: keyboard and scale are passed on" "login ubuntu --user ubuntu --shared-tmp -- /usr/local/bin/droiddesk-gnome-session fr oss 1.3333333730697632" "$(cat "$d/calls")"
+    mkdir -p "$root/ubuntu-gnome/rootfs/etc" "$root/ubuntu-gnome/rootfs/usr/local/bin"; cp -p "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session" "$root/ubuntu-gnome/rootfs/usr/local/bin/"; : > "$d/calls"; dg start >/dev/null
+    has "GNOME: the second container of alpha 1 still works" "login ubuntu-gnome --user ubuntu" "$(cat "$d/calls")"; rm -rf "$root/ubuntu-gnome"
     # Shortcuts in GNOME: Files sidebar and dock, added once
     embedded DDGNOME | awk '/bin\/droiddesk-gnome-shell" << .E.$/ { f = 1; next } /^E$/ { f = 0 } f' | sed "s#^termux=.*;#termux=$d/files;#; s#/sdcard#$d/sdcard#; s#^bookmark /system#bookmark $d/none#" > "$d/shell.sh"
-    mkdir -p "$d/guest" "$d/files/home" "$d/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs/root"
+    mkdir -p "$d/guest/.config/gtk-3.0" "$d/files/home" "$d/files/usr"; printf "file:///x/containers/ubuntu/rootfs XFCE4 Root (/)\nfile:///mine Mine\n" > "$d/guest/.config/gtk-3.0/bookmarks"
     printf '#!/bin/bash\n[ "$1 $3" = "get favorite-apps" ] && cat "%s/dock"\n[ "$1 $3" = "set favorite-apps" ] && echo "$4" > "%s/dock"\nexit 0\n' "$d" "$d" > "$d/bin/gsettings"
     printf '#!/bin/bash\nexit 1\n' > "$d/bin/gdbus"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/gnome-shell"; chmod +x "$d/bin"/*
     gs() { HOME="$d/guest" ANLAND_SOCKET=x PATH="$d/bin:$PATH" bash "$d/shell.sh" fr "" 1 >/dev/null 2>&1; }
@@ -99,7 +101,7 @@ test_gnome() {
     gs; same "GNOME: terminals in the dock" "['firefox.desktop', 'droiddesk-termux.desktop', 'droiddesk-ubuntu.desktop', 'b.desktop']" "$(cat "$d/dock")"
     sed -i '/without ptyxis/d' "$d/guest/.config/droiddesk-gnome-shortcuts"; echo "['a.desktop', 'droiddesk-termux.desktop', 'org.gnome.Ptyxis.desktop']" > "$d/dock"; gs
     same "GNOME: the broken terminal leaves an existing dock" "['a.desktop', 'droiddesk-termux.desktop']" "$(cat "$d/dock")"
-    out=$(cat "$d/guest/.config/gtk-3.0/bookmarks"); has "GNOME: Termux folder in Files" "file://$d/files/home Termux Home" "$out"; has "GNOME: XFCE4's Ubuntu in Files" "XFCE4 Root (/)" "$out"
+    out=$(cat "$d/guest/.config/gtk-3.0/bookmarks"); has "GNOME: Termux folder in Files" "file://$d/files/home Termux Home" "$out"; hasnt "GNOME: no XFCE4 folders in Files" "XFCE4" "$out"; has "GNOME: own bookmarks stay" "file:///mine Mine" "$out"
     hasnt "GNOME: no Android Storage without permission" "Android Storage" "$out"
     mkdir "$d/sdcard"; echo "['a.desktop']" > "$d/dock"; : > "$d/guest/.config/gtk-3.0/bookmarks"; gs
     same "GNOME: removed shortcuts stay removed, storage is added later" "['a.desktop'] file://$d/sdcard Android Storage" "$(cat "$d/dock") $(cat "$d/guest/.config/gtk-3.0/bookmarks")"
@@ -109,15 +111,27 @@ test_gnome() {
     echo 'export XDG_DATA_DIRS="/x:${XDG_DATA_DIRS}"' > "$d/home/.config/linux-gpu.sh"
     HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" env -u XDG_DATA_DIRS bash -c '. "$1"; serve_requests & P=$!; for i in $(seq 50); do [ -p "$REQ" ] && break; /bin/sleep 0.1; done
         printf "termux\nrm -rf x\nubuntu\n" > "$REQ"; /bin/sleep 1; kill $P' _ "$d/fn.sh" >/dev/null 2>&1
-    same "GNOME: terminal requests" "2 bash -l start-proot.sh" "$(wc -l < "$d/term" | tr -d ' ') $(grep -o 'bash -l' "$d/term") $(grep -o 'start-proot.sh' "$d/term")"
-    # In the setup: nothing without asking, a clear message on other devices
-    sed '$d' "$SETUP" > "$d/lib.sh"
-    sg() { HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash -c '. "$1"; WANT_GNOME=$2; IS_MEDIATEK=$3; PANVK_ACTIVE=$3; run_logged() { shift; echo "run: $*"; }; step_gnome; echo "ready=$GNOME_READY"' _ "$d/lib.sh" "$@" 2>&1; }
-    out=$(sg false 1); same "GNOME: nothing without asking" "ready=0 no" "$out $([ -e "$d/bin/droiddesk-gnome" ] && echo yes || echo no)"
-    out=$(sg true 1); has "GNOME: installed when asked" "run: droiddesk-gnome install" "$out"; has "GNOME: ready" "ready=1" "$out"
-    same "GNOME: home-screen shortcut" "exec droiddesk-gnome start" "$(tail -1 "$d/home/.shortcuts/Ubuntu GNOME")"
-    rm -rf "$root/ubuntu-gnome"; out=$(sg true 0); has "GNOME: not on other devices" "needs a MediaTek device" "$out"
-    same "GNOME: no command left on other devices" "no" "$([ -e "$d/bin/droiddesk-gnome" ] && echo yes || echo no)"
+    same "GNOME: terminal requests" "2 bash -l login ubuntu --user ubuntu" "$(wc -l < "$d/term" | tr -d ' ') $(grep -o 'bash -l' "$d/term") $(grep -o 'login ubuntu --user ubuntu' "$d/term")"
+    # In the setup: one desktop per install. main() runs for real; the steps only say their name.
+    local steps="step_update step_repos step_x11 step_desktop step_gnome_base step_gpu step_audio step_apps step_python step_proot step_launchers step_theme step_shortcuts step_gnome write_gpu_settings"
+    { sed '$d' "$SETUP"; for c in $steps; do echo "$c() { echo \"<$c>\"; }"; done; echo 'clear() { :; }; run_logged() { :; }; show_completion() { :; }; setup_environment() { IS_MEDIATEK=$MTK; }; main'; } | sed "s#/dev/mali0#$d/mali0#g" > "$d/main.sh"
+    run_main() { rm -rf "$d/h2"; mkdir -p "$d/h2"; [ -z "$3" ] || touch "$d/h2/$3"; HOME="$d/h2" PREFIX="$d" TMPDIR="$d/tmp" DESKTOP_ENV="$1" MTK="$2" PATH="$d/bin:$PATH" bash "$d/main.sh" 2>&1 < /dev/null; }
+    rm -f "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session"
+    out=$(run_main gnome 1 "" | grep -o '<.*>' | tr -d '\n')
+    same "GNOME only: nothing of XFCE4 is installed" "<step_update><step_repos><step_gnome_base><step_gpu><write_gpu_settings><step_audio><step_python><step_proot><step_gnome>" "$out"
+    out=$(run_main xfce4 1 "" | grep -o '<.*>' | tr -d '\n')
+    same "XFCE4 only: nothing of GNOME is installed" "<step_update><step_repos><step_x11><step_desktop><step_gpu><step_audio><step_apps><step_python><step_proot><step_launchers><step_theme><step_shortcuts>" "$out"
+    out=$(run_main gnome 0 ""); has "GNOME: refused on other devices" "needs a MediaTek device" "$out"; hasnt "GNOME: nothing installed on other devices" "<step_" "$out"
+    out=$(run_main gnome 1 start-x11.sh); has "GNOME over XFCE4: refused" "XFCE4 is installed on this device" "$out"; hasnt "GNOME over XFCE4: nothing changed" "<step_" "$out"
+    touch "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session"
+    out=$(run_main xfce4 1 ""); has "XFCE4 over GNOME: refused" "GNOME is installed on this device" "$out"; hasnt "XFCE4 over GNOME: nothing changed" "<step_" "$out"
+    # step_gnome itself
+    { sed '$d' "$SETUP"; echo 'run_logged() { shift; echo "run: $*"; }; WANT_GNOME=true; step_gnome'; } > "$d/sg.sh"
+    sg() { rm -rf "$d/h3"; mkdir -p "$d/h3"; HOME="$d/h3" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash -c '. <(sed "s/; step_gnome\$/; PANVK_ACTIVE=$2; step_gnome/" "$1")' _ "$d/sg.sh" "$1" 2>&1; }
+    out=$(sg 1); has "GNOME: installed" "run: droiddesk-gnome install" "$out"
+    same "GNOME: home-screen shortcut and stop script" "exec droiddesk-gnome start droiddesk-gnome stop" "$(tail -1 "$d/h3/.shortcuts/Ubuntu Desktop") $(tail -1 "$d/h3/stop-linux.sh")"
+    same "GNOME: no XFCE4 start script" "no" "$([ -e "$d/h3/start-x11.sh" ] && echo yes || echo no)"
+    has "GNOME: without the GPU driver" "choose XFCE4" "$(sg 0)"
 }
 
 # ---- proot-menu-sync.sh ----
