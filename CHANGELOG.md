@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - GNOME: **Termux Terminal** and **Ubuntu Terminal** in the dock, and shortcuts to Android, Termux and Ubuntu folders in Files.
+- GNOME: **Software** installs and removes Ubuntu apps with a click. Updates stay with `sudo apt upgrade`.
 - GNOME: **Power Off** in the top-right menu asks for confirmation, then closes GNOME and its Ubuntu. The device stays on. It replaces the red icon in the dock and **Log Out**.
 
 ### Fixed

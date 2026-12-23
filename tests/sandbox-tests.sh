@@ -115,8 +115,9 @@ test_gnome() {
     printf '#!/bin/bash\necho "$*" >> "%s/term"\n' "$d" > "$d/bin/dbus-run-session"; chmod +x "$d/bin/dbus-run-session"
     echo 'export XDG_DATA_DIRS="/x:${XDG_DATA_DIRS}"' > "$d/home/.config/linux-gpu.sh"
     HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" env -u XDG_DATA_DIRS bash -c '. "$1"; serve_requests & P=$!; for i in $(seq 50); do [ -p "$REQ" ] && break; /bin/sleep 0.1; done
-        printf "termux\nrm -rf x\nubuntu\n" > "$REQ"; /bin/sleep 1; kill $P' _ "$d/fn.sh" >/dev/null 2>&1
+        printf "termux\nrm -rf x\nubuntu\nsoftware\n" > "$REQ"; /bin/sleep 1; kill $P' _ "$d/fn.sh" >/dev/null 2>&1
     same "GNOME: terminal requests" "2 bash -l login ubuntu --user ubuntu" "$(wc -l < "$d/term" | tr -d ' ') $(grep -o 'bash -l' "$d/term") $(grep -o 'login ubuntu --user ubuntu' "$d/term")"
+    has "GNOME: the software helper runs as root in its own PRoot" "login ubuntu --user root --shared-tmp -- /usr/libexec/packagekitd" "$(cat "$d/calls")"
     # In the setup: one desktop per install. main() runs for real; the steps only say their name.
     local steps="step_update step_repos step_x11 step_desktop step_gnome_base step_gpu step_audio step_apps step_python step_proot step_launchers step_theme step_shortcuts step_gnome write_gpu_settings"
     { sed '$d' "$SETUP"; for c in $steps; do echo "$c() { echo \"<$c>\"; }"; done; echo 'clear() { :; }; run_logged() { :; }; show_completion() { :; }; setup_environment() { IS_MEDIATEK=$MTK; }; main'; } | sed "s#/dev/mali0#$d/mali0#g" > "$d/main.sh"

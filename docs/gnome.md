@@ -29,7 +29,8 @@ droiddesk-gnome shell      # terminal in GNOME's Ubuntu
 GNOME_SCALE=1.33 droiddesk-gnome start   # 1, 1.33, 2 (default) or 2.67
 ```
 
-Install apps with `sudo apt install <package>` in **Ubuntu Terminal**; they appear in GNOME's app list.
+Install and remove apps in **Software**, or with `sudo apt install <package>` in **Ubuntu Terminal**; they appear in GNOME's
+app list. Update everything with `sudo apt update && sudo apt upgrade`: Software can't do that in PRoot.
 Snap packages don't work without systemd, so Firefox comes from Mozilla's repository.
 
 The dock has two terminals: **Termux Terminal** (Termux itself) and **Ubuntu Terminal** (GNOME's Ubuntu, in PRoot). **Files**

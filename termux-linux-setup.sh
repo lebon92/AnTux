@@ -2727,10 +2727,65 @@ exec bash -l
 E
     cat > "$ROOT/usr/local/bin/droiddesk-open" << 'E'
 #!/bin/bash
-# Ask 'droiddesk-gnome start', which runs in Termux, to open a terminal there: termux or ubuntu
+# Ask 'droiddesk-gnome start', which runs in Termux, to start something there: termux, ubuntu (terminals) or software
 req=/tmp/droiddesk-gnome.request
 [ -p "$req" ] && echo "$1" > "$req"
 E
+    cat > "$ROOT/usr/local/bin/droiddesk-gnome-permissions" << 'E'
+#!/usr/bin/gjs -m
+// Installing apps from GNOME Software asks polkit for permission. The real polkit can't tell in PRoot who is asking.
+// This stand-in allows software installs, which 'sudo apt' allows here too, and nothing else. It ends when unused.
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+
+const XML = `<node><interface name="org.freedesktop.PolicyKit1.Authority">
+  <method name="EnumerateActions"><arg type="s" direction="in"/><arg type="a(ssssssuuua{ss})" direction="out"/></method>
+  <method name="CheckAuthorization">
+    <arg type="(sa{sv})" direction="in"/><arg type="s" direction="in"/><arg type="a{ss}" direction="in"/>
+    <arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="(bba{ss})" direction="out"/>
+  </method>
+  <method name="CancelCheckAuthorization"><arg type="s" direction="in"/></method>
+  <method name="RegisterAuthenticationAgent"><arg type="(sa{sv})" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/></method>
+  <method name="UnregisterAuthenticationAgent"><arg type="(sa{sv})" direction="in"/><arg type="s" direction="in"/></method>
+  <property name="BackendName" type="s" access="read"/>
+  <property name="BackendVersion" type="s" access="read"/>
+  <property name="BackendFeatures" type="u" access="read"/>
+  <signal name="Changed"/>
+</interface></node>`;
+
+const loop = new GLib.MainLoop(null, false);
+let timer = 0;
+function used() {
+    if (timer)
+        GLib.source_remove(timer);
+    timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 120, () => loop.quit());
+}
+
+const service = Gio.DBusExportedObject.wrapJSObject(XML, {
+    BackendName: 'droiddesk',
+    BackendVersion: '1',
+    BackendFeatures: 0,
+    EnumerateActions: () => [],
+    CheckAuthorization(subject, action) {
+        used();
+        return [action.startsWith('org.freedesktop.packagekit.'), false, {}];
+    },
+    CancelCheckAuthorization() {},
+    RegisterAuthenticationAgent() {},
+    UnregisterAuthenticationAgent() {},
+});
+service.export(Gio.DBus.system, '/org/freedesktop/PolicyKit1/Authority');
+Gio.bus_own_name_on_connection(Gio.DBus.system, 'org.freedesktop.PolicyKit1', Gio.BusNameOwnerFlags.NONE, null, null);
+used();
+loop.run();
+E
+    # Services the system bus starts when a program asks for them
+    local services="$ROOT/usr/local/share/droiddesk/system-services"; rm -rf "$services"; mkdir -p "$services" "$ROOT/run/dbus"
+    if [ -x "$ROOT/usr/libexec/packagekitd" ]; then
+        printf '[D-BUS Service]\nName=org.freedesktop.PackageKit\nExec=/usr/local/bin/droiddesk-open software\n' > "$services/org.freedesktop.PackageKit.service"
+        printf '[D-BUS Service]\nName=org.freedesktop.PolicyKit1\nExec=/usr/local/bin/droiddesk-gnome-permissions\n' > "$services/org.freedesktop.PolicyKit1.service"
+    fi
+    ln -sfn /tmp/droiddesk-gnome/system_bus "$ROOT/run/dbus/system_bus_socket"
     cat > "$ROOT/usr/local/bin/droiddesk-gnome-session" << 'E'
 #!/bin/bash
 # Started by 'droiddesk-gnome start' in Termux. Arguments: keyboard layout, variant, display scale
@@ -2752,6 +2807,7 @@ mkdir -p "$HOME/Desktop"; command -v xdg-user-dirs-update >/dev/null && xdg-user
 cat > "$XDG_RUNTIME_DIR/system-bus.conf" << C
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig><type>system</type><listen>unix:path=$XDG_RUNTIME_DIR/system_bus</listen><auth>EXTERNAL</auth>
+<servicedir>/usr/local/share/droiddesk/system-services</servicedir>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
 C
 dbus-daemon --config-file="$XDG_RUNTIME_DIR/system-bus.conf" --fork
@@ -2772,6 +2828,9 @@ if [ ! -e "$mark" ]; then
     mkdir -p "$HOME/.config"; touch "$mark"
 fi
 gsettings set org.gnome.desktop.lockdown disable-log-out true  # Power Off is the one way out in the top-right menu
+
+# Updates from GNOME Software need a restart into a special mode, which PRoot doesn't have: sudo apt upgrade does them
+gsettings set org.gnome.software allow-updates false 2>/dev/null; gsettings set org.gnome.software download-updates false 2>/dev/null
 
 # Shortcuts are added once: what you remove or rename stays that way
 added="$HOME/.config/droiddesk-gnome-shortcuts"; touch "$added"
@@ -2821,11 +2880,13 @@ D=(gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org
     [ "$scale" = 1 ] || "${D[@]}" org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig "$serial" 1 \
         "[(0, 0, $scale, uint32 0, true, [('Meta-0', '$mode', @a{sv} {})])]" "@a{sv} {}"
 ) >/dev/null 2>&1 &
+# Apps that the session bus starts, such as Software, need to know the screen
+dbus-update-activation-environment WAYLAND_DISPLAY=wayland-droiddesk
 [ ! -x /usr/local/bin/droiddesk-gnome-power ] || /usr/local/bin/droiddesk-gnome-power &
 exec gnome-shell --wayland --anland --anland-socket="$ANLAND_SOCKET" --wayland-display=wayland-droiddesk
 E
     chmod 755 "$ROOT/usr/local/bin/droiddesk-gnome-session" "$ROOT/usr/local/bin/droiddesk-gnome-shell" "$ROOT/usr/local/bin/droiddesk-open" "$ROOT/usr/local/bin/droiddesk-gnome-terminal" \
-        "$ROOT/usr/local/bin/droiddesk-gnome-power"
+        "$ROOT/usr/local/bin/droiddesk-gnome-power" "$ROOT/usr/local/bin/droiddesk-gnome-permissions"
 }
 
 do_install() {
@@ -2850,7 +2911,7 @@ echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99-force-ipv4
 # Snap packages can't run in PRoot, and a half-installed snapd blocks apt
 printf 'Package: snapd\nPin: release *\nPin-Priority: -1\n' > /etc/apt/preferences.d/no-snapd
 O=(-o Acquire::Retries=3 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
-apt-get "${O[@]}" update; apt-get "${O[@]}" install -y --no-install-recommends ca-certificates curl gpg
+apt-get "${O[@]}" update; apt-get "${O[@]}" install -y --no-install-recommends ca-certificates curl gpg appstream apt-config-icons  # the last two: app list for GNOME Software
 install -d -m 0755 /etc/apt/keyrings
 curl -4 -fsSL --retry 3 https://packages.mozilla.org/apt/repo-signing-key.gpg -o /etc/apt/keyrings/packages.mozilla.org.asc
 GNUPGHOME=$(mktemp -d) gpg --show-keys --with-colons /etc/apt/keyrings/packages.mozilla.org.asc | grep -q ":35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3:"
@@ -2861,7 +2922,7 @@ apt-get "${O[@]}" install -y --no-install-recommends \
     sudo procps dbus dbus-x11 tzdata xdg-user-dirs mesa-utils libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libgles2 libvulkan1 mesa-vulkan-drivers \
     gnome-shell gnome-shell-ubuntu-extensions gir1.2-dbusmenu-glib-0.4 gir1.2-dbusmenu-gtk3-0.4 gnome-session ubuntu-settings gnome-settings-daemon gnome-control-center \
     yaru-theme-gnome-shell yaru-theme-gtk yaru-theme-icon yaru-theme-sound ubuntu-wallpapers fonts-ubuntu fonts-noto-color-emoji \
-    nautilus gnome-text-editor ptyxis htop firefox pulseaudio-utils
+    nautilus gnome-text-editor ptyxis htop firefox pulseaudio-utils gnome-software gnome-software-plugin-deb
 cd "$(dirname "$0")"
 apt-get "${O[@]}" install -y --allow-downgrades ./libmutter-18-0_*.deb ./mutter-common_*.deb ./mutter-common-bin_*.deb ./gir1.2-mutter-18_*.deb ./xwayland.deb
 apt-mark hold libmutter-18-0 mutter-common mutter-common-bin gir1.2-mutter-18 xwayland
@@ -2917,6 +2978,8 @@ serve_requests() {
         case "$what" in
             termux) open_terminal droiddesk-termux "Termux" "$PREFIX/bin/bash" -l ;;
             ubuntu) open_terminal droiddesk-ubuntu "Ubuntu" "$PREFIX/bin/proot-distro" login "$NAME" --user ubuntu --shared-tmp -- /usr/local/bin/droiddesk-gnome-terminal ;;
+            # GNOME Software's helper needs root. The bus refuses root from GNOME's own PRoot, so it gets one of its own.
+            software) guest root /usr/libexec/packagekitd >> "$LOG" 2>&1 < /dev/null & ;;
         esac
     done <> "$REQ"
 }
