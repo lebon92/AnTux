@@ -89,7 +89,8 @@ test_gnome() {
     has "GNOME: the missing app is noticed in a terminal" "app: missing" "$(dgt status)"; touch "$d/app"
     has "GNOME: the app is found in a terminal" "app: installed" "$(dgt status)"
     touch "$d/run-xfce4-session"; has "GNOME: not together with XFCE4" "XFCE4 desktop is running" "$(dg start)"; rm "$d/run-xfce4-session"
-    has "GNOME: the app doesn't connect" "did not connect" "$(dg start)"
+    : > "$d/calls"; has "GNOME: the app doesn't connect" "did not connect" "$(dg start)"
+    same "GNOME: it is opened again, twice, from behind Termux" "3 2" "$(grep -c 'clear-task -n com.anland.termux' "$d/calls") $(sed '/clear-task/,$!d' "$d/calls" | grep -B2 'clear-task' | grep -c 'TermuxActivity')"
     printf '#!/bin/bash\necho "consumer connected"\n' > "$d/bin/anland"; echo "fr oss" > "$d/home/.config/droiddesk-gnome-layout"; : > "$d/calls"
     mkdir -p "$root/ubuntu/rootfs/run"; touch "$root/ubuntu/rootfs/run/reboot-required"
     GNOME_SCALE=1.33 dg start >/dev/null

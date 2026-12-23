@@ -3451,7 +3451,15 @@ do_start() {
     for _ in $(seq 20); do [ -S "$SOCK" ] && break; sleep 0.1; done
     am start --user 0 --activity-clear-task -n "$APP/.MainActivity" >/dev/null 2>&1
     echo "[*] Waiting for the Anland Termux app..."
-    for _ in $(seq 60); do grep -q "consumer connected" "$DLOG" && break; sleep 0.5; done
+    local n
+    for n in $(seq 60); do
+        grep -q "consumer connected" "$DLOG" && break
+        case "$n" in 8|28)  # an app that was already in front doesn't connect: cover it with Termux and open it again
+            window_helper >/dev/null || am start --user 0 -n com.termux/.app.TermuxActivity >/dev/null 2>&1; sleep 1.5
+            am start --user 0 --activity-clear-task -n "$APP/.MainActivity" >/dev/null 2>&1 ;;
+        esac
+        sleep 0.5
+    done
     grep -q "consumer connected" "$DLOG" || die "The Anland Termux app did not connect. Allow Termux to 'Appear on top' in Android's settings, close the Anland app and try again."
     # Only now: before, the app's old window behind Termux could take the connection and leave the new one black
     fast_window &
