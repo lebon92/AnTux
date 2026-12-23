@@ -51,10 +51,27 @@ Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 
 Opening the overview or the app grid can pause for up to 0.12 s. Touch, keyboard, sound, `sudo`, Files, Text Editor,
 Terminal, Settings and Firefox work.
 
+### Ubuntu apps in PRoot, GNOME and XFCE4
+
+The same programs in the same Ubuntu container, 1280x720, on the same day. All of them ran on the Mali GPU.
+
+| | XFCE4 | GNOME |
+| --- | --- | --- |
+| Vulkan: vkmark score, two runs | 615, 652 | 476, 601 |
+| Desktop OpenGL: glmark2 score, one run | 282 | 108 |
+| - its heaviest scene, `terrain` | 164 FPS | 62 FPS |
+| OpenGL ES: glmark2-es2 score, two runs | 196, 191 | 82, 110 |
+| - its heaviest scene, `terrain` | 57, 57 FPS | 55, 63 FPS |
+| CPU use of the desktop when idle, 100% = one core | 4% | 42% |
+
+`terrain` in OpenGL ES is as slow on XFCE4 as on GNOME, also off-screen (65 FPS). OpenGL programs that start through EGL
+seem to be slower than those using GLX, which only X11 has. Vulkan is not affected. The cause is not known yet; other
+swap modes, `mesa_glthread` and full shader precision made no difference.
+
 ## Known limits
 
-- GNOME redraws the whole screen 120 times a second, also when nothing changes. This costs battery, and 3D apps get
-  less of the GPU: glmark2 scores 119, about 259 on XFCE4.
+- GNOME redraws the whole screen 120 times a second, also when nothing changes. This costs battery.
+- OpenGL apps are slower than on XFCE4 (see below).
 - X11 apps run through Xwayland without the GPU.
 - GNOME System Monitor doesn't start, because Android blocks `/proc/cgroups`. `htop` works.
 - GNOME Shell uses 0.5 to 1 GB of memory.
