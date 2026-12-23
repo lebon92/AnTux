@@ -2661,6 +2661,63 @@ Icon=org.gnome.Ptyxis
 StartupWMClass=droiddesk-ubuntu
 Keywords=shell;prompt;command;proot;
 E
+    cat > "$ROOT/usr/local/bin/droiddesk-gnome-power" << 'E'
+#!/usr/bin/gjs -m
+// GNOME's power menu asks org.gnome.SessionManager to shut down. That is gnome-session, which needs systemd.
+// This stand-in answers instead: it opens GNOME's own confirmation window, then closes GNOME (not the device).
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+
+const DIALOG = 'org.gnome.SessionManager.EndSessionDialog';
+const DIALOG_PATH = '/org/gnome/SessionManager/EndSessionDialog';
+const XML = `<node><interface name="org.gnome.SessionManager">
+  <method name="Logout"><arg type="u" direction="in"/></method>
+  <method name="Shutdown"/><method name="Reboot"/><method name="Suspend"/>
+  <method name="CanShutdown"><arg type="u" direction="out"/></method>
+  <method name="CanReboot"><arg type="u" direction="out"/></method>
+  <method name="CanSuspend"><arg type="u" direction="out"/></method>
+  <method name="IsInhibited"><arg type="u" direction="in"/><arg type="b" direction="out"/></method>
+  <property name="SessionIsActive" type="b" access="read"/>
+</interface></node>`;
+
+const bus = Gio.DBus.session;
+const closeGnome = () => GLib.spawn_command_line_async('pkill -x gnome-shell');
+
+function confirm() {
+    const args = new GLib.Variant('(uuuao)', [1, 0, 60, []]); // 1: power off, 60: seconds before it goes ahead
+    bus.call('org.gnome.Shell', DIALOG_PATH, DIALOG, 'Open', args,
+        null, Gio.DBusCallFlags.NONE, -1, null, (connection, result) => {
+            try {
+                connection.call_finish(result);
+            } catch (e) {
+                logError(e, 'no confirmation window');
+                closeGnome();
+            }
+        });
+}
+
+bus.signal_subscribe('org.gnome.Shell', DIALOG, null, DIALOG_PATH, null, Gio.DBusSignalFlags.NONE,
+    (connection, sender, path, iface, signal) => {
+        if (signal === 'ConfirmedShutdown')
+            closeGnome();
+    });
+
+// Kept in a variable: without one, the garbage collector removes the service.
+const service = Gio.DBusExportedObject.wrapJSObject(XML, {
+    CanShutdown: () => 3, // 3: available, 0: not shown
+    CanReboot: () => 0,
+    CanSuspend: () => 0,
+    IsInhibited: () => false,
+    SessionIsActive: true,
+    Shutdown: confirm,
+    Logout: confirm,
+    Reboot() {},
+    Suspend() {},
+});
+service.export(bus, '/org/gnome/SessionManager');
+Gio.bus_own_name_on_connection(bus, 'org.gnome.SessionManager', Gio.BusNameOwnerFlags.NONE, null, null);
+new GLib.MainLoop(null, false).run();
+E
     cat > "$ROOT/usr/local/bin/droiddesk-gnome-terminal" << 'E'
 #!/bin/bash
 # The shell of "Ubuntu Terminal". It takes over GNOME's environment, so apps started here open in GNOME.
@@ -2721,6 +2778,7 @@ if [ ! -e "$mark" ]; then
     gsettings set org.freedesktop.Tracker3.Miner.Files index-single-directories "[]" 2>/dev/null
     mkdir -p "$HOME/.config"; touch "$mark"
 fi
+gsettings set org.gnome.desktop.lockdown disable-log-out true  # Power Off is the one way out in the top-right menu
 
 # Shortcuts are added once: what you remove or rename stays that way
 added="$HOME/.config/droiddesk-gnome-shortcuts"; touch "$added"
@@ -2768,9 +2826,11 @@ D=(gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org
     [ "$scale" = 1 ] || "${D[@]}" org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig "$serial" 1 \
         "[(0, 0, $scale, uint32 0, true, [('Meta-0', '$mode', @a{sv} {})])]" "@a{sv} {}"
 ) >/dev/null 2>&1 &
+[ ! -x /usr/local/bin/droiddesk-gnome-power ] || /usr/local/bin/droiddesk-gnome-power &
 exec gnome-shell --wayland --anland --anland-socket="$ANLAND_SOCKET" --wayland-display=wayland-droiddesk
 E
-    chmod 755 "$ROOT/usr/local/bin/droiddesk-gnome-session" "$ROOT/usr/local/bin/droiddesk-gnome-shell" "$ROOT/usr/local/bin/droiddesk-open" "$ROOT/usr/local/bin/droiddesk-gnome-terminal"
+    chmod 755 "$ROOT/usr/local/bin/droiddesk-gnome-session" "$ROOT/usr/local/bin/droiddesk-gnome-shell" "$ROOT/usr/local/bin/droiddesk-open" "$ROOT/usr/local/bin/droiddesk-gnome-terminal" \
+        "$ROOT/usr/local/bin/droiddesk-gnome-power"
 }
 
 do_install() {
@@ -2823,10 +2883,20 @@ E
     app_installed || app_help
 }
 
+# The sound server sometimes freezes in its Android output. It then ignores a normal stop and every program that asks it
+# something waits, so each start is checked and the last try goes without that output.
+stop_audio() { pkill -9 -x pulseaudio 2>/dev/null; }
+
 start_audio() {
-    pgrep -x pulseaudio >/dev/null && return 0
-    pulseaudio --start --exit-idle-time=-1 --load="module-aaudio-sink" >/dev/null 2>&1 || pulseaudio --start --exit-idle-time=-1 >/dev/null 2>&1
-    pactl load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1 >/dev/null 2>&1
+    local output
+    for output in aaudio aaudio none; do
+        stop_audio
+        if [ "$output" = none ]; then timeout 8 pulseaudio --start --exit-idle-time=-1
+        else timeout 8 pulseaudio --start --exit-idle-time=-1 --load=module-aaudio-sink; fi
+        timeout 3 pactl load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1
+        timeout 3 pactl info && return 0
+    done >/dev/null 2>&1
+    echo "[*] Sound is not available: the sound server doesn't answer."
 }
 
 # Terminals outside GNOME's Ubuntu: its shortcuts write one word to a pipe, and this opens Termux's own terminal app
@@ -2880,8 +2950,9 @@ do_start() {
     [ -r /sdcard ] || echo "[*] Android Storage is not shared with Termux. To see it in Files: termux-setup-storage, then start GNOME again."
     serve_requests &
     REQ_PID=$!
-    echo "[*] Starting GNOME. Stop it with its red power icon in the dock, or: droiddesk-gnome stop"
+    echo "[*] Starting GNOME. Stop it with its power button, or: droiddesk-gnome stop"
     : > "$LOG"
+    rm -f "$ROOT/run/reboot-required" "$ROOT/run/reboot-required.pkgs"  # a PC forgets these when it boots; GNOME's power window shows them
     guest ubuntu /usr/local/bin/droiddesk-gnome-session "${layout:-us}" "$variant" "$scale" >> "$LOG" 2>&1
     echo "[*] GNOME ended. Log: $LOG"
 }
@@ -2895,7 +2966,7 @@ do_cleanup() {
     pkill -9 -f "^([^ ]*/)?proot .*containers/$NAME/" 2>/dev/null
     pkill -x anland 2>/dev/null; pkill -f '^anland-bridge' 2>/dev/null
     rm -rf "$TMP/droiddesk-gnome"
-    pgrep -x xfce4-session >/dev/null || { pkill -x pulseaudio; command -v termux-wake-unlock >/dev/null && termux-wake-unlock; } >/dev/null 2>&1
+    pgrep -x xfce4-session >/dev/null || { stop_audio; command -v termux-wake-unlock >/dev/null && termux-wake-unlock; } >/dev/null 2>&1
     am start --user 0 -n com.termux/.app.TermuxActivity >/dev/null 2>&1
     return 0
 }

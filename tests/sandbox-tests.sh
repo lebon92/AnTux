@@ -87,7 +87,10 @@ test_gnome() {
     touch "$d/app" "$d/run-xfce4-session"; has "GNOME: not together with XFCE4" "XFCE4 desktop is running" "$(dg start)"; rm "$d/run-xfce4-session"
     has "GNOME: the app doesn't connect" "did not connect" "$(dg start)"
     printf '#!/bin/bash\necho "consumer connected"\n' > "$d/bin/anland"; echo "fr oss" > "$d/home/.config/droiddesk-gnome-layout"; : > "$d/calls"
+    mkdir -p "$root/ubuntu/rootfs/run"; touch "$root/ubuntu/rootfs/run/reboot-required"
     GNOME_SCALE=1.33 dg start >/dev/null
+    same "GNOME: no leftover restart notice" "no" "$([ -e "$root/ubuntu/rootfs/run/reboot-required" ] && echo yes || echo no)"
+    has "GNOME: the power menu's service is started" "/usr/local/bin/droiddesk-gnome-power &" "$(embedded DDGNOME | grep -B1 '^exec gnome-shell')"
     has "GNOME: keyboard and scale are passed on" "login ubuntu --user ubuntu --shared-tmp -- /usr/local/bin/droiddesk-gnome-session fr oss 1.3333333730697632" "$(cat "$d/calls")"
     mkdir -p "$root/ubuntu-gnome/rootfs/etc" "$root/ubuntu-gnome/rootfs/usr/local/bin"; cp -p "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session" "$root/ubuntu-gnome/rootfs/usr/local/bin/"; : > "$d/calls"; dg start >/dev/null
     has "GNOME: the second container of alpha 1 still works" "login ubuntu-gnome --user ubuntu" "$(cat "$d/calls")"; rm -rf "$root/ubuntu-gnome"
