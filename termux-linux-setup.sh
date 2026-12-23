@@ -33,6 +33,7 @@ CURRENT_STEP=0
 DESKTOP_ENV="${DESKTOP_ENV:-}"
 DE_NAME="XFCE4"
 WANT_GNOME=false
+APT_RECOMMENDS=true  # false: leave out optional extras such as the compilers that pip recommends
 SETUP_USERNAME="root"
 PROOT_DISTRO="ubuntu"
 PROOT_LABEL="Ubuntu"
@@ -224,6 +225,7 @@ apt_noninteractive() {
         -o Acquire::http::Timeout=25 \
         -o Acquire::https::Timeout=25 \
         -o Acquire::Retries=3 \
+        -o APT::Install-Recommends="$APT_RECOMMENDS" \
         "$@"
 }
 
@@ -669,11 +671,12 @@ step_repos() {
     echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Adding repositories & refreshing indexes...${NC}"
     echo ""
 
-    install_pkg_group "X11 & TUR Repositories" x11-repo tur-repo
+    # They are only download sources. GNOME needs them too: anland (TUR), GTK and the terminal app (X11 repository).
+    install_pkg_group "Extra Termux Repositories" x11-repo tur-repo
 
     # Re-pin x11.list / tur.list to reliable CDN mirrors and refresh indexes immediately
-    run_logged "Configuring fast X11 & TUR mirrors..." configure_fast_mirrors
-    run_logged "Refreshing package lists for X11 & TUR repos..." apt_noninteractive update -y
+    run_logged "Configuring fast mirrors for the extra repositories..." configure_fast_mirrors
+    run_logged "Refreshing package lists..." apt_noninteractive update -y
 }
 
 # ============== STEP 3: TERMUX-X11 ==============
@@ -726,8 +729,12 @@ step_gpu() {
     if [ "$GPU_DRIVER" == "mali_virgl" ]; then
         # ARM Mali (MediaTek/Exynos): VirGL + Google ANGLE (Vulkan & GLES backends)
         # vulkan-tools: vulkaninfo names the GPU before mali-panvk is enabled (Mali-G615 guard)
-        install_pkg_group "Mesa Demos, Google ANGLE & VirGL Renderer" \
-            mesa-demos angle-android virglrenderer-android vulkan-tools
+        if [ "$WANT_GNOME" = true ]; then  # GNOME runs on mali-panvk only
+            install_pkg_group "GPU Test Tools" mesa-demos vulkan-tools
+        else
+            install_pkg_group "Mesa Demos, Google ANGLE & VirGL Renderer" \
+                mesa-demos angle-android virglrenderer-android vulkan-tools
+        fi
         setup_termux_panvk
     elif [ "$GPU_DRIVER" == "freedreno" ]; then
         # Qualcomm Adreno: Turnip ICD (uses vulkan-loader-generic installed in Step 4)
@@ -894,7 +901,7 @@ finish_enable() {
     rm -f "$DIR/disabled" "$STATE"
     : > "$DIR/enabled" || die "Could not enable the driver."
     echo "[+] Enabled: $(cat "$DIR/gpu_name")"
-    echo "    The desktop and Termux apps use the GPU from the next desktop start (bash ~/start-x11.sh)."
+    echo "    The desktop and Termux apps use the GPU from the next desktop start."
 }
 
 cmd_enable() {
@@ -2563,7 +2570,7 @@ step_gnome_base() {
     echo ""
     install_mesa
     # GNOME itself runs in Ubuntu. XFCE's terminal app is only the window for the "Termux Terminal" and "Ubuntu Terminal" icons.
-    install_pkg_group "Terminal, D-Bus & Tools" xfce4-terminal dbus git wget curl imagemagick nodejs openssh fastfetch htop unzip
+    install_pkg_group "Terminal, D-Bus & Tools" xfce4-terminal dbus git wget curl openssh fastfetch htop unzip
     write_terminal_settings
 }
 
@@ -2594,6 +2601,7 @@ DRIVER_SRC="$ROOT/usr/local"
 APP=com.anland.termux
 SOCK="$TMP/anland/display_daemon.sock"
 LOG="$TMP/droiddesk-gnome.log"
+ILOG="$TMP/droiddesk-gnome-install.log"  # the setup copies it into its own log
 DLOG="$TMP/droiddesk-gnome-display.log"
 REQ="$TMP/droiddesk-gnome.request"
 ANLAND_URL="https://github.com/lfdevs/anland-termux/releases/download/5.13.4"
@@ -2604,7 +2612,8 @@ XWL_SHA=62b6ff60164b46e4eecad5b2e752d89c5fa47f58749570b654924d46e30bcf3d
 
 die() { echo "[-] $*" >&2; exit 1; }
 running() { pgrep -x gnome-shell >/dev/null 2>&1; }
-app_installed() { pm path "$APP" 2>/dev/null | grep -q .; }
+# Android refuses 'pm' when its input is a terminal, and then prints an error where the answer should be
+app_installed() { [[ "$(pm path "$APP" 2>/dev/null </dev/null)" == package:* ]]; }
 app_help() {
     local v=""; [ "${TERMUX_APK_RELEASE:-F_DROID}" = "GITHUB" ] || v="-compatible"
     echo "    GNOME needs the Anland Termux app to show its picture. Install this file on your device:"
@@ -2895,7 +2904,7 @@ do_install() {
     local free; free=$(df -Pk "$PREFIX" 2>/dev/null | awk 'NR==2 {print int($4 / 1024)}')
     [ "${free:-9999}" -ge 4000 ] || die "GNOME needs 4 GB of free space during the installation. Free now: $free MB."
     echo "[*] Anland daemon for Termux..."
-    apt-get install -y -q anland >/dev/null || die "Could not install the 'anland' package (TUR repository)."
+    apt-get install -y -q anland > "$ILOG" 2>&1 || die "Could not install the 'anland' package (TUR repository)."
     grep -q '^VERSION_ID="26.04"' "$ROOT/etc/os-release" 2>/dev/null || die "GNOME needs Ubuntu 26.04 in the '$NAME' container."
     local w="$TMP/droiddesk-gnome-setup"; rm -rf "$w"; mkdir -p "$w"
     echo "[*] Anland's window manager for GNOME..."
@@ -2932,7 +2941,7 @@ ln -sf "/usr/share/zoneinfo/${1:-UTC}" /etc/localtime
 apt-get clean
 E
     echo "[*] GNOME, Firefox and Ubuntu's look (about 5 minutes)..."
-    guest root bash /tmp/droiddesk-gnome-setup/guest.sh "$(getprop persist.sys.timezone 2>/dev/null)" > "$LOG" 2>&1 || { tail -5 "$LOG" >&2; die "The installation in Ubuntu failed. Log: $LOG"; }
+    guest root bash /tmp/droiddesk-gnome-setup/guest.sh "$(getprop persist.sys.timezone 2>/dev/null)" >> "$ILOG" 2>&1 || { tail -5 "$ILOG" >&2; die "The installation in Ubuntu failed. Log: $ILOG"; }
     rm -rf "$w"
     write_guest_files || die "Could not copy the Mali GPU driver."
     echo "[+] GNOME is installed. Start it with: droiddesk-gnome start"
@@ -3050,7 +3059,12 @@ DDGNOME
     chmod +x "$tool"
     mkdir -p "$HOME/.config"
     printf '%s %s\n' "${XKB_LAYOUT:-us}" "${XKB_VARIANT:-}" > "$HOME/.config/droiddesk-gnome-layout"
-    if ! run_logged "Installing GNOME in Ubuntu..." droiddesk-gnome install; then
+    local ok=true ilog="${TERMUX_TMP}/droiddesk-gnome-install.log"
+    rm -f "$ilog"
+    run_logged "Installing GNOME in Ubuntu..." droiddesk-gnome install || ok=false
+    [ ! -s "$ilog" ] || { echo; echo ">>> [Details of the GNOME installation]"; cat "$ilog"; } >> "$LOG_FILE"
+    sync_log
+    if [ "$ok" = false ]; then
         echo -e "  ${RED}[!] GNOME could not be installed.${NC} See ${LOG_FILE}, then try again with: droiddesk-gnome install"
         exit 1
     fi
@@ -3170,7 +3184,7 @@ export MESA_NO_ERROR=1
 exec "\$@"
 GPUEOF
     chmod +x "${TERMUX_PREFIX}/bin/gpu-run"
-    echo -e "  ${GREEN}[+]${NC} Created gpu-run command (Mali VirGL/ANGLE wrapper)"
+    echo -e "  ${GREEN}[+]${NC} Created gpu-run command (runs one app on the GPU)"
 }
 
 # ============== STEP 10: LAUNCHERS & GPU HELPERS ==============
@@ -3762,7 +3776,7 @@ if [ -f "$HOME/.config/mimeapps.list" ]; then
 fi
 
 # Logs and runtime folders in Termux's temporary folder
-rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
+rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/droiddesk-gnome*.log "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
 rm -rf "$TERMUX_TMP"/runtime-[0-9]* 2>/dev/null || true
 
 # Remove DroidDesk-added file manager bookmarks while preserving user bookmarks
@@ -4549,7 +4563,7 @@ COMPLETE
     echo -e "${NC}"
 
     echo -e "${WHITE}[*] ${DE_NAME} desktop is ready for ${DEVICE_BRAND} ${DEVICE_MODEL}.${NC}"
-    echo -e "    GPU Profile : ${CYAN}${GPU_DRIVER}${NC}"
+    echo -e "    GPU Profile : ${CYAN}$([ "$WANT_GNOME" = true ] && echo mali-panvk || echo "$GPU_DRIVER")${NC}"
     echo -e "    Setup Log   : ${GRAY}${LOG_FILE}${NC}"
     echo ""
     echo -e "${YELLOW}============================================================${NC}"
@@ -4557,7 +4571,7 @@ COMPLETE
     echo -e "${YELLOW}============================================================${NC}"
     echo ""
     if [ "$WANT_GNOME" = true ]; then
-        if ! pm path com.anland.termux 2>/dev/null | grep -q .; then
+        if [[ "$(pm path com.anland.termux 2>/dev/null </dev/null)" != package:* ]]; then
             echo -e "  ${YELLOW}First install the Anland Termux app, which shows GNOME. 'droiddesk-gnome start' gives the link.${NC}"
             echo ""
         fi
@@ -4647,6 +4661,7 @@ main() {
 
     if [ "$WANT_GNOME" = true ]; then
         TOTAL_STEPS=8
+        APT_RECOMMENDS=false
         step_update
         step_repos
         step_gnome_base

@@ -287,7 +287,7 @@ if [ -f "$HOME/.config/mimeapps.list" ]; then
 fi
 
 # Logs and runtime folders in Termux's temporary folder
-rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
+rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/droiddesk-gnome*.log "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
 rm -rf "$TERMUX_TMP"/runtime-[0-9]* 2>/dev/null || true
 
 # Remove DroidDesk-added file manager bookmarks while preserving user bookmarks

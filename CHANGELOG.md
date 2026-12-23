@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+- GNOME: the setup leaves out ImageMagick, Node.js, VirGL/ANGLE and the compilers that `pip` recommends. GNOME doesn't use them, and Termux takes about 600 MB less.
+- The "X11 & TUR Repositories" step is now called "Extra Termux Repositories": they are download sources that GNOME needs too, not an X11 display.
+- GNOME: the details of its installation are in `droiddesk-setup.log`.
+
+### Fixed
+- GNOME: the check for the Anland Termux app was wrong in a terminal. The end of the setup asked for the app when it was installed, and `droiddesk-gnome start` didn't notice when it was missing.
+- The Mali GPU step no longer mentions `start-x11.sh`, which a GNOME install doesn't have.
+
+---
+
 ## [v2.1.0-alpha.2] - 2026-12-23
 
 Alpha pre-release from `alpha`. Update from `v2.1.0-alpha.1` with a clean install: that version could mix two desktops.

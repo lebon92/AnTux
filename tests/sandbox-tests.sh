@@ -74,7 +74,8 @@ test_gnome() {
     root="$d/var/lib/proot-distro/containers"; mkdir -p "$root/ubuntu/rootfs/usr/local/lib/droiddesk/mali-panvk" "$root/ubuntu/rootfs/usr/local/bin"
     embedded DDGNOME | sed "s#/dev/mali0#$d/mali0#g" > "$d/tool.sh"
     for c in am pkill pactl pulseaudio anland apt-get proot-distro termux-wake-lock termux-wake-unlock sleep; do printf '#!/bin/bash\necho "%s $*" >> "%s/calls"\nexit 0\n' "$c" "$d" > "$d/bin/$c"; done
-    printf '#!/bin/bash\n[ -e "%s/app" ] && echo package:/x\nexit 0\n' "$d" > "$d/bin/pm"
+    # Android's pm prints an error instead of an answer when its input is a terminal
+    printf '#!/bin/bash\n[ -t 0 ] && { echo "cmd: Failure calling service package"; exit 2; }\n[ -e "%s/app" ] && echo package:/x\nexit 0\n' "$d" > "$d/bin/pm"
     printf '#!/bin/bash\n[ -e "%s/run-${@: -1}" ]\n' "$d" > "$d/bin/pgrep"; chmod +x "$d/bin"/*
     dg() { HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash "$d/tool.sh" "$@" 2>&1; }
     has "GNOME: refuses without a Mali GPU" "needs an accessible ARM Mali GPU" "$(dg install)"
@@ -84,7 +85,10 @@ test_gnome() {
     printf '#!/bin/bash\n' > "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session"; chmod +x "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session"
     has "GNOME: the missing app is explained" "AnlandTermux-5.13.5-compatible.apk" "$(TERMUX_APK_RELEASE=F_DROID dg start)"
     has "GNOME: the app for Termux from GitHub" "AnlandTermux-5.13.5.apk" "$(TERMUX_APK_RELEASE=GITHUB dg start)"
-    touch "$d/app" "$d/run-xfce4-session"; has "GNOME: not together with XFCE4" "XFCE4 desktop is running" "$(dg start)"; rm "$d/run-xfce4-session"
+    dgt() { script -qec "env HOME='$d/home' PREFIX='$d' TMPDIR='$d/tmp' PATH='$d/bin:$PATH' bash '$d/tool.sh' $1" /dev/null 2>&1; }
+    has "GNOME: the missing app is noticed in a terminal" "app: missing" "$(dgt status)"; touch "$d/app"
+    has "GNOME: the app is found in a terminal" "app: installed" "$(dgt status)"
+    touch "$d/run-xfce4-session"; has "GNOME: not together with XFCE4" "XFCE4 desktop is running" "$(dg start)"; rm "$d/run-xfce4-session"
     has "GNOME: the app doesn't connect" "did not connect" "$(dg start)"
     printf '#!/bin/bash\necho "consumer connected"\n' > "$d/bin/anland"; echo "fr oss" > "$d/home/.config/droiddesk-gnome-layout"; : > "$d/calls"
     mkdir -p "$root/ubuntu/rootfs/run"; touch "$root/ubuntu/rootfs/run/reboot-required"
@@ -138,6 +142,8 @@ test_gnome() {
     same "GNOME: home-screen shortcut and stop script" "exec droiddesk-gnome start droiddesk-gnome stop" "$(tail -1 "$d/h3/.shortcuts/Ubuntu Desktop") $(tail -1 "$d/h3/stop-linux.sh")"
     same "GNOME: no XFCE4 start script" "no" "$([ -e "$d/h3/start-x11.sh" ] && echo yes || echo no)"
     has "GNOME: without the GPU driver" "choose XFCE4" "$(sg 0)"
+    sed -i 's/; echo "run: /; echo apt-details > "$TERMUX_TMP\/droiddesk-gnome-install.log"; echo "run: /' "$d/sg.sh"; sg 1 >/dev/null
+    has "GNOME: the details are in the setup's log" "apt-details" "$(cat "$d/h3/droiddesk-setup.log")"
 }
 
 # ---- proot-menu-sync.sh ----
