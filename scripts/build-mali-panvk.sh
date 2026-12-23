@@ -1,11 +1,18 @@
 #!/bin/bash
 # DroidDesk: build patched mali-panvk (glibc) from pinned upstream source inside Ubuntu PRoot.
-# Replaces the 8-byte binary patch with clean C fixes for:
+#
+# Usage: build-mali-panvk.sh [--install-deps]     (--install-deps installs the build packages with apt)
+#   MALI_PANVK_SRC=/tmp/mali-panvk-src   source and build folder
+#   MALI_PANVK_INSTALL=0                 only build, don't install the result
+#   LLVM_VERSION=21                      LLVM/clang/libclc packages to build with (Ubuntu 26.04 has 21)
+#
+# The C fixes in the patch:
 #   1. WSI dma-buf sync_file_fd < 0 (fixes frozen windows while preserving Wayland/Xwayland sync)
 #   2. WSI X11 frame fence wait on native X11 / Termux:X11 (fixes black/half-drawn frames)
 #   3. GS/TES struct, interface-block & matrix output lowering (fixes Blender Vulkan shadows)
 #   4. Vertex-shader gl_ViewportIndex (VK_EXT_shader_viewport_index_layer / shaderOutputViewportIndex)
 #      + dynamic indirect GS primitive buffer sizing (fixes high-poly Blender EEVEE shadows & speeds them up)
+#        within a memory budget shared by the draws of a call and a command buffer
 #   5. Bifrost RA vector-PHI (PHI.tableN) offset propagation & split-remap fixes (fixes Blender Vulkan punctual shadows)
 #   6. Mali CSF tiler heap lazy ceiling raised from 128 MiB to 768 MiB (192x4 MiB, 12 MiB initial) with kbase fallback
 #   7. GCC 15 ternary type-safety fix in JM draw path
@@ -26,6 +33,44 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 [ "$(uname -m)" = "aarch64" ] || { echo "[-] Native build requires aarch64 Ubuntu PRoot." >&2; exit 1; }
 [ -r "$PATCH_FILE" ] || { echo "[-] Patch file not found: $PATCH_FILE" >&2; exit 1; }
+
+LLVM_VERSION="${LLVM_VERSION:-21}"
+BUILD_DEPS=(
+    build-essential git ca-certificates pkg-config meson ninja-build bison flex zip binutils
+    "clang-$LLVM_VERSION" "llvm-$LLVM_VERSION-dev" "libclang-$LLVM_VERSION-dev"
+    "libclang-cpp$LLVM_VERSION-dev" "libclc-$LLVM_VERSION-dev" "libllvmspirvlib-$LLVM_VERSION-dev"
+    spirv-tools spirv-headers glslang-tools
+    python3-mako python3-yaml python3-ply python3-packaging
+    libelf-dev libxml2-dev libzstd-dev libdrm-dev libexpat1-dev zlib1g-dev
+    libx11-dev libx11-xcb-dev libxext-dev libxcb1-dev libxcb-dri3-dev libxcb-present-dev
+    libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-keysyms1-dev
+    libxrandr-dev libxshmfence-dev libwayland-dev libwayland-bin wayland-protocols
+)
+
+if [ "${1:-}" = "--install-deps" ]; then
+    SUDO=""
+    [ "$(id -u)" -eq 0 ] || SUDO="sudo"
+    $SUDO apt-get update -y
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${BUILD_DEPS[@]}"
+elif [ $# -gt 0 ]; then
+    echo "Usage: $0 [--install-deps]" >&2
+    exit 1
+fi
+
+missing=()
+for tool in git gcc g++ meson ninja python3 glslangValidator pkg-config bison flex wayland-scanner strip; do
+    command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+done
+if [ ${#missing[@]} -gt 0 ]; then
+    echo "[-] Missing build tools: ${missing[*]}" >&2
+    echo "    Run: $0 --install-deps" >&2
+    exit 1
+fi
+meson_version=$(meson --version)
+if [ "$(printf '1.4.0\n%s\n' "$meson_version" | sort -V | head -n 1)" != "1.4.0" ]; then
+    echo "[-] Meson $meson_version is too old: mali-panvk needs 1.4.0 or newer (Ubuntu 26.04 has it)." >&2
+    exit 1
+fi
 
 if [ ! -d "$SRC_DIR/.git" ]; then
     echo "[*] Cloning $UPSTREAM_REPO ($UPSTREAM_TAG) into $SRC_DIR..."
@@ -50,6 +95,14 @@ echo "[*] Building libvulkan_panfrost.so via build-glibc.sh..."
 BUILT_SO="$SRC_DIR/build-glibc/libvulkan_panfrost.so"
 [ -r "$BUILT_SO" ] || { echo "[-] Build completed but $BUILT_SO is missing." >&2; exit 1; }
 echo "[+] Built: $BUILT_SO (sha256: $(sha256sum "$BUILT_SO" | awk '{print $1}'))"
+
+# The release asset's name; upstream's package script doesn't know the DroidDesk patch.
+for zip_file in "$SRC_DIR"/dist/mali-panvk-glibc-*.zip; do
+    case "$zip_file" in
+        *-droiddesk.zip|*'*'*) ;;
+        *) mv -f "$zip_file" "${zip_file%.zip}-droiddesk.zip" ;;
+    esac
+done
 
 if [ "$INSTALL_AFTER" = "1" ] && command -v mali-panvk >/dev/null 2>&1; then
     echo "[*] Installing and verifying via mali-panvk install-file..."
