@@ -89,6 +89,25 @@ test_gnome() {
     printf '#!/bin/bash\necho "consumer connected"\n' > "$d/bin/anland"; echo "fr oss" > "$d/home/.config/droiddesk-gnome-layout"; : > "$d/calls"
     GNOME_SCALE=1.33 dg start >/dev/null
     has "GNOME: keyboard and scale are passed on" "login ubuntu-gnome --user ubuntu --shared-tmp -- /usr/local/bin/droiddesk-gnome-session fr oss 1.3333333730697632" "$(cat "$d/calls")"
+    # Shortcuts in GNOME: Files sidebar and dock, added once
+    embedded DDGNOME | awk '/bin\/droiddesk-gnome-shell" << .E.$/ { f = 1; next } /^E$/ { f = 0 } f' | sed "s#^termux=.*;#termux=$d/files;#; s#/sdcard#$d/sdcard#; s#^bookmark /system#bookmark $d/none#" > "$d/shell.sh"
+    mkdir -p "$d/guest" "$d/files/home" "$d/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs/root"
+    printf '#!/bin/bash\n[ "$1 $3" = "get favorite-apps" ] && cat "%s/dock"\n[ "$1 $3" = "set favorite-apps" ] && echo "$4" > "%s/dock"\nexit 0\n' "$d" "$d" > "$d/bin/gsettings"
+    printf '#!/bin/bash\nexit 1\n' > "$d/bin/gdbus"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/gnome-shell"; chmod +x "$d/bin"/*
+    gs() { HOME="$d/guest" ANLAND_SOCKET=x PATH="$d/bin:$PATH" bash "$d/shell.sh" fr "" 1 >/dev/null 2>&1; }
+    mkdir -p "$d/guest/.config"; touch "$d/guest/.config/droiddesk-gnome-first-run"; echo "['a.desktop', 'org.gnome.Ptyxis.desktop', 'b.desktop']" > "$d/dock"
+    gs; same "GNOME: terminals in the dock" "['a.desktop', 'org.gnome.Ptyxis.desktop', 'droiddesk-termux.desktop', 'droiddesk-ubuntu.desktop', 'b.desktop']" "$(cat "$d/dock")"
+    out=$(cat "$d/guest/.config/gtk-3.0/bookmarks"); has "GNOME: Termux folder in Files" "file://$d/files/home Termux Home" "$out"; has "GNOME: XFCE4's Ubuntu in Files" "XFCE4 Root (/)" "$out"
+    hasnt "GNOME: no Android Storage without permission" "Android Storage" "$out"
+    mkdir "$d/sdcard"; echo "['a.desktop']" > "$d/dock"; : > "$d/guest/.config/gtk-3.0/bookmarks"; gs
+    same "GNOME: removed shortcuts stay removed, storage is added later" "['a.desktop'] file://$d/sdcard Android Storage" "$(cat "$d/dock") $(cat "$d/guest/.config/gtk-3.0/bookmarks")"
+    # Terminals: only the two known words open something
+    sed '/^case "\${1:-status}" in/,$d' "$d/tool.sh" > "$d/fn.sh"
+    printf '#!/bin/bash\necho "$*" >> "%s/term"\n' "$d" > "$d/bin/dbus-run-session"; chmod +x "$d/bin/dbus-run-session"
+    echo 'export XDG_DATA_DIRS="/x:${XDG_DATA_DIRS}"' > "$d/home/.config/linux-gpu.sh"
+    HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" env -u XDG_DATA_DIRS bash -c '. "$1"; serve_requests & P=$!; for i in $(seq 50); do [ -p "$REQ" ] && break; /bin/sleep 0.1; done
+        printf "termux\nrm -rf x\nubuntu\n" > "$REQ"; /bin/sleep 1; kill $P' _ "$d/fn.sh" >/dev/null 2>&1
+    same "GNOME: terminal requests" "2 bash -l start-proot.sh" "$(wc -l < "$d/term" | tr -d ' ') $(grep -o 'bash -l' "$d/term") $(grep -o 'start-proot.sh' "$d/term")"
     # In the setup: nothing without asking, a clear message on other devices
     sed '$d' "$SETUP" > "$d/lib.sh"
     sg() { HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash -c '. "$1"; WANT_GNOME=$2; IS_MEDIATEK=$3; PANVK_ACTIVE=$3; run_logged() { shift; echo "run: $*"; }; step_gnome; echo "ready=$GNOME_READY"' _ "$d/lib.sh" "$@" 2>&1; }

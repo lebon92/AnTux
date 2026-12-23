@@ -30,6 +30,11 @@ GNOME_SCALE=1.33 droiddesk-gnome start   # 1, 1.33, 2 (default) or 2.67
 GNOME has its own Ubuntu, separate from the one XFCE4 uses. Install apps in it with `sudo apt install <package>`.
 Snap packages don't work without systemd, so Firefox comes from Mozilla's repository.
 
+The dock has three terminals: **Terminal** (GNOME's Ubuntu), **Termux Terminal** (Termux itself) and **Linux Container
+(Ubuntu)** (the Ubuntu that XFCE4 uses). **Files** has shortcuts to Android's storage and system folder, Termux, and the
+folders of both Ubuntus. A shortcut you remove is not added again. Android Storage appears after `termux-setup-storage`
+in Termux and a restart of GNOME.
+
 ## How it works
 
 GNOME 50 no longer supports X11, so Termux:X11 can't show it. Anland adds a display backend to GNOME's window manager

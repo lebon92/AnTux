@@ -2542,6 +2542,7 @@ APP=com.anland.termux
 SOCK="$TMP/anland/display_daemon.sock"
 LOG="$TMP/droiddesk-gnome.log"
 DLOG="$TMP/droiddesk-gnome-display.log"
+REQ="$TMP/droiddesk-gnome.request"
 ANLAND_URL="https://github.com/lfdevs/anland-termux/releases/download/5.13.4"
 MUTTER_ZIP=mutter_anland-5.13-50.1-0ubuntu91.zip
 MUTTER_SHA=49c5491edd99c53785658bd9a8979217851358e35de0b9597f428b2abc18dcec
@@ -2580,6 +2581,32 @@ Name=Shut Down GNOME
 Comment=Close GNOME and go back to Termux
 Exec=pkill -x gnome-shell
 Icon=system-shutdown
+E
+    cat > "$ROOT/usr/share/applications/droiddesk-termux.desktop" << 'E'
+[Desktop Entry]
+Type=Application
+Name=Termux Terminal
+Comment=Open a Termux terminal, outside Ubuntu
+Exec=/usr/local/bin/droiddesk-open termux
+Icon=utilities-terminal
+StartupWMClass=droiddesk-termux
+Keywords=shell;prompt;command;android;
+E
+    cat > "$ROOT/usr/share/applications/droiddesk-ubuntu.desktop" << 'E'
+[Desktop Entry]
+Type=Application
+Name=Linux Container (Ubuntu)
+Comment=Open a terminal in the Ubuntu container that XFCE4 uses
+Exec=/usr/local/bin/droiddesk-open ubuntu
+Icon=distributor-logo
+StartupWMClass=droiddesk-ubuntu
+Keywords=shell;prompt;command;proot;
+E
+    cat > "$ROOT/usr/local/bin/droiddesk-open" << 'E'
+#!/bin/bash
+# Ask 'droiddesk-gnome start', which runs in Termux, to open a terminal there: termux or ubuntu
+req=/tmp/droiddesk-gnome.request
+[ -p "$req" ] && echo "$1" > "$req"
 E
     cat > "$ROOT/usr/local/bin/droiddesk-gnome-session" << 'E'
 #!/bin/bash
@@ -2621,6 +2648,33 @@ if [ ! -e "$mark" ]; then
     gsettings set org.freedesktop.Tracker3.Miner.Files index-single-directories "[]" 2>/dev/null
     mkdir -p "$HOME/.config"; touch "$mark"
 fi
+
+# Shortcuts are added once: what you remove or rename stays that way
+added="$HOME/.config/droiddesk-gnome-shortcuts"; touch "$added"
+once() { ! grep -qxF -- "$1" "$added" && echo "$1" >> "$added"; }
+bookmark() { # folder, name in the Files sidebar
+    [ -r "$1" ] && once "folder $1" || return 0
+    grep -qF "file://$1 " "$HOME/.config/gtk-3.0/bookmarks" 2>/dev/null || echo "file://$1 $2" >> "$HOME/.config/gtk-3.0/bookmarks"
+}
+mkdir -p "$HOME/.config/gtk-3.0"
+termux=/data/data/com.termux/files; xfce_ubuntu="$termux/usr/var/lib/proot-distro/containers/ubuntu/rootfs"
+bookmark /sdcard "Android Storage"
+bookmark /system "Android System"
+bookmark "$termux/home" "Termux Home"
+bookmark "$termux/usr" "Termux (/usr)"
+bookmark / "GNOME Root (/)"
+bookmark "$xfce_ubuntu/root" "XFCE4 Home"
+bookmark "$xfce_ubuntu" "XFCE4 Root (/)"
+if once "dock terminals"; then
+    dock=$(gsettings get org.gnome.shell favorite-apps)
+    term="'org.gnome.Ptyxis.desktop'"; new="'droiddesk-termux.desktop', 'droiddesk-ubuntu.desktop'"
+    case "$dock" in
+        *droiddesk-termux*) ;;
+        *"$term"*) gsettings set org.gnome.shell favorite-apps "${dock%%"$term"*}$term, $new${dock#*"$term"}" ;;
+        *"']") gsettings set org.gnome.shell favorite-apps "${dock%]}, $new]" ;;
+    esac
+fi
+
 D=(gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method)
 (   for _ in $(seq 60); do
         state=$("${D[@]}" org.gnome.Mutter.DisplayConfig.GetCurrentState 2>/dev/null) && break
@@ -2635,7 +2689,7 @@ D=(gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org
 ) >/dev/null 2>&1 &
 exec gnome-shell --wayland --anland --anland-socket="$ANLAND_SOCKET" --wayland-display=wayland-droiddesk
 E
-    chmod 755 "$ROOT/usr/local/bin/droiddesk-gnome-session" "$ROOT/usr/local/bin/droiddesk-gnome-shell"
+    chmod 755 "$ROOT/usr/local/bin/droiddesk-gnome-session" "$ROOT/usr/local/bin/droiddesk-gnome-shell" "$ROOT/usr/local/bin/droiddesk-open"
 }
 
 do_install() {
@@ -2697,6 +2751,30 @@ start_audio() {
     pactl load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1 >/dev/null 2>&1
 }
 
+# Terminals outside GNOME's Ubuntu: its shortcuts write one word to a pipe, and this opens Termux's own terminal app
+# in GNOME. Only these two words do something.
+open_terminal() { # name of the shortcut, title, command
+    (
+        set +u  # that file reads variables that may not exist
+        # shellcheck disable=SC1091
+        . "$HOME/.config/linux-gpu.sh"
+        unset DISPLAY DBUS_SESSION_BUS_ADDRESS
+        export XDG_RUNTIME_DIR="$TMP/droiddesk-gnome" WAYLAND_DISPLAY=wayland-droiddesk GDK_BACKEND=wayland
+        export XDG_SESSION_TYPE=wayland PULSE_SERVER=127.0.0.1
+        cd "$HOME" && exec dbus-run-session -- xfce4-terminal --disable-server --name="$1" --title="$2" -x "${@:3}"
+    ) >> "$LOG" 2>&1 < /dev/null &
+}
+serve_requests() {
+    local what
+    rm -f "$REQ"; mkfifo -m 600 "$REQ" || return 1
+    while read -r what; do
+        case "$what" in
+            termux) open_terminal droiddesk-termux "Termux" "$PREFIX/bin/bash" -l ;;
+            ubuntu) open_terminal droiddesk-ubuntu "Linux Container (Ubuntu)" "$PREFIX/bin/bash" "$HOME/start-proot.sh" ;;
+        esac
+    done <> "$REQ"
+}
+
 do_start() {
     [ -x "$ROOT/usr/local/bin/droiddesk-gnome-session" ] || die "GNOME is not installed. Run: droiddesk-gnome install"
     app_installed || { echo "[-] The Anland Termux app is missing." >&2; app_help >&2; exit 1; }
@@ -2718,13 +2796,19 @@ do_start() {
     echo "[*] Waiting for the Anland Termux app..."
     for _ in $(seq 60); do grep -q "consumer connected" "$DLOG" && break; sleep 0.5; done
     grep -q "consumer connected" "$DLOG" || die "The Anland Termux app did not connect. Allow Termux to 'Appear on top' in Android's settings, close the Anland app and try again."
+    [ -r /sdcard ] || echo "[*] Android Storage is not shared with Termux. To see it in Files: termux-setup-storage, then start GNOME again."
+    serve_requests &
+    REQ_PID=$!
     echo "[*] Starting GNOME. Stop it with its red power icon in the dock, or: droiddesk-gnome stop"
-    guest ubuntu /usr/local/bin/droiddesk-gnome-session "${layout:-us}" "$variant" "$scale" > "$LOG" 2>&1
+    : > "$LOG"
+    guest ubuntu /usr/local/bin/droiddesk-gnome-session "${layout:-us}" "$variant" "$scale" >> "$LOG" 2>&1
     echo "[*] GNOME ended. Log: $LOG"
 }
 
 do_cleanup() {
     trap - EXIT
+    [ -z "${REQ_PID:-}" ] || kill "$REQ_PID" 2>/dev/null
+    rm -f "$REQ"
     pkill -TERM -x gnome-shell 2>/dev/null
     for _ in $(seq 20); do running || break; sleep 0.2; done
     pkill -9 -f "^([^ ]*/)?proot .*containers/$NAME/" 2>/dev/null
@@ -2744,12 +2828,14 @@ case "${1:-status}" in
         if app_installed; then echo "Anland Termux app: installed"; else echo "Anland Termux app: missing"; fi
         if running; then echo "Running: yes"; else echo "Running: no"; fi ;;
     shell)   [ -d "$ROOT/etc" ] || die "GNOME is not installed."; guest ubuntu bash -l ;;
+    update)  # refresh the scripts in GNOME's Ubuntu after a new version of this command
+        [ -d "$ROOT/etc" ] || die "GNOME is not installed."; check_gpu; write_guest_files && echo "[+] Updated. The changes apply when GNOME starts again." ;;
     remove)
         do_cleanup; [ ! -d "$ROOT" ] || proot-distro remove "$NAME" || exit 1
         apt-get remove -y -q anland >/dev/null 2>&1; rm -f "$LOG" "$DLOG" "$HOME/.config/droiddesk-gnome-layout"
         echo "[+] GNOME is removed. You can uninstall the Anland Termux app in Android's settings." ;;
     *)
-        echo "Usage: droiddesk-gnome install|start|stop|status|shell|remove"
+        echo "Usage: droiddesk-gnome install|start|stop|status|shell|update|remove"
         echo "Ubuntu's GNOME desktop on the Mali GPU (alpha), in its own container."
         echo "GNOME_SCALE=1|1.33|2|2.67 droiddesk-gnome start   display scale (default: 2)"
         [ "${1:-}" = "--help" ] || exit 1 ;;
