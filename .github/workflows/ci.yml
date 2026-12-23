@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'alpha/*']
+    branches: [main, 'alpha/*', 'fix/*']
   pull_request:
   workflow_dispatch:
 
@@ -20,7 +20,7 @@ jobs:
 
       - name: Verify executable permissions on shell scripts
         run: |
-          for script in termux-linux-setup.sh uninstall-droiddesk.sh pi-launch_phone.sh scripts/build-mali-panvk.sh; do
+          for script in termux-linux-setup.sh uninstall-droiddesk.sh pi-launch_phone.sh scripts/build-mali-panvk.sh tests/sandbox-tests.sh; do
             test -x "$script" || { echo "Missing +x permission on $script"; exit 1; }
           done
 
@@ -30,6 +30,7 @@ jobs:
           bash -n uninstall-droiddesk.sh
           bash -n pi-launch_phone.sh
           bash -n scripts/build-mali-panvk.sh
+          bash -n tests/sandbox-tests.sh
 
           python3 - << 'PYEOF'
           import subprocess
@@ -59,7 +60,7 @@ jobs:
       - name: ShellCheck (root & embedded scripts)
         run: |
           shellcheck -s bash -S error termux-linux-setup.sh uninstall-droiddesk.sh pi-launch_phone.sh
-          shellcheck -s bash -S warning scripts/build-mali-panvk.sh
+          shellcheck -s bash -S warning scripts/build-mali-panvk.sh tests/sandbox-tests.sh
           python3 - << 'PYEOF'
           import subprocess
           src = open("termux-linux-setup.sh").read()
@@ -96,6 +97,9 @@ jobs:
           assert embedded == uninst, "uninstall-droiddesk.sh and embedded copy in termux-linux-setup.sh have drifted!"
           print("OK: embedded uninstaller matches uninstall-droiddesk.sh byte-for-byte")
           PYEOF
+
+      - name: Run sandbox tests
+        run: bash tests/sandbox-tests.sh
 
       - name: Run isolated smoke tests
         run: |

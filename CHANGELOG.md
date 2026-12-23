@@ -6,6 +6,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v1.3.1-lebon92.9] - 2026-12-23
+
+Fixes from a full audit of `v1.3.1-lebon92.8`, with a rebuilt Mali driver (`DRIVER_REV=5`). Re-run the setup script to get them; it also updates the driver.
+
+### Fixed
+- **Mali-G615 guard:** the GPU is now identified with Android's own driver, so `mali-panvk` never runs on a Mali-G615 before the automatic setup skips it. If Android doesn't report a name, the driver is not enabled automatically either. The reason is shown on screen, and the final summary reports what is really enabled.
+- **`DROIDDESK_MALI_PANVK=0`** turns off a driver that is already enabled. `on`/`off`, `yes`/`no` and `true`/`false` work too, and other values give a warning.
+- **Qualcomm Adreno, Ubuntu apps:** OpenGL apps no longer fail to start. Ubuntu's Turnip package can't use Android's Adreno driver, but DroidDesk selected it anyway; now those apps get software rendering, and Zink is used only when a Turnip build that supports it is installed.
+- **Qualcomm Adreno, `gpu-run` in Ubuntu:** Termux programs use the GPU again instead of software rendering, and `DROIDDESK_GPU=panvk` gives a clear error.
+- **Mali driver memory:** scratch memory for indirect geometry-shader draws now has a limit per call and per command buffer. Before, scenes with many such draws could reserve tens of MB for each one.
+- **Driver updates roll back:** if a new or custom `mali-panvk` driver fails its check, the previous one is put back.
+- **`[P]` launchers:** right-click actions run their own command; quoted field codes (`"%u"`) and `%%` are handled; apps whose names only contain `cursor` or `code` no longer get Chromium flags.
+- **Display profiles:** your own `~/.Xresources` lines are kept, and `1440p` uses the monitor profile.
+- **Ubuntu shell:** uses the same private `XDG_RUNTIME_DIR` as the `[P]` launchers, and sets the UTF-8 locale and AppImage option on every GPU type.
+- **Start, stop and uninstall scripts** only stop DroidDesk's own programs and its Ubuntu container, not every command that mentions them.
+- **Uninstaller** also removes synced icons, `.ica` file associations, unchanged GTK settings, logs and runtime folders.
+- **Driver build workflow** works again: it runs in an Ubuntu 26.04 container and compares its result with the released driver.
+
+### Added
+- `mali-panvk enable` installs `mesa-opencl-icd`, so OpenCL works without an extra step.
+- `scripts/build-mali-panvk.sh --install-deps`, plus checks for missing or outdated build tools.
+- `tests/sandbox-tests.sh`, run in CI: menu sync, driver rollback, G615 guard, display profiles and the uninstaller.
+
+### Changed
+- `THIRD_PARTY_NOTICES.md` describes how the Mali driver is redistributed and enabled today.
+
+---
+
 ## [v1.3.1-lebon92.8] - 2026-12-20
 
 Major main-branch release promoting the `alpha/mali-panvk` series (`alpha.1`–`alpha.5`) into `main`. Delivers full **OpenGL 4.6, Vulkan 1.4, and OpenCL 3.0 hardware GPU acceleration** for Ubuntu PRoot apps on ARM Mali (auto-enabled by default on MediaTek hardware) alongside comprehensive daily-workstation integration upgrades.
@@ -250,6 +278,8 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v1.3.1-lebon92.9]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8...v1.3.1-lebon92.9
+[v1.3.1-lebon92.8]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.7...v1.3.1-lebon92.8
 [v1.3.1-lebon92.8-alpha.4]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8-alpha.3...v1.3.1-lebon92.8-alpha.4
 [v1.3.1-lebon92.8-alpha.3]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8-alpha.2...v1.3.1-lebon92.8-alpha.3
 [v1.3.1-lebon92.8-alpha.2]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8-alpha.1...v1.3.1-lebon92.8-alpha.2

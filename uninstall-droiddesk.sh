@@ -148,16 +148,15 @@ echo -e "${CYAN}[1/4] Stopping active Linux desktop sessions...${NC}"
 if [ -x "$HOME/stop-linux.sh" ]; then
     bash "$HOME/stop-linux.sh" >/dev/null 2>&1 || true
 else
-    pkill -TERM -f "proot " 2>/dev/null || true
+    # Match the program at the start of a command line, not any command that mentions it
+    PROOT_PATTERN='^([^ ]*/)?proot .*(containers|installed-rootfs)/ubuntu([/: ]|$)'
+    pkill -TERM -f "$PROOT_PATTERN" 2>/dev/null || true
     sleep 0.3
-    pkill -9 -f "proot " 2>/dev/null || true
-    pkill -9 -f "termux.x11" 2>/dev/null || true
-    pkill -9 -f "virgl_test_server" 2>/dev/null || true
+    pkill -9 -f "$PROOT_PATTERN" 2>/dev/null || true
     vncserver -kill :1 2>/dev/null || true
-    pkill -9 -f "Xvnc" 2>/dev/null || true
-    pkill -9 -x "pulseaudio" 2>/dev/null || true
-    pkill -9 -f "xfce4-session|xfwm4|xfdesktop|lxqt-session|openbox|mate-session|marco|startplasma-x11|plasmashell|kwin_x11" 2>/dev/null || true
-    pkill -9 -f "dbus-daemon" 2>/dev/null || true
+    pkill -9 -f '^([^ ]*/)?(termux-x11|virgl_test_server_android|Xvnc|pulseaudio)( |$)' 2>/dev/null || true
+    pkill -9 -f '^([^ ]*/)?(xfce4-session|xfwm4|xfdesktop|lxqt-session|openbox|mate-session|marco|startplasma-x11|plasmashell|kwin_x11)( |$)' 2>/dev/null || true
+    pkill -9 -f '^([^ ]*/)?dbus-daemon( |$)' 2>/dev/null || true
     rm -f "$TERMUX_TMP/.X0-lock" "$TERMUX_TMP/.X11-unix/X0" \
           "$TERMUX_TMP/.X1-lock" "$TERMUX_TMP/.X11-unix/X1" \
           "$TERMUX_TMP/.virgl_test" "$TERMUX_TMP"/.xfsm-ICE-* 2>/dev/null || true
@@ -179,7 +178,8 @@ if [ "$REMOVE_UBUNTU" = "yes" ] && [ "$UBUNTU_EXISTS" = true ]; then
     fi
 else
     if [ "$UBUNTU_EXISTS" = true ]; then
-        echo -e "  [*] Kept Ubuntu PRoot container."
+        echo -e "  [*] Kept Ubuntu PRoot container as it is, with its mali-panvk and gpu-run commands."
+        echo "      Open it with: proot-distro login ubuntu --shared-tmp"
     else
         echo -e "  [*] No Ubuntu PRoot container found."
     fi
@@ -187,6 +187,23 @@ fi
 
 # ---- 3. Remove DroidDesk scripts, shortcuts, configs, and logs ----
 echo -e "${CYAN}[3/4] Removing DroidDesk scripts, shortcuts, and configuration...${NC}"
+
+# Icons that proot-menu-sync.sh copied from Ubuntu (it keeps the list)
+ICONS_DIR="$HOME/.local/share/icons/hicolor"
+if [ -f "$HOME/.local/share/proot-wrappers/.synced-icons" ]; then
+    while IFS= read -r icon_rel; do
+        case "$icon_rel" in
+            ""|/*|*..*) continue ;;
+            */apps/*) rm -f "$ICONS_DIR/$icon_rel" ;;
+        esac
+    done < "$HOME/.local/share/proot-wrappers/.synced-icons"
+    if ! find "$ICONS_DIR" -type f ! -name index.theme ! -name icon-theme.cache 2>/dev/null | grep -q .; then
+        rm -f "$ICONS_DIR/index.theme" "$ICONS_DIR/icon-theme.cache"
+    fi
+    find "$ICONS_DIR" -depth -type d -empty -delete 2>/dev/null || true
+    rmdir "$HOME/.local/share/icons" 2>/dev/null || true
+fi
+
 rm -rf \
     "$HOME/start-x11.sh" \
     "$HOME/start-vnc.sh" \
@@ -236,9 +253,34 @@ rmdir "$HOME/Desktop" "$HOME/bin" "$HOME/.shortcuts/icons" "$HOME/.shortcuts" 2>
 if [ -f "$HOME/.config/gtk-3.0/gtk.css" ] && grep -q "DroidDesk responsive panel styling" "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null; then
     rm -f "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null || true
 fi
-if [ -f "$HOME/.Xresources" ] && grep -q "DroidDesk HiDPI settings" "$HOME/.Xresources" 2>/dev/null; then
-    rm -f "$HOME/.Xresources" 2>/dev/null || true
+if [ -f "$HOME/.Xresources" ]; then
+    # Older versions left a file with a single Xft.dpi line
+    if grep -q "DroidDesk HiDPI settings" "$HOME/.Xresources" || \
+       [ "$(grep -cv '^Xft\.dpi: [0-9]*$' "$HOME/.Xresources")" -eq 0 ]; then
+        rm -f "$HOME/.Xresources"
+    else
+        sed -i '/^! DroidDesk display profile$/,/^Xft\.dpi:/d' "$HOME/.Xresources"
+    fi
 fi
+
+# GTK dark theme preference written for LXQt/MATE/KDE, only if unchanged
+if [ -f "$HOME/.config/gtk-3.0/settings.ini" ] && \
+   [ "$(cat "$HOME/.config/gtk-3.0/settings.ini")" = "$(printf '[Settings]\ngtk-application-prefer-dark-theme=1\ngtk-theme-name=Adwaita-dark')" ]; then
+    rm -f "$HOME/.config/gtk-3.0/settings.ini"
+fi
+
+# File associations for Citrix .ica files; other associations stay
+if [ -f "$HOME/.config/mimeapps.list" ]; then
+    sed -i -e '/^application\/x-ica=proot-wfica\.desktop;*$/d' \
+           -e '/^application\/vnd\.citrix\.receiver\.configure=proot-wfica\.desktop;*$/d' "$HOME/.config/mimeapps.list"
+    if ! grep -qvE '^(\[Default Applications\])?[[:space:]]*$' "$HOME/.config/mimeapps.list"; then
+        rm -f "$HOME/.config/mimeapps.list"
+    fi
+fi
+
+# Logs and runtime folders in Termux's temporary folder
+rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
+rm -rf "$TERMUX_TMP"/runtime-[0-9]* 2>/dev/null || true
 
 # Remove DroidDesk-added file manager bookmarks while preserving user bookmarks
 if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
@@ -257,6 +299,11 @@ if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
         fi
     } || rm -f "$_TMP_BM"
 fi
+
+# Folders that are empty now
+rmdir "$TERMUX_TMP/proot-sys-empty" "$HOME/.config/gtk-3.0" "$HOME/.config/autostart" \
+      "$HOME/.config/fontconfig/conf.d" "$HOME/.config/fontconfig" "$HOME/.local/share/themes" \
+      "$HOME/.ssh/agent" 2>/dev/null || true
 
 # Clean up the prompt line added to ~/.bashrc by termux-linux-setup.sh
 if [ -f "$HOME/.bashrc" ] && grep -q "SETUP_USERNAME_PROMPT" "$HOME/.bashrc" 2>/dev/null; then

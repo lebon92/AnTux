@@ -65,7 +65,18 @@ fi
 # "auto" (default): auto-enabled on MediaTek ARM Mali hardware (with Mali-G615 safety guard);
 # opt-in on non-MediaTek Mali. Override with 1 (force enable) or 0 (disable).
 DROIDDESK_MALI_PANVK="${DROIDDESK_MALI_PANVK:-auto}"
+case "${DROIDDESK_MALI_PANVK,,}" in
+    1|on|yes|true|enable|enabled)     DROIDDESK_MALI_PANVK=1 ;;
+    0|off|no|false|disable|disabled)  DROIDDESK_MALI_PANVK=0 ;;
+    auto) DROIDDESK_MALI_PANVK=auto ;;
+    *)
+        echo "[!] DROIDDESK_MALI_PANVK='$DROIDDESK_MALI_PANVK' is not auto, 1 or 0. Using auto." >&2
+        DROIDDESK_MALI_PANVK=auto
+        ;;
+esac
 IS_MEDIATEK=0
+# Set by step_proot: 1 when Ubuntu apps really run on mali-panvk after this setup.
+PANVK_ACTIVE=0
 
 # X11 keyboard layout (auto-detected from Android locale; override via XKB_LAYOUT=fr)
 XKB_LAYOUT="${XKB_LAYOUT:-}"
@@ -430,7 +441,7 @@ setup_environment() {
         if [ "$IS_MEDIATEK" -eq 1 ]; then
             echo -e "  [*] GPU     : ${GREEN}ARM Mali (MediaTek)${NC}"
             if [ "$DROIDDESK_MALI_PANVK" != "0" ]; then
-                echo -e "      ${CYAN}Mode: Official Mesa desktop + mali-panvk Vulkan/Zink auto-enabled for Ubuntu apps${NC}"
+                echo -e "      ${CYAN}Mode: Official Mesa desktop + mali-panvk Vulkan/Zink for Ubuntu apps (enabled after a GPU check)${NC}"
             else
                 echo -e "      ${CYAN}Mode: Official Mesa (llvmpipe desktop) + VirGL/ANGLE (mali-panvk opted out)${NC}"
             fi
@@ -668,8 +679,9 @@ step_gpu() {
     # Avoid legacy TUR `mesa-zink` (v22.0.5) which conflicts with and removes official `mesa`.
     if [ "$GPU_DRIVER" == "mali_virgl" ]; then
         # ARM Mali (MediaTek/Exynos): VirGL + Google ANGLE (Vulkan & GLES backends)
+        # vulkan-tools: vulkaninfo names the GPU before mali-panvk is enabled (Mali-G615 guard)
         install_pkg_group "Mesa Demos, Google ANGLE & VirGL Renderer" \
-            mesa-demos angle-android virglrenderer-android
+            mesa-demos angle-android virglrenderer-android vulkan-tools
     elif [ "$GPU_DRIVER" == "freedreno" ]; then
         # Qualcomm Adreno: Turnip ICD (uses vulkan-loader-generic installed in Step 4)
         install_pkg_group "Mesa Demos & Turnip Adreno Vulkan Driver" \
@@ -677,6 +689,14 @@ step_gpu() {
     else
         install_pkg "mesa-demos" "Mesa Demos (glxinfo / glxgears)"
     fi
+}
+
+# The GPU's name as Android's own Vulkan driver reports it. Used to recognise GPUs that mali-panvk
+# must not touch automatically, so it must never load mali-panvk itself.
+android_gpu_name() {
+    command -v vulkaninfo >/dev/null 2>&1 || return 0
+    env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES timeout 20 vulkaninfo --summary 2>/dev/null | \
+        sed -n 's/^[[:space:]]*deviceName[[:space:]]*= //p' | grep -i -m1 'mali' || true
 }
 
 # ============== STEP 6: AUDIO ==============
@@ -798,7 +818,7 @@ fi
 cat > /usr/local/bin/gpu-run << 'PGPURUN'
 #!/bin/bash
 # Run a Linux GUI/3D app inside PRoot with GPU acceleration
-# - Qualcomm Adreno (already on Zink): passes through directly
+# - Qualcomm Adreno: Zink + Turnip where the program's Mesa supports it (Termux's does), else software
 # - ARM Mali (MediaTek/Exynos): uses mali-panvk + Zink if enabled (see 'mali-panvk'),
 #   otherwise routes via VirGL + ANGLE over /tmp/.virgl_test
 if [ $# -eq 0 ]; then
@@ -836,10 +856,32 @@ IS_TERMUX_BIN=0
 case "$TARGET_BIN" in
     /data/data/com.termux/*) IS_TERMUX_BIN=1 ;;
 esac
-if [ "$IS_TERMUX_BIN" -eq 0 ] && [ "${GALLIUM_DRIVER:-}" = "zink" ] && [ -e /dev/kgsl-3d0 ] && [ "${DROIDDESK_GPU:-}" != "virgl" ]; then
-    exec "$@"
-fi
 GPU_ENV="${DROIDDESK_GPU_ENV:-/usr/local/lib/droiddesk/gpu-env.sh}"
+# Qualcomm Adreno
+if [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e /dev/mali0 ]; then
+    if [ "${DROIDDESK_GPU:-}" = "panvk" ]; then
+        echo "[gpu-run] Error: DROIDDESK_GPU=panvk needs an ARM Mali GPU; this device has a Qualcomm Adreno GPU." >&2
+        exit 1
+    fi
+    if [ "${DROIDDESK_GPU:-}" != "virgl" ]; then
+        if [ "$IS_TERMUX_BIN" -eq 1 ]; then
+            # Termux's Turnip supports Adreno on Android, whatever Ubuntu's does
+            unset LIBGL_ALWAYS_SOFTWARE VK_DRIVER_FILES VK_ICD_FILENAMES VTEST_SOCKET_NAME DROIDDESK_GPU_ACTIVE
+            strip_virgl_preload
+            export GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink TU_DEBUG=noconform
+            export MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2
+            exec "$@"
+        fi
+        if [ -r "$GPU_ENV" ]; then
+            # shellcheck disable=SC1090
+            . "$GPU_ENV"
+        fi
+        if [ "${DROIDDESK_GPU_ACTIVE:-}" != "adreno" ]; then
+            echo "[gpu-run] Ubuntu's Turnip driver has no Adreno support for Android; using software rendering." >&2
+        fi
+        exec "$@"
+    fi
+fi
 if [ "$IS_TERMUX_BIN" -eq 1 ]; then
     if [ "${DROIDDESK_GPU:-}" = "panvk" ]; then
         echo "[gpu-run] Error: mali-panvk is an Ubuntu (glibc) driver and cannot be used with Termux binary '$1'." >&2
@@ -892,8 +934,16 @@ chmod +x /usr/local/bin/gpu-run
 # ---- Ubuntu PRoot workstation defaults (AppImage without FUSE + UTF-8 locale) ----
 mkdir -p /etc/profile.d
 cat > /etc/profile.d/droiddesk-workstation.sh << 'PWSENV'
-# DroidDesk: allow AppImage apps to run in PRoot without /dev/fuse and keep UTF-8 locale for Qt/GTK.
+# DroidDesk: allow AppImage apps to run in PRoot without /dev/fuse, keep UTF-8 locale for Qt/GTK,
+# and give apps a private runtime folder. Read by login shells and by ~/start-proot.sh.
 export APPIMAGE_EXTRACT_AND_RUN=1
+case "${XDG_RUNTIME_DIR:-}" in
+    ""|/tmp|/data/data/com.termux/*)
+        XDG_RUNTIME_DIR="/tmp/runtime-$(id -u)"
+        export XDG_RUNTIME_DIR
+        mkdir -p "$XDG_RUNTIME_DIR" 2>/dev/null && chmod 0700 "$XDG_RUNTIME_DIR" 2>/dev/null || true
+        ;;
+esac
 if [ -z "${LANG:-}" ] || [ "${LANG:-}" = "C" ] || [ "${LANG:-}" = "POSIX" ]; then
     export LANG="C.UTF-8"
 fi
@@ -903,12 +953,14 @@ chmod 0644 /etc/profile.d/droiddesk-workstation.sh
 # ---- mali-panvk (ARM Mali: auto-enabled on MediaTek, optional on other Mali GPUs) ----
 mkdir -p /usr/local/lib/droiddesk
 cat > /usr/local/lib/droiddesk/gpu-env.sh << 'PGPUENV'
-# DroidDesk: choose the OpenGL/Vulkan driver for Ubuntu apps on ARM Mali. Sourced, not executed.
-# mali-panvk + Zink once 'mali-panvk enable' has succeeded, software rendering otherwise.
+# DroidDesk: choose the OpenGL/Vulkan driver for Ubuntu apps. Sourced, not executed.
+# ARM Mali: mali-panvk + Zink once 'mali-panvk enable' has succeeded, software rendering otherwise.
+# Qualcomm Adreno: Zink + Turnip if Ubuntu's Turnip can use Android's Adreno driver (/dev/kgsl-3d0).
+#   Ubuntu's own packages can't, and OpenGL apps fail to start with Zink then, so they get software.
 # Override for one shell or app with DROIDDESK_GPU=panvk or DROIDDESK_GPU=software.
 _dd_panvk="${DROIDDESK_PANVK_DIR:-/usr/local/lib/droiddesk/mali-panvk}"
 _dd_panvk="${_dd_panvk%/}"
-_dd_req_rev="4"
+_dd_min_rev=4
 _dd_rev=""
 [ -r "$_dd_panvk/revision" ] && IFS= read -r _dd_rev < "$_dd_panvk/revision" 2>/dev/null
 if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
@@ -934,7 +986,7 @@ esac
 unset _dd_vfix VTEST_SOCKET_NAME MESA_GL_VERSION_OVERRIDE MESA_GLES_VERSION_OVERRIDE
 if [ "${DROIDDESK_GPU:-}" != "software" ] && [ "${DROIDDESK_GPU:-}" != "virgl" ] && \
    { [ -e "$_dd_panvk/enabled" ] || [ "${DROIDDESK_GPU:-}" = "panvk" ]; } && \
-   [ "$_dd_rev" = "$_dd_req_rev" ] && \
+   [ "$_dd_rev" -ge "$_dd_min_rev" ] 2>/dev/null && \
    [ -r "$_dd_panvk/libvulkan_panfrost.so" ] && [ -s "$_dd_panvk/icd.json" ] && \
    [ -r /dev/mali0 ] && [ -w /dev/mali0 ]; then
     # MESA_NO_ERROR goes too: without Mesa's checks, an app's invalid GL call would reach the GPU.
@@ -943,13 +995,20 @@ if [ "${DROIDDESK_GPU:-}" != "software" ] && [ "${DROIDDESK_GPU:-}" != "virgl" ]
     export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink DROIDDESK_GPU_ACTIVE=panvk
     export MESA_SHADER_CACHE_MAX_SIZE="${MESA_SHADER_CACHE_MAX_SIZE:-2G}"
     export RUSTICL_ENABLE="${RUSTICL_ENABLE:-zink,llvmpipe}"
+elif [ "${DROIDDESK_GPU:-}" != "software" ] && [ "${DROIDDESK_GPU:-}" != "virgl" ] && \
+   [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e /dev/mali0 ] && \
+   grep -qs /dev/kgsl-3d0 "${DROIDDESK_TURNIP:-/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so}" \
+       /usr/local/lib/aarch64-linux-gnu/libvulkan_freedreno.so /usr/local/lib/libvulkan_freedreno.so; then
+    unset LIBGL_ALWAYS_SOFTWARE VK_DRIVER_FILES VK_ICD_FILENAMES
+    export GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink DROIDDESK_GPU_ACTIVE=adreno
+    export MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2 TU_DEBUG=noconform
 else
     if [ "${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ] || [ "${MESA_LOADER_DRIVER_OVERRIDE:-}" = "zink" ]; then
         unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE
     fi
     export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe DROIDDESK_GPU_ACTIVE=software
 fi
-unset _dd_panvk _dd_req_rev _dd_rev
+unset _dd_panvk _dd_min_rev _dd_rev
 PGPUENV
 
 cat > /usr/local/bin/mali-panvk << 'PMALIPANVK'
@@ -962,20 +1021,22 @@ cat > /usr/local/bin/mali-panvk << 'PMALIPANVK'
 set -u
 umask 022
 
-DRIVER_REV="4"
-RELEASE="v1.3.1-lebon92.8"
+DRIVER_REV="5"
+RELEASE="v1.3.1-lebon92.9"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
 ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-droiddesk.zip"
 ZIP_URL="https://github.com/lebon92/DroidDesk/releases/download/${RELEASE}/${ZIP_NAME}"
-ZIP_SHA256="8251a7253c96edea7009d3d5616770942cdcbf8ac12d434749b8ad562974dfb7"
-DRIVER_SHA256="d84e52620ff1487ca46b7813f3918954750e65a39a399e92fc153c8ee208dbd8"
+ZIP_SHA256="973da2c36259d4262b74b290311fb30888afef3f450b75cd3987f62d48932f11"
+DRIVER_SHA256="72365748a43991165c1a083279395ff06e938898aa380360bafdb83cbb5e6687"
 
 DIR="${DROIDDESK_PANVK_DIR:-/usr/local/lib/droiddesk/mali-panvk}"
 DIR="${DIR%/}"
 GPU_ENV="${DROIDDESK_GPU_ENV:-/usr/local/lib/droiddesk/gpu-env.sh}"
 TEST_LOG="/tmp/mali-panvk-test-$(id -u).log"
 WORK=""
-trap '[ -n "$WORK" ] && rm -rf "$WORK"' EXIT
+SWAPPED=0
+trap 'rollback_driver >/dev/null; [ -n "$WORK" ] && rm -rf "$WORK"' EXIT
+trap 'exit 130' INT TERM
 
 die() { echo "[-] $*" >&2; exit 1; }
 [ -n "$DIR" ] && [ "$DIR" != "/" ] || die "Invalid DROIDDESK_PANVK_DIR: '$DIR'"
@@ -1037,7 +1098,48 @@ write_icd_and_swap() {
         [ -e "$DIR.old" ] && mv "$DIR.old" "$DIR" 2>/dev/null || true
         die "Could not install the driver."
     fi
+    # The previous driver stays in $DIR.old until the new one is verified (keep_driver).
+    SWAPPED=1
+}
+
+keep_driver() {
+    SWAPPED=0
     rm -rf "$DIR.old" 2>/dev/null || true
+}
+
+# Put the driver that was there before back, with its enabled or disabled state.
+# Does nothing unless a new driver was installed and not verified.
+rollback_driver() {
+    [ "$SWAPPED" -eq 1 ] || return 0
+    SWAPPED=0
+    rm -rf "$DIR"
+    if [ -e "$DIR.old" ] && mv "$DIR.old" "$DIR"; then
+        echo "[*] The previous driver was put back."
+    fi
+}
+
+# The GPU's name as Android's own Vulkan driver reports it, without loading mali-panvk.
+android_gpu_name() {
+    local tool="${DROIDDESK_VULKANINFO:-/data/data/com.termux/files/usr/bin/vulkaninfo}"
+    [ -x "$tool" ] || return 0
+    env -u LD_PRELOAD -u LD_LIBRARY_PATH -u VK_DRIVER_FILES -u VK_ICD_FILENAMES \
+        timeout -k 5 20 "$tool" --summary 2>/dev/null </dev/null | \
+        sed -n 's/^[[:space:]]*deviceName[[:space:]]*= //p' | grep -i -m1 'mali' || true
+}
+
+# OpenCL needs Mesa's Rusticl next to the Vulkan driver. Never fatal.
+install_opencl() {
+    [ -e /etc/OpenCL/vendors/rusticl.icd ] && return 0
+    if [ "$(id -u)" -ne 0 ]; then
+        echo "[*] For OpenCL, also run: sudo apt install mesa-opencl-icd"
+        return 0
+    fi
+    echo "[*] Installing OpenCL support (mesa-opencl-icd)..."
+    { DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends mesa-opencl-icd || \
+        { DEBIAN_FRONTEND=noninteractive apt-get update -y && \
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends mesa-opencl-icd; }; } \
+        >/dev/null 2>&1 </dev/null || \
+        echo "[!] OpenCL support was not installed. OpenGL and Vulkan are not affected. Retry: apt install mesa-opencl-icd"
 }
 
 install_driver() {
@@ -1130,32 +1232,48 @@ cmd_enable() {
     check_device
     check_writable enable
     command -v eglinfo >/dev/null 2>&1 || die "eglinfo is missing. Run: sudo apt install mesa-utils"
+    # Name the GPU with Android's driver first: the checks below already run mali-panvk on it.
+    local name android_name
+    android_name=$(android_gpu_name)
+    if [ "$auto_mode" -eq 1 ] && [ "${DROIDDESK_PANVK_ALLOW_G615:-0}" != "1" ]; then
+        case "$android_name" in
+            *[Gg]615*)
+                echo "[!] $android_name: not enabled automatically, because kernel reboots have been"
+                echo "    reported on some Mali-G615 devices. Ubuntu apps keep software + VirGL."
+                echo "    To opt in at your own risk, run: mali-panvk enable"
+                return 0
+                ;;
+            "")
+                echo "[!] Android did not report the GPU's name, so a Mali-G615 can't be ruled out."
+                echo "    Not enabled automatically. To turn it on yourself, run: mali-panvk enable"
+                return 0
+                ;;
+        esac
+    fi
+    case "$android_name" in
+        *[Gg]615*)
+            echo "[!] WARNING: $android_name — kernel reboots have been reported on some G615 devices." >&2
+            echo "    Save your work first. Turn the driver off anytime with: mali-panvk disable" >&2
+            ;;
+    esac
     check_dmabuf_heap
     install_driver "$force"
     echo "[*] Checking that the GPU answers and renders..."
-    local name
     name=$(probe) || true
     if [ -z "$name" ]; then
+        if [ "$SWAPPED" -eq 1 ] && [ -e "$DIR.old/enabled" ]; then
+            rollback_driver
+            die "The new driver failed verification on this GPU."
+        fi
         rm -f "$DIR/enabled"
         die "The driver failed verification on this GPU. Ubuntu apps stay on software rendering and gpu-run on VirGL."
     fi
+    keep_driver
     printf '%s\n' "$name" > "$DIR/gpu_name" 2>/dev/null || true
     chmod 0644 "$DIR/gpu_name" 2>/dev/null || true
-    case "$name" in
-        *[Gg]615*)
-            if [ "$auto_mode" -eq 1 ] && [ "${DROIDDESK_PANVK_ALLOW_G615:-0}" != "1" ]; then
-                rm -f "$DIR/enabled"
-                echo "[!] Mali-G615 detected ($name) — skipping automatic enable because kernel reboots"
-                echo "    have been reported on some Mali-G615 devices. Ubuntu apps keep software + VirGL."
-                echo "    To opt in manually at your own risk, run: mali-panvk enable"
-                return 0
-            fi
-            echo "[!] WARNING: Mali-G615 detected — kernel reboots have been reported on some G615 devices." >&2
-            echo "    Save your work before running 3D workloads. Turn off anytime with: mali-panvk disable" >&2
-            ;;
-    esac
     : > "$DIR/enabled" || die "Could not enable the driver."
     chmod 0644 "$DIR/enabled" 2>/dev/null || true
+    install_opencl
     echo "[+] Enabled: $name"
     echo "    New Ubuntu shells and apps now use the GPU (OpenGL 4.6, Vulkan 1.4, OpenCL 3.0)."
     echo "    Restart apps that are already open."
@@ -1178,9 +1296,10 @@ cmd_install_file() {
     local name
     name=$(probe) || true
     if [ -z "$name" ]; then
-        rm -f "$DIR/enabled"
+        rollback_driver
         die "The provided driver failed verification on this GPU."
     fi
+    keep_driver
     printf '%s\n' "$name" > "$DIR/gpu_name" 2>/dev/null || true
     chmod 0644 "$DIR/gpu_name" 2>/dev/null || true
     : > "$DIR/enabled" || die "Could not enable the driver."
@@ -1554,7 +1673,7 @@ CFGEOF
     #   and refresh any already-enabled installation on upgrades.
     # - DROIDDESK_MALI_PANVK=1: force enable on any accessible ARM Mali GPU.
     # - DROIDDESK_MALI_PANVK=0: opt out (even on MediaTek).
-    local panvk_already_enabled=0 want_panvk=0 panvk_auto_flag=""
+    local panvk_already_enabled=0 want_panvk=0 panvk_auto_flag="" panvk_refresh_failed=0
     if [ -n "$pd_root" ] && [ -e "$pd_root/usr/local/lib/droiddesk/mali-panvk/enabled" ]; then
         panvk_already_enabled=1
     elif [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled" ] || \
@@ -1571,6 +1690,30 @@ CFGEOF
         want_panvk=1
         panvk_auto_flag="--auto"
     fi
+    # Look the GPU up with Android's own driver before mali-panvk runs on it, so the reason is on screen
+    # (mali-panvk enable --auto repeats this check for itself).
+    if [ -n "$panvk_auto_flag" ] && [ "${DROIDDESK_PANVK_ALLOW_G615:-0}" != "1" ] && \
+       [ -r /dev/mali0 ] && [ -w /dev/mali0 ]; then
+        local android_gpu
+        android_gpu=$(android_gpu_name)
+        case "$android_gpu" in
+            *[Gg]615*)
+                want_panvk=0
+                echo -e "  ${YELLOW}[!]${NC} mali-panvk skipped on ${android_gpu}: kernel reboots were reported on some Mali-G615 devices."
+                echo -e "      ${PROOT_LABEL} keeps software rendering + VirGL. At your own risk, inside ${PROOT_LABEL}: mali-panvk enable"
+                ;;
+            "")
+                want_panvk=0
+                echo -e "  ${YELLOW}[!]${NC} mali-panvk skipped: Android did not report the GPU's name, so a Mali-G615 can't be ruled out."
+                echo -e "      To turn it on yourself, inside ${PROOT_LABEL}: mali-panvk enable"
+                ;;
+        esac
+    fi
+    if [ "$DROIDDESK_MALI_PANVK" = "0" ] && [ "$panvk_already_enabled" = "1" ]; then
+        run_logged "Turning mali-panvk off in ${PROOT_LABEL} (DROIDDESK_MALI_PANVK=0)..." \
+            proot-distro login "$PROOT_DISTRO" --shared-tmp -- /usr/local/bin/mali-panvk disable || \
+            echo -e "  ${YELLOW}[!]${NC} mali-panvk could not be turned off. Inside ${PROOT_LABEL}, run: mali-panvk disable"
+    fi
     if [ "$want_panvk" = "1" ]; then
         if [ "$GPU_DRIVER" = "mali_virgl" ] && [ -r /dev/mali0 ] && [ -w /dev/mali0 ]; then
             if [ -n "$panvk_auto_flag" ]; then
@@ -1580,13 +1723,24 @@ CFGEOF
             else
                 run_logged "Enabling/refreshing mali-panvk GPU driver in ${PROOT_LABEL}..." \
                     proot-distro login "$PROOT_DISTRO" --shared-tmp -- /usr/local/bin/mali-panvk enable || \
-                    echo -e "  ${YELLOW}[!]${NC} mali-panvk was not enabled; ${PROOT_LABEL} keeps software rendering + VirGL."
+                    panvk_refresh_failed=1
             fi
         elif [ "$GPU_DRIVER" = "mali_virgl" ]; then
             echo -e "  ${YELLOW}[!]${NC} mali-panvk skipped: /dev/mali0 is missing or not accessible on this device."
         else
             echo -e "  ${YELLOW}[!]${NC} DROIDDESK_MALI_PANVK=1 ignored: no ARM Mali GPU on this device."
         fi
+    fi
+    PANVK_ACTIVE=0
+    if [ "$GPU_DRIVER" = "mali_virgl" ] && \
+       { [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled" ] || \
+         [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}/usr/local/lib/droiddesk/mali-panvk/enabled" ]; }; then
+        PANVK_ACTIVE=1
+    fi
+    if [ "$panvk_refresh_failed" -eq 1 ] && [ "$PANVK_ACTIVE" -eq 1 ]; then
+        echo -e "  ${YELLOW}[!]${NC} The mali-panvk driver was not updated; ${PROOT_LABEL} keeps the driver it had. See ${LOG_FILE}"
+    elif [ "$panvk_refresh_failed" -eq 1 ]; then
+        echo -e "  ${YELLOW}[!]${NC} mali-panvk was not enabled; ${PROOT_LABEL} keeps software rendering + VirGL. See ${LOG_FILE}"
     fi
 
     # ---- start-proot.sh ----
@@ -1617,7 +1771,8 @@ cat > "\$_RC_HOST" << 'RCEOF'
 [ -f ~/.bashrc ] && source ~/.bashrc
 export DISPLAY=:0
 export PULSE_SERVER=127.0.0.1
-export XDG_RUNTIME_DIR=/tmp
+# This is not a login shell, so /etc/profile.d is not read on its own (locale, AppImage, runtime folder)
+[ -r /etc/profile.d/droiddesk-workstation.sh ] && . /etc/profile.d/droiddesk-workstation.sh
 export NO_AT_BRIDGE=1
 export GTK_A11Y=none
 export MESA_NO_ERROR=1
@@ -1641,11 +1796,13 @@ fi
 MALIRCEOF
 elif [ "\$GPU_DRIVER" = "freedreno" ]; then
     cat >> "\$_RC_HOST" << 'ADRENORCEOF'
-export GALLIUM_DRIVER=zink
-export MESA_GL_VERSION_OVERRIDE=4.6
-export MESA_GLES_VERSION_OVERRIDE=3.2
-export TU_DEBUG=noconform
-echo "  GPU: Qualcomm Adreno (Zink)"
+. /usr/local/lib/droiddesk/gpu-env.sh
+if [ "\${DROIDDESK_GPU_ACTIVE:-}" = "adreno" ]; then
+    echo "  GPU: Qualcomm Adreno (Zink + Turnip)"
+else
+    echo "  GPU: software rendering (Ubuntu's Turnip driver has no Adreno support for Android;"
+    echo "       Termux apps such as Firefox do use the Adreno GPU)"
+fi
 ADRENORCEOF
 else
     cat >> "\$_RC_HOST" << 'SWRCEOF'
@@ -1717,6 +1874,42 @@ fi
 
 SYNCED=0
 REMOVED=0
+# Icons copied from Ubuntu, relative to ~/.local/share/icons/hicolor, for the uninstaller
+ICON_LIST="$WRAPPER_DIR/.synced-icons"
+: > "$ICON_LIST.new"
+
+# Program an Exec line starts, in lower case and without folder: skips 'env' and VAR=value.
+exec_program() {
+    local rest="$1" word
+    while [ -n "$rest" ]; do
+        case "$rest" in
+            \"*) rest="${rest#\"}"; word="${rest%%\"*}"; rest="${rest#"$word"}"; rest="${rest#\"}" ;;
+            *)   word="${rest%%[[:space:]]*}"; rest="${rest#"$word"}" ;;
+        esac
+        rest="${rest#"${rest%%[![:space:]]*}"}"
+        case "$word" in
+            env|*/env|[A-Za-z_]*=*) continue ;;
+        esac
+        word="${word##*/}"
+        printf '%s\n' "${word,,}"
+        return 0
+    done
+}
+
+# Drop the desktop entry field codes (%U, "%f", %i...) and turn %% into %. Files and links are
+# passed on as arguments of the wrapper instead.
+strip_field_codes() {
+    printf '%s\n' "$1" | sed -e 's/%%/\x01/g' \
+        -e "s/[[:space:]]*\"%[a-zA-Z]\"//g" -e "s/[[:space:]]*'%[a-zA-Z]'//g" \
+        -e 's/[[:space:]]*%[a-zA-Z]//g' -e 's/\x01/%/g'
+}
+
+exec_file_arg() {
+    case "${1//%%/}" in
+        *"%U"*|*"%u"*) echo " %U" ;;
+        *"%F"*|*"%f"*) echo " %F" ;;
+    esac
+}
 
 write_proot_wrapper() {
     local target="$1"
@@ -1813,34 +2006,15 @@ WRAPERR
     chmod +x "$target"
 }
 
-for bridge_file in "$BRIDGE_DIR"/proot-*.desktop; do
-    [ -f "$bridge_file" ] || continue
-    original_name=$(basename "$bridge_file" | sed 's/^proot-//')
-    if [ ! -f "$PROOT_APPS/$original_name" ]; then
-        rm -f "$bridge_file" "$WRAPPER_DIR/proot-${original_name%.desktop}.sh"
-        REMOVED=$((REMOVED + 1))
-    fi
-done
-
-for desktop_file in "$PROOT_APPS"/*.desktop; do
-    [ -f "$desktop_file" ] || continue
-
-    filename=$(basename "$desktop_file")
-    appname="${filename%.desktop}"
-    output="$BRIDGE_DIR/proot-$filename"
-    wrapper="$WRAPPER_DIR/proot-${appname}.sh"
-
-    grep -q "^NoDisplay=true" "$desktop_file" 2>/dev/null && continue
-    grep -q "^Hidden=true"    "$desktop_file" 2>/dev/null && continue
-
-    ORIGINAL_EXEC=$(grep "^Exec=" "$desktop_file" | head -1 | sed 's/^Exec=//')
-    [ -z "$ORIGINAL_EXEC" ] && continue
-    EXEC_ARG=""
-    case "$ORIGINAL_EXEC" in
-        *"%U"*|*"%u"*) EXEC_ARG=" %U" ;;
-        *"%F"*|*"%f"*) EXEC_ARG=" %F" ;;
-    esac
-    CLEAN_EXEC=$(echo "$ORIGINAL_EXEC" | sed 's/ %[a-zA-Z]//g; s/%[a-zA-Z]//g')
+# Work out how Ubuntu should start one Exec line of an app: sets PROOT_LAUNCH_CMD and USE_CITRIX_BINDS.
+build_launch_cmd() {
+    local appname="$1"
+    local CLEAN_EXEC program appid APP_CMD USE_GPU_RUN IS_CHROMIUM_ELECTRON MPV_BASE_CMD
+    CLEAN_EXEC=$(strip_field_codes "$2")
+    program=$(exec_program "$CLEAN_EXEC")
+    # "com.visualstudio.code" -> "code"
+    appid="${appname,,}"
+    appid="${appid##*.}"
 
     APP_CMD="$CLEAN_EXEC"
     USE_GPU_RUN="false"
@@ -1853,19 +2027,21 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
     if echo "$appname $CLEAN_EXEC" | grep -qiE "(selfservice|citrix|wfica)"; then
         USE_CITRIX_BINDS="true"
     fi
-    # Chromium/Electron apps refuse to run as root in PRoot without --no-sandbox
-    if echo "$appname $CLEAN_EXEC" | grep -qiE "(chromium|google-chrome|brave|microsoft-edge|vivaldi|(^|[ /._-])code([ .-]|$)|code-insiders|discord|obsidian|cursor|slack|electron)"; then
+    # Chromium/Electron apps refuse to run as root in PRoot without --no-sandbox.
+    # Whole names only: "qr-code-reader" and "cursor-theme-editor" are not VS Code and Cursor.
+    if printf '%s\n%s\n' "$program" "$appid" | grep -qE "^((chromium|google-chrome|chrome|brave|microsoft-edge|vivaldi|discord|obsidian|slack|electron)([-_.0-9].*)?|(code|codium|vscodium)(-(oss|insiders|url-handler))?|cursor([-_.]?[0-9].*|\.appimage|-url-handler)?)$"; then
         IS_CHROMIUM_ELECTRON="true"
         if [[ "$APP_CMD" != *"--no-sandbox"* ]]; then
             APP_CMD="$APP_CMD --no-sandbox"
         fi
     fi
-    if echo "$appname" | grep -qiE "blender|glmark|supertux|minetest|luanti|godot|freecad|krita|kicad|pcbnew|eeschema|gimp|darktable|inkscape|obs|vlc|mpv|openscad|prusa-slicer|orca-slicer|bambu"; then
+    if echo "$appname" | grep -qiE "(^|[._-])(blender|glmark|supertux|minetest|luanti|godot|freecad|krita|kicad|pcbnew|eeschema|gimp|darktable|inkscape|obs([._-]|project|$)|vlc|mpv|openscad|prusa-?slicer|orca-?slicer|bambu)"; then
         USE_GPU_RUN="true"
     fi
 
     if [ "$GPU_IS_ADRENO" = "true" ] && [ "$USE_CITRIX_BINDS" != "true" ]; then
-        PROOT_LAUNCH_CMD="export GALLIUM_DRIVER=zink MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2 TU_DEBUG=noconform; dbus-run-session $APP_CMD \"\$@\""
+        # gpu-env.sh picks Zink only if Ubuntu's Turnip works on Android's Adreno driver
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi; dbus-run-session $APP_CMD \"\$@\""
     elif [ "$USE_CITRIX_BINDS" = "true" ]; then
         PROOT_LAUNCH_CMD="unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE VTEST_SOCKET_NAME DROIDDESK_GPU_ACTIVE; export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD \"\$@\""
     elif [ "$IS_CHROMIUM_ELECTRON" = "true" ]; then
@@ -1884,12 +2060,64 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
         # gpu-env.sh activates mali-panvk if enabled in Ubuntu, otherwise software rendering
         PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi; dbus-run-session $APP_CMD \"\$@\""
     fi
+}
 
-    write_proot_wrapper "$wrapper" "$appname" "${appname} error" "$USE_CITRIX_BINDS" "bash" "$PROOT_LAUNCH_CMD"
+for bridge_file in "$BRIDGE_DIR"/proot-*.desktop; do
+    [ -f "$bridge_file" ] || continue
+    original_name=$(basename "$bridge_file" | sed 's/^proot-//')
+    if [ ! -f "$PROOT_APPS/$original_name" ]; then
+        rm -f "$bridge_file" "$WRAPPER_DIR/proot-${original_name%.desktop}.sh" \
+              "$WRAPPER_DIR/proot-${original_name%.desktop}"--action-*.sh
+        REMOVED=$((REMOVED + 1))
+    fi
+done
+
+for desktop_file in "$PROOT_APPS"/*.desktop; do
+    [ -f "$desktop_file" ] || continue
+
+    filename=$(basename "$desktop_file")
+    appname="${filename%.desktop}"
+    output="$BRIDGE_DIR/proot-$filename"
+    wrapper="$WRAPPER_DIR/proot-${appname}.sh"
+
+    grep -q "^NoDisplay=true" "$desktop_file" 2>/dev/null && continue
+    grep -q "^Hidden=true"    "$desktop_file" 2>/dev/null && continue
+
+    ORIGINAL_EXEC=$(grep "^Exec=" "$desktop_file" | head -1 | sed 's/^Exec=//')
+    [ -z "$ORIGINAL_EXEC" ] && continue
 
     cp "$desktop_file" "$output"
+
+    # The app itself, then each of its right-click actions ([Desktop Action ...]) with its own command
+    build_launch_cmd "$appname" "$ORIGINAL_EXEC"
+    write_proot_wrapper "$wrapper" "$appname" "${appname} error" "$USE_CITRIX_BINDS" "bash" "$PROOT_LAUNCH_CMD"
+    EXEC_MAP="main	${wrapper}$(exec_file_arg "$ORIGINAL_EXEC")"
+    rm -f "$WRAPPER_DIR/proot-${appname}"--action-*.sh
+    while IFS=$'\t' read -r action action_exec; do
+        [ -n "$action" ] && [ -n "$action_exec" ] || continue
+        action_wrapper="$WRAPPER_DIR/proot-${appname}--action-${action//[!A-Za-z0-9_-]/_}.sh"
+        build_launch_cmd "$appname" "$action_exec"
+        write_proot_wrapper "$action_wrapper" "$appname" "${appname} error" "$USE_CITRIX_BINDS" "bash" "$PROOT_LAUNCH_CMD"
+        EXEC_MAP="$EXEC_MAP
+$action	${action_wrapper}$(exec_file_arg "$action_exec")"
+    done < <(awk '
+        /^\[/ { a = ""; if ($0 ~ /^\[Desktop Action .*\]$/) { a = substr($0, 17, length($0) - 17) } next }
+        a != "" && /^Exec=/ { print a "\t" substr($0, 6) }
+    ' "$desktop_file")
+
+    EXEC_MAP="$EXEC_MAP" awk '
+        BEGIN {
+            n = split(ENVIRON["EXEC_MAP"], lines, "\n")
+            for (i = 1; i <= n; i++) {
+                t = index(lines[i], "\t")
+                map[substr(lines[i], 1, t - 1)] = substr(lines[i], t + 1)
+            }
+        }
+        /^\[/ { key = ($0 == "[Desktop Entry]") ? "main" : ($0 ~ /^\[Desktop Action .*\]$/) ? substr($0, 17, length($0) - 17) : "" }
+        /^Exec=/ && (key in map) { print "Exec=" map[key]; next }
+        { print }
+    ' "$output" > "$output.new" && mv -f "$output.new" "$output"
     sed -i \
-        -e "s|^Exec=.*|Exec=${wrapper}${EXEC_ARG}|" \
         -e "s|^TryExec=.*|TryExec=$wrapper|" \
         -e "s|^Icon=/usr/|Icon=${PROOT_ROOTFS}/usr/|" \
         -e "s|^Icon=/opt/|Icon=${PROOT_ROOTFS}/opt/|" \
@@ -1911,6 +2139,10 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
                 done
             done
         fi
+        for icon_src in "$PROOT_ROOTFS/usr/share/icons/hicolor"/*/apps/"${ICON_NAME}".*; do
+            icon_rel="${icon_src#"$PROOT_ROOTFS/usr/share/icons/hicolor/"}"
+            cmp -s "$icon_src" "$HOME/.local/share/icons/hicolor/$icon_rel" && echo "$icon_rel" >> "$ICON_LIST.new"
+        done
     fi
 
     APP_NAME=$(grep "^Name=" "$output" | head -1 | sed 's/^Name=//')
@@ -1920,6 +2152,14 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
     fi
     SYNCED=$((SYNCED + 1))
 done
+
+# Icons copied earlier stay listed for as long as they exist
+if [ -f "$ICON_LIST" ]; then
+    while IFS= read -r icon_rel; do
+        [ -f "$HOME/.local/share/icons/hicolor/$icon_rel" ] && echo "$icon_rel" >> "$ICON_LIST.new"
+    done < "$ICON_LIST"
+fi
+sort -u "$ICON_LIST.new" > "$ICON_LIST" && rm -f "$ICON_LIST.new"
 
 # Refresh Termux user hicolor icon cache if new icons were copied
 if [ "${ICONS_SYNCED:-0}" -eq 1 ]; then
@@ -2115,11 +2355,12 @@ export HOST="android-linux"
 export XDG_RUNTIME_DIR="\$TERMUX_TMP"
 
 # Clean up stale sessions & sockets
-pkill -9 -f "termux.x11" 2>/dev/null || true
-pkill -9 -f "virgl_test_server" 2>/dev/null || true
-pkill -9 -f "Xvnc" 2>/dev/null || true
+# (patterns match the program at the start of a command line, not any command that mentions it)
+pkill -9 -f "^([^ ]*/)?termux-x11( |\$)" 2>/dev/null || true
+pkill -9 -f "^([^ ]*/)?virgl_test_server" 2>/dev/null || true
+pkill -9 -f "^([^ ]*/)?Xvnc( |\$)" 2>/dev/null || true
 ${KILL_CMD} || true
-pkill -9 -f "dbus-daemon" 2>/dev/null || true
+pkill -9 -f "^([^ ]*/)?dbus-daemon( |\$)" 2>/dev/null || true
 rm -f "\$TERMUX_TMP"/.xfsm-ICE-* "\$TERMUX_TMP/.virgl_test" 2>/dev/null || true
 
 # ---- Start PulseAudio (AAudio on modern Android, OpenSL ES fallback) ----
@@ -2127,12 +2368,12 @@ limit_cmd() {
     if command -v timeout >/dev/null 2>&1; then timeout "\$@"; else shift; "\$@"; fi
 }
 unset PULSE_SERVER
-pkill -9 -x pulseaudio 2>/dev/null || true
+pkill -9 -f "^([^ ]*/)?pulseaudio( |\$)" 2>/dev/null || true
 sleep 0.3
 echo "[*] Starting PulseAudio..."
 limit_cmd 10 pulseaudio --start --exit-idle-time=-1 --load="module-aaudio-sink" >/dev/null 2>&1 || true
 if ! limit_cmd 2 pactl list short sinks 2>/dev/null | grep -qiE "aaudio|sles"; then
-    pkill -9 -x pulseaudio 2>/dev/null || true
+    pkill -9 -f "^([^ ]*/)?pulseaudio( |\$)" 2>/dev/null || true
     limit_cmd 10 pulseaudio --start --exit-idle-time=-1 >/dev/null 2>&1 || true
 fi
 limit_cmd 3 pactl load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1 >/dev/null 2>&1 || true
@@ -2244,12 +2485,12 @@ cleanup_x11_session() {
     trap - EXIT INT TERM
     echo ""
     echo "[*] Cleaning up Linux desktop services..."
-    pkill -TERM -f "proot " 2>/dev/null || true
-    pkill -9 -f "termux.x11" 2>/dev/null || true
-    pkill -9 -f "virgl_test_server" 2>/dev/null || true
-    pkill -9 -x "pulseaudio" 2>/dev/null || true
+    pkill -TERM -f "^([^ ]*/)?proot .*(containers|installed-rootfs)/${PROOT_DISTRO}([/: ]|\$)" 2>/dev/null || true
+    pkill -9 -f "^([^ ]*/)?termux-x11( |\$)" 2>/dev/null || true
+    pkill -9 -f "^([^ ]*/)?virgl_test_server" 2>/dev/null || true
+    pkill -9 -f "^([^ ]*/)?pulseaudio( |\$)" 2>/dev/null || true
     ${KILL_CMD} || true
-    pkill -9 -f "dbus-daemon" 2>/dev/null || true
+    pkill -9 -f "^([^ ]*/)?dbus-daemon( |\$)" 2>/dev/null || true
     rm -f "\$TERMUX_TMP/.X0-lock" "\$TERMUX_TMP/.X11-unix/X0" "\$TERMUX_TMP/.virgl_test" "\$TERMUX_TMP"/.xfsm-ICE-* 2>/dev/null || true
     command -v termux-wake-unlock >/dev/null 2>&1 && termux-wake-unlock >/dev/null 2>&1 || true
     am start --user 0 -n com.termux/.app.TermuxActivity >/dev/null 2>&1 || true
@@ -2284,18 +2525,19 @@ if pgrep -x "xfce4-session" >/dev/null 2>&1 && command -v xfce4-session-logout >
 fi
 
 # 2. Gracefully terminate any running PRoot processes first, then force-stop stragglers
-pkill -TERM -f "proot " 2>/dev/null || true
+PROOT_PATTERN="^([^ ]*/)?proot .*(containers|installed-rootfs)/${PROOT_DISTRO}([/: ]|\$)"
+pkill -TERM -f "\$PROOT_PATTERN" 2>/dev/null || true
 sleep 0.5
-pkill -9 -f "proot " 2>/dev/null || true
+pkill -9 -f "\$PROOT_PATTERN" 2>/dev/null || true
 
 # 3. Stop display servers, VirGL, audio, window manager, and D-Bus
-pkill -9 -f "termux.x11" 2>/dev/null || true
-pkill -9 -f "virgl_test_server" 2>/dev/null || true
+pkill -9 -f "^([^ ]*/)?termux-x11( |\$)" 2>/dev/null || true
+pkill -9 -f "^([^ ]*/)?virgl_test_server" 2>/dev/null || true
 vncserver -kill :1 2>/dev/null || true
-pkill -9 -f "Xvnc" 2>/dev/null || true
-pkill -9 -x "pulseaudio" 2>/dev/null || true
+pkill -9 -f "^([^ ]*/)?Xvnc( |\$)" 2>/dev/null || true
+pkill -9 -f "^([^ ]*/)?pulseaudio( |\$)" 2>/dev/null || true
 ${KILL_CMD} || true
-pkill -9 -f "dbus-daemon" 2>/dev/null || true
+pkill -9 -f "^([^ ]*/)?dbus-daemon( |\$)" 2>/dev/null || true
 
 # 4. Clean stale sockets and release wake lock
 rm -f "\$TERMUX_TMP/.X0-lock" "\$TERMUX_TMP/.X11-unix/X0" \
@@ -2490,16 +2732,15 @@ echo -e "${CYAN}[1/4] Stopping active Linux desktop sessions...${NC}"
 if [ -x "$HOME/stop-linux.sh" ]; then
     bash "$HOME/stop-linux.sh" >/dev/null 2>&1 || true
 else
-    pkill -TERM -f "proot " 2>/dev/null || true
+    # Match the program at the start of a command line, not any command that mentions it
+    PROOT_PATTERN='^([^ ]*/)?proot .*(containers|installed-rootfs)/ubuntu([/: ]|$)'
+    pkill -TERM -f "$PROOT_PATTERN" 2>/dev/null || true
     sleep 0.3
-    pkill -9 -f "proot " 2>/dev/null || true
-    pkill -9 -f "termux.x11" 2>/dev/null || true
-    pkill -9 -f "virgl_test_server" 2>/dev/null || true
+    pkill -9 -f "$PROOT_PATTERN" 2>/dev/null || true
     vncserver -kill :1 2>/dev/null || true
-    pkill -9 -f "Xvnc" 2>/dev/null || true
-    pkill -9 -x "pulseaudio" 2>/dev/null || true
-    pkill -9 -f "xfce4-session|xfwm4|xfdesktop|lxqt-session|openbox|mate-session|marco|startplasma-x11|plasmashell|kwin_x11" 2>/dev/null || true
-    pkill -9 -f "dbus-daemon" 2>/dev/null || true
+    pkill -9 -f '^([^ ]*/)?(termux-x11|virgl_test_server_android|Xvnc|pulseaudio)( |$)' 2>/dev/null || true
+    pkill -9 -f '^([^ ]*/)?(xfce4-session|xfwm4|xfdesktop|lxqt-session|openbox|mate-session|marco|startplasma-x11|plasmashell|kwin_x11)( |$)' 2>/dev/null || true
+    pkill -9 -f '^([^ ]*/)?dbus-daemon( |$)' 2>/dev/null || true
     rm -f "$TERMUX_TMP/.X0-lock" "$TERMUX_TMP/.X11-unix/X0" \
           "$TERMUX_TMP/.X1-lock" "$TERMUX_TMP/.X11-unix/X1" \
           "$TERMUX_TMP/.virgl_test" "$TERMUX_TMP"/.xfsm-ICE-* 2>/dev/null || true
@@ -2521,7 +2762,8 @@ if [ "$REMOVE_UBUNTU" = "yes" ] && [ "$UBUNTU_EXISTS" = true ]; then
     fi
 else
     if [ "$UBUNTU_EXISTS" = true ]; then
-        echo -e "  [*] Kept Ubuntu PRoot container."
+        echo -e "  [*] Kept Ubuntu PRoot container as it is, with its mali-panvk and gpu-run commands."
+        echo "      Open it with: proot-distro login ubuntu --shared-tmp"
     else
         echo -e "  [*] No Ubuntu PRoot container found."
     fi
@@ -2529,6 +2771,23 @@ fi
 
 # ---- 3. Remove DroidDesk scripts, shortcuts, configs, and logs ----
 echo -e "${CYAN}[3/4] Removing DroidDesk scripts, shortcuts, and configuration...${NC}"
+
+# Icons that proot-menu-sync.sh copied from Ubuntu (it keeps the list)
+ICONS_DIR="$HOME/.local/share/icons/hicolor"
+if [ -f "$HOME/.local/share/proot-wrappers/.synced-icons" ]; then
+    while IFS= read -r icon_rel; do
+        case "$icon_rel" in
+            ""|/*|*..*) continue ;;
+            */apps/*) rm -f "$ICONS_DIR/$icon_rel" ;;
+        esac
+    done < "$HOME/.local/share/proot-wrappers/.synced-icons"
+    if ! find "$ICONS_DIR" -type f ! -name index.theme ! -name icon-theme.cache 2>/dev/null | grep -q .; then
+        rm -f "$ICONS_DIR/index.theme" "$ICONS_DIR/icon-theme.cache"
+    fi
+    find "$ICONS_DIR" -depth -type d -empty -delete 2>/dev/null || true
+    rmdir "$HOME/.local/share/icons" 2>/dev/null || true
+fi
+
 rm -rf \
     "$HOME/start-x11.sh" \
     "$HOME/start-vnc.sh" \
@@ -2578,9 +2837,34 @@ rmdir "$HOME/Desktop" "$HOME/bin" "$HOME/.shortcuts/icons" "$HOME/.shortcuts" 2>
 if [ -f "$HOME/.config/gtk-3.0/gtk.css" ] && grep -q "DroidDesk responsive panel styling" "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null; then
     rm -f "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null || true
 fi
-if [ -f "$HOME/.Xresources" ] && grep -q "DroidDesk HiDPI settings" "$HOME/.Xresources" 2>/dev/null; then
-    rm -f "$HOME/.Xresources" 2>/dev/null || true
+if [ -f "$HOME/.Xresources" ]; then
+    # Older versions left a file with a single Xft.dpi line
+    if grep -q "DroidDesk HiDPI settings" "$HOME/.Xresources" || \
+       [ "$(grep -cv '^Xft\.dpi: [0-9]*$' "$HOME/.Xresources")" -eq 0 ]; then
+        rm -f "$HOME/.Xresources"
+    else
+        sed -i '/^! DroidDesk display profile$/,/^Xft\.dpi:/d' "$HOME/.Xresources"
+    fi
 fi
+
+# GTK dark theme preference written for LXQt/MATE/KDE, only if unchanged
+if [ -f "$HOME/.config/gtk-3.0/settings.ini" ] && \
+   [ "$(cat "$HOME/.config/gtk-3.0/settings.ini")" = "$(printf '[Settings]\ngtk-application-prefer-dark-theme=1\ngtk-theme-name=Adwaita-dark')" ]; then
+    rm -f "$HOME/.config/gtk-3.0/settings.ini"
+fi
+
+# File associations for Citrix .ica files; other associations stay
+if [ -f "$HOME/.config/mimeapps.list" ]; then
+    sed -i -e '/^application\/x-ica=proot-wfica\.desktop;*$/d' \
+           -e '/^application\/vnd\.citrix\.receiver\.configure=proot-wfica\.desktop;*$/d' "$HOME/.config/mimeapps.list"
+    if ! grep -qvE '^(\[Default Applications\])?[[:space:]]*$' "$HOME/.config/mimeapps.list"; then
+        rm -f "$HOME/.config/mimeapps.list"
+    fi
+fi
+
+# Logs and runtime folders in Termux's temporary folder
+rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
+rm -rf "$TERMUX_TMP"/runtime-[0-9]* 2>/dev/null || true
 
 # Remove DroidDesk-added file manager bookmarks while preserving user bookmarks
 if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
@@ -2599,6 +2883,11 @@ if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
         fi
     } || rm -f "$_TMP_BM"
 fi
+
+# Folders that are empty now
+rmdir "$TERMUX_TMP/proot-sys-empty" "$HOME/.config/gtk-3.0" "$HOME/.config/autostart" \
+      "$HOME/.config/fontconfig/conf.d" "$HOME/.config/fontconfig" "$HOME/.local/share/themes" \
+      "$HOME/.ssh/agent" 2>/dev/null || true
 
 # Clean up the prompt line added to ~/.bashrc by termux-linux-setup.sh
 if [ -f "$HOME/.bashrc" ] && grep -q "SETUP_USERNAME_PROMPT" "$HOME/.bashrc" 2>/dev/null; then
@@ -3036,13 +3325,21 @@ PMEOF
         rm -f ~/.config/autostart/xfce-first-run.desktop
 
         # Apply detected Xft DPI & dark GTK preference for X11/GTK apps
-        cat > ~/.Xresources << XRESEOF
+        # (an .Xresources of your own keeps everything but its Xft.dpi)
+        if [ -s ~/.Xresources ] && ! grep -q "DroidDesk HiDPI settings" ~/.Xresources && \
+           [ "$(grep -cv '^Xft\.dpi: [0-9]*$' ~/.Xresources)" -gt 0 ]; then
+            sed -i '/^! DroidDesk display profile$/d; /^Xft\.dpi:/d' ~/.Xresources
+            [ -z "$(tail -c 1 ~/.Xresources)" ] || echo >> ~/.Xresources
+            printf '! DroidDesk display profile\nXft.dpi: %s\n' "${XFCE_DPI:-120}" >> ~/.Xresources
+        else
+            cat > ~/.Xresources << XRESEOF
 ! DroidDesk HiDPI settings
 Xft.dpi: ${XFCE_DPI:-120}
 Xft.antialias: 1
 Xft.hinting: 1
 Xft.hintstyle: hintslight
 XRESEOF
+        fi
         if [ ! -f ~/.config/gtk-3.0/settings.ini ]; then
             cat > ~/.config/gtk-3.0/settings.ini << 'GTKEOF'
 [Settings]
@@ -3217,10 +3514,10 @@ case "$MODE" in
     tablet)
         DPI=144; P1=76; P1_IC=52; P2=68; P2_IC=46; DESK_IC=84; CUR=36; FONT_PT="15pt"; PAD="8px 16px"
         ;;
-    monitor|1080p)
+    monitor|1080p|1440p)
         DPI=96; P1=44; P1_IC=28; P2=40; P2_IC=28; DESK_IC=48; CUR=24; FONT_PT="11pt"; PAD="4px 10px"
         ;;
-    4k|1440p)
+    4k)
         DPI=120; P1=56; P1_IC=36; P2=52; P2_IC=34; DESK_IC=64; CUR=30; FONT_PT="13pt"; PAD="6px 12px"
         ;;
     auto)
@@ -3243,7 +3540,20 @@ case "$MODE" in
 esac
 
 # Update Xft.dpi for Ubuntu PRoot GTK/Qt/X11 apps
-printf 'Xft.dpi: %s\n' "$DPI" > "$HOME/.Xresources"
+# Only the Xft.dpi line changes. A file that holds nothing else comes from an older DroidDesk.
+XRES="$HOME/.Xresources"
+if [ -s "$XRES" ] && [ "$(grep -cv '^Xft\.dpi: [0-9]*$' "$XRES" || true)" -gt 0 ]; then
+    if grep -q "DroidDesk HiDPI settings" "$XRES"; then
+        sed -i '/^Xft\.dpi:/d' "$XRES"
+        sed -i "s/^! DroidDesk HiDPI settings\$/&\nXft.dpi: $DPI/" "$XRES"
+    else
+        sed -i '/^! DroidDesk display profile$/d; /^Xft\.dpi:/d' "$XRES"
+        [ -z "$(tail -c 1 "$XRES")" ] || echo >> "$XRES"
+        printf '! DroidDesk display profile\nXft.dpi: %s\n' "$DPI" >> "$XRES"
+    fi
+else
+    printf '! DroidDesk HiDPI settings\nXft.dpi: %s\n' "$DPI" > "$XRES"
+fi
 command -v xrdb >/dev/null 2>&1 && xrdb -merge "$HOME/.Xresources" 2>/dev/null || true
 
 # Update XFCE4 settings live if running
@@ -3320,7 +3630,8 @@ EOF
     cat > "$HOME/.shortcuts/Ubuntu Desktop" << 'WDESKEOF'
 #!/data/data/com.termux/files/usr/bin/bash
 # Smart 1-tap launcher: resumes running desktop or boots a fresh session
-if pgrep -f "xfce4-session|lxqt-session|mate-session|startplasma-x11|plasmashell" >/dev/null 2>&1 && pgrep -f "termux\.x11" >/dev/null 2>&1; then
+if pgrep -f "^([^ ]*/)?(xfce4-session|lxqt-session|mate-session|startplasma-x11|plasmashell)( |$)" >/dev/null 2>&1 && \
+   pgrep -f "^([^ ]*/)?termux-x11( |$)" >/dev/null 2>&1; then
     am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
     exit 0
 fi
@@ -3484,12 +3795,12 @@ VNCSTARTUP
 TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
 VNC_LOCALHOST="${VNC_LOCALHOST}"
 [ "\${VNC_ALLOW_REMOTE:-0}" = "1" ] && VNC_LOCALHOST="no"
-pkill -9 -f "termux.x11" 2>/dev/null || true
+pkill -9 -f "^([^ ]*/)?termux-x11( |\$)" 2>/dev/null || true
 vncserver -kill ${VNC_DISPLAY} 2>/dev/null || true
 rm -f "\$TERMUX_TMP/.X1-lock" "\$TERMUX_TMP/.X11-unix/X1" 2>/dev/null || true
 
 unset PULSE_SERVER
-pkill -9 -x pulseaudio 2>/dev/null || true
+pkill -9 -f "^([^ ]*/)?pulseaudio( |\$)" 2>/dev/null || true
 sleep 0.3
 pulseaudio --start --exit-idle-time=-1 --load="module-aaudio-sink" >/dev/null 2>&1 || \
     pulseaudio --start --exit-idle-time=-1 >/dev/null 2>&1 || true
@@ -3546,8 +3857,8 @@ COMPLETE
         echo -e "     ${WHITE}glxgears${NC}"
     else
         echo -e "  ${GREEN}2. Test Mali 3D acceleration (inside Ubuntu terminal):${NC}"
-        if [ "$IS_MEDIATEK" -eq 1 ] && [ "$DROIDDESK_MALI_PANVK" != "0" ]; then
-            echo -e "     ${WHITE}mali-panvk status${NC}           ${GRAY}(auto-enabled for MediaTek Mali)${NC}"
+        if [ "$PANVK_ACTIVE" -eq 1 ]; then
+            echo -e "     ${WHITE}mali-panvk status${NC}           ${GRAY}(enabled: Ubuntu apps use the Mali GPU)${NC}"
             echo -e "     ${WHITE}mali-panvk test --full${NC}      ${GRAY}(OpenGL 4.6 + Vulkan 1.4 check)${NC}"
             echo -e "     ${GRAY}Switch back to software + VirGL anytime: 'mali-panvk disable'${NC}"
         else

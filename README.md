@@ -11,7 +11,7 @@ This fork enhances upstream [DroidDesk](https://github.com/orailnoor/DroidDesk) 
 | Device | Form Factor | SoC / GPU | GPU Pipeline | UI Profile |
 |---|---|---|---|---|
 | **Samsung Galaxy Tab S11 Ultra** | 14.6" HiDPI Tablet | MediaTek Dimensity 9400+ / ARM Immortalis-G925 MC12 | Termux: Mesa + VirGL/ANGLE · Ubuntu PRoot: **`mali-panvk` Vulkan 1.4 + Zink OpenGL 4.6 + OpenCL 3.0** *(auto-enabled)* | Large Tablet (`144 DPI`, `76 px` bar) |
-| **Samsung Galaxy Z Fold 7** | Foldable Smartphone | Qualcomm Snapdragon 8 Elite / Adreno 830 | Official Mesa + Turnip / Zink | Phone / Compact (`44 px` bar) |
+| **Samsung Galaxy Z Fold 7** | Foldable Smartphone | Qualcomm Snapdragon 8 Elite / Adreno 830 | Termux: Mesa + Turnip / Zink · Ubuntu PRoot: software rendering | Phone / Compact (`44 px` bar) |
 
 Works on any **ARM64 Android** phone or tablet (including other MediaTek Dimensity / Exynos Mali devices such as the Galaxy Tab S10 Ultra, and Qualcomm Snapdragon / Adreno devices).
 
@@ -22,7 +22,7 @@ Works on any **ARM64 Android** phone or tablet (including other MediaTek Dimensi
 - **Interactive Desktop Selector:** Choose your desktop environment at the start of installation — **XFCE4 (Recommended)**, **LXQt**, **MATE**, or **KDE Plasma**.
 - **Hardware-Aware GPU Stack:**
   - **ARM Mali (MediaTek / Exynos):** Official Termux `mesa` (`llvmpipe`/`swrast`, compositing off) keeps the desktop shell crash-free, paired with `virglrenderer-android` + Google `angle-android` in Termux and our C-patched **`mali-panvk` Vulkan 1.4 + Mesa Zink OpenGL 4.6 + Rusticl OpenCL 3.0** driver inside Ubuntu PRoot (**auto-enabled by default on MediaTek Mali** with a Mali-G615 safety guard; opt-in on Exynos/other Mali GPUs).
-  - **Qualcomm Adreno (Snapdragon):** Official Termux `mesa` + **`mesa-vulkan-icd-freedreno`** (Turnip + Zink) hardware acceleration.
+  - **Qualcomm Adreno (Snapdragon):** Official Termux `mesa` + **`mesa-vulkan-icd-freedreno`** (Turnip + Zink) hardware acceleration for the desktop and Termux apps. Ubuntu's own Turnip package has no support for Android's Adreno driver, so Ubuntu apps use software rendering unless you install a Turnip build that has it (with `/dev/kgsl-3d0` support).
   - Automatically installs the matching Vulkan loader (`vulkan-loader-android` on Mali vs. `vulkan-loader-generic` on Adreno) and avoids conflicting legacy TUR `mesa-zink` packages.
 - **Responsive HiDPI, Keyboard & Workstation Polish:** Detects device class and verifies live `xrandr` dimensions on first boot to scale DPI, taskbars, icons, and cursors across large tablets, standard tablets, and phones, with a 1-click **Display Profile (Tablet / Monitor)** switcher (`~/bin/display-profile.sh`) for external USB-C monitors. Automatically configures the X11 XKB keymap from Android's locale (AZERTY, QWERTZ, etc.), exports `APPIMAGE_EXTRACT_AND_RUN=1` and `LANG=C.UTF-8` in Ubuntu PRoot, and forces `DejaVu Sans Mono` for clean terminal rendering.
 - **Native Termux + Ubuntu PRoot Hybrid:** Runs core desktop apps natively in Termux (via X11 and TUR repos) while giving you a full **Ubuntu PRoot** container (`proot-distro 5.4+`, `--shared-tmp`, PulseAudio over AAudio/TCP, `mali-panvk` / `gpu-run`) for anything available via `apt`.
@@ -197,7 +197,7 @@ mali-panvk disable      # switch back to software rendering + VirGL
 
 Open a new Ubuntu shell (or restart the app) after switching. `mali-panvk remove` deletes the driver.
 
-- Override during installation: `DROIDDESK_MALI_PANVK=auto|1|0 bash setup.sh` (`auto` enables on MediaTek Mali; `1` forces on any accessible Mali GPU; `0` keeps software + VirGL)
+- Override during installation: `DROIDDESK_MALI_PANVK=auto|1|0 bash setup.sh` (`auto` enables on MediaTek Mali, after checking the GPU name with Android's own driver; `1` forces on any accessible Mali GPU; `0` keeps software + VirGL and turns an enabled driver off)
 - Pick a driver for one app: `DROIDDESK_GPU=panvk|virgl|software gpu-run <app>`
 - The Termux desktop and native Termux apps (including Termux Firefox and `code-oss`) stay on Termux's `llvmpipe` and VirGL for stability.
 - **Workstation compatibility:** `[P]` desktop launchers forward clicked files/URLs (`%U`/`%F`) into Ubuntu apps, auto-configure Vulkan/GPU acceleration for Blender, mpv, Ubuntu Chromium/VS Code/Electron apps, Krita, KiCad, FreeCAD, and GIMP, set `APPIMAGE_EXTRACT_AND_RUN=1` (no FUSE required), fix UTF-8 locale (`C.UTF-8`), keep a `2G` Mesa shader cache, and export `RUSTICL_ENABLE=zink,llvmpipe` for OpenCL 3.0.
@@ -233,9 +233,9 @@ In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes 
 | EEVEE shadows (multi-light & 125k-face Suzanne) | Reference | **Fixed (0 diff px)** | **Fixed (0 diff px)** |
 
 > [!TIP]
-> **Reproducible source build:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver directly from the `v1.3.1-lebon92.8` release (built from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch); all 4 patch groups have also been submitted upstream as PRs [#47](https://github.com/JimVulkan/mali-panvk/pull/47), [#48](https://github.com/JimVulkan/mali-panvk/pull/48), [#49](https://github.com/JimVulkan/mali-panvk/pull/49), and [#50](https://github.com/JimVulkan/mali-panvk/pull/50)). You can rebuild it yourself inside Ubuntu PRoot at any time:
+> **Build it from source:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver from the `v1.3.1-lebon92.9` release (built by [`build-mali-panvk.yml`](.github/workflows/build-mali-panvk.yml) in an Ubuntu 26.04 container from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch); all 4 patch groups have also been submitted upstream as PRs [#47](https://github.com/JimVulkan/mali-panvk/pull/47), [#48](https://github.com/JimVulkan/mali-panvk/pull/48), [#49](https://github.com/JimVulkan/mali-panvk/pull/49), and [#50](https://github.com/JimVulkan/mali-panvk/pull/50)). You can rebuild it yourself inside Ubuntu PRoot at any time:
 > ```bash
-> bash scripts/build-mali-panvk.sh
+> bash scripts/build-mali-panvk.sh --install-deps   # Ubuntu 26.04
 > ```
 > Or install any locally built `.so` directly with `mali-panvk install-file /path/to/libvulkan_panfrost.so`.
 
