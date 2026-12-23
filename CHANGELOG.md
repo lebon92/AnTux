@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v2.0.0-alpha.3] - 2026-12-23
+
+First release with DroidDesk's own version numbers. Alpha pre-release from `alpha/termux-panvk`; the stable version stays `v1.3.1-lebon92.9`.
+
+### Changed
+- **New version numbers:** `v2.0.0-alpha.N`, then `v2.0.0-beta.N`, then `v2.0.0`. `v1.3.1-lebon92.10-alpha.1` and `-alpha.2` are now called 2.0.0 Alpha 1 and Alpha 2. Their tags stay, because the setup downloads GPU drivers through them.
+
+### Added
+- The setup shows its version, and whether it is Alpha, Beta or Stable. It also saves it in `~/.config/droiddesk-version`.
+- The setup asks before an older version replaces a newer one. `DROIDDESK_ALLOW_OLDER=1` skips the question.
+
+---
+
 ## [v1.3.1-lebon92.10-alpha.2] - 2026-12-23
 
 Alpha pre-release from `alpha/termux-panvk`. DroidDesk now concentrates on one desktop, XFCE4. The stable version stays `v1.3.1-lebon92.9`.
@@ -318,6 +331,7 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v2.0.0-alpha.3]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.10-alpha.2...v2.0.0-alpha.3
 [v1.3.1-lebon92.10-alpha.2]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.10-alpha.1...v1.3.1-lebon92.10-alpha.2
 [v1.3.1-lebon92.10-alpha.1]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.9...v1.3.1-lebon92.10-alpha.1
 [v1.3.1-lebon92.9]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8...v1.3.1-lebon92.9

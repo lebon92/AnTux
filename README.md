@@ -6,6 +6,33 @@ This fork enhances upstream [DroidDesk](https://github.com/orailnoor/DroidDesk) 
 
 ---
 
+## Which version should I install?
+
+| | Version | For |
+|---|---|---|
+| **Stable** | `1.3.1-lebon92.9` | Everyday use. Best choice if you are not sure. |
+| **Alpha** | `2.0.0-alpha.3` | Testing what comes next, on XFCE4. On MediaTek devices the whole desktop runs on the Mali GPU. It can have bugs. |
+
+**Stable**, in Termux:
+
+```bash
+curl -sL https://github.com/lebon92/DroidDesk/releases/latest/download/termux-linux-setup.sh -o setup.sh
+bash setup.sh
+```
+
+**Alpha**, in Termux:
+
+```bash
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.0.0-alpha.3/termux-linux-setup.sh -o setup.sh
+bash setup.sh
+```
+
+To update, use the command of the version you have. On MediaTek devices, running Stable over an Alpha turns the CPU desktop back on. New here? Follow the [installation steps](#installation) first.
+
+Versions go from `2.0.0-alpha.N` to `2.0.0-beta.N`, then to the stable `2.0.0`.
+
+---
+
 ## Tested & Validated Devices
 
 | Device | Form Factor | SoC / GPU | GPU Pipeline | UI Profile |
@@ -70,26 +97,7 @@ Download and install the latest **Termux:X11** APK on your Android device:
 
 ### Step 3: Run the Setup Script
 
-Open **Termux** and run this alpha (whole desktop on the Mali GPU on MediaTek devices, see [docs/termux-panvk-alpha.md](docs/termux-panvk-alpha.md)):
-
-```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.10-alpha.2/termux-linux-setup.sh -o setup.sh
-bash setup.sh
-```
-
-Or the latest stable release. On MediaTek devices it draws the desktop on the CPU, also when it is run over the alpha:
-
-```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/latest/download/termux-linux-setup.sh -o setup.sh
-bash setup.sh
-```
-
-Or run the latest development version from `main`:
-
-```bash
-curl -sL https://raw.githubusercontent.com/lebon92/DroidDesk/main/termux-linux-setup.sh -o setup.sh
-bash setup.sh
-```
+Open **Termux** and run the Stable or Alpha command from [Which version should I install?](#which-version-should-i-install). The script shows its version first, and asks before an older version replaces a newer one.
 
 At startup, the script asks for the desktop environment (**XFCE4**; press **Enter**, or set `DESKTOP_ENV=xfce4` to skip the question), offers to run `termux-setup-storage` if Android storage access isn't granted yet (so **Android Storage** works in **Files**), and offers to open Android's **Display over other apps** settings for Termux on Android 10+, then automatically:
 1. Detects your device form factor, SoC, GPU (Mali vs. Adreno), and keyboard locale

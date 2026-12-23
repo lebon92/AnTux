@@ -221,6 +221,7 @@ rm -rf \
     "${TERMUX_PREFIX}/bin/termux-panvk" \
     "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" \
     "$HOME/.config/droiddesk-gpu-session" \
+    "$HOME/.config/droiddesk-version" \
     "$HOME/Desktop/Firefox.desktop" \
     "$HOME/Desktop/Files.desktop" \
     "$HOME/Desktop/Terminal.desktop" \

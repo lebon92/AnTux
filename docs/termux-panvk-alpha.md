@@ -1,6 +1,6 @@
 # Alpha: the whole Termux desktop on the Mali GPU (MediaTek)
 
-Since `v1.3.1-lebon92.10-alpha.1`, the setup gives MediaTek Mali devices the same kind of desktop that Qualcomm
+Since DroidDesk 2.0.0 Alpha 1 (tag `v1.3.1-lebon92.10-alpha.1`), the setup gives MediaTek Mali devices the same kind of desktop that Qualcomm
 Adreno devices have: the XFCE session, every Termux app started from it, and window compositing run with the GPU
 driver selected. Before, only apps started through `gpu-run` were accelerated.
 
@@ -23,11 +23,11 @@ xfwm4 draws its effects through the X server, on both kinds of device. Apps draw
 In Termux, with the desktop stopped:
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.10-alpha.2/termux-linux-setup.sh -o setup.sh
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.0.0-alpha.3/termux-linux-setup.sh -o setup.sh
 bash setup.sh
 ```
 
-The setup script of the stable release turns the CPU desktop back on, so use this one for updates too.
+The setup script of the current stable release turns the CPU desktop back on, so use this one for updates too.
 
 ## Use
 

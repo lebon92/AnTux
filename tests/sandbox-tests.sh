@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run DroidDesk's generated scripts in throwaway folders, without Termux, Ubuntu or a GPU:
-# desktop question, XFCE settings, app menu sync, mali-panvk rollback and Mali-G615 guard, display profile, uninstaller.
+# desktop question, version check, XFCE settings, app menu sync, mali-panvk rollback and Mali-G615 guard, display profile, uninstaller.
 # Usage: bash tests/sandbox-tests.sh
 set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -39,6 +39,33 @@ test_desktop() {
     HOME="$d/home" PATH="$d/bin:$PATH" bash "$d/home/.config/xfce-first-run.sh" || bad "first-run script exit code"
     has "first start sets the panel" "/panels/panel-1/size" "$(cat "$d/calls")"
     hasnt "first start leaves the wallpaper alone" "backdrop" "$(cat "$d/calls")"
+}
+
+# ---- version shown by the setup, and the question before an older one replaces a newer one ----
+test_version() {
+    local d="$W/v" lib="$W/v/lib.sh" out; mkdir -p "$d/home/.config" "$d/usr/bin"; sed '$d' "$SETUP" > "$lib"
+    command -v dpkg >/dev/null 2>&1 || { echo "skip version tests (no dpkg)"; return 0; }
+    chk() { # setup version, installed version, input from a terminal ("-": no terminal)
+        rm -f "$d/home/.config/droiddesk-version"; [ -z "$2" ] || echo "$2" > "$d/home/.config/droiddesk-version"
+        local cmd=". \"$lib\"; DROIDDESK_VERSION=$1; check_installed_version; echo went-on"
+        if [ "$3" = "-" ]; then HOME="$d/home" PREFIX="$d/usr" bash -c "$cmd" </dev/null 2>&1
+        else printf '%s\n' "$3" | HOME="$d/home" PREFIX="$d/usr" script -qec "bash -c '$cmd'" /dev/null 2>&1; fi
+    }
+    has   "version: first install" "went-on" "$(chk 2.0.0-alpha.3 "" -)"
+    has   "version: same version again" "went-on" "$(chk 2.0.0-alpha.3 2.0.0-alpha.3 -)"
+    has   "version: alpha 3 to alpha 10" "went-on" "$(chk 2.0.0-alpha.10 2.0.0-alpha.3 -)"
+    has   "version: alpha to beta" "went-on" "$(chk 2.0.0-beta.1 2.0.0-alpha.12 -)"
+    has   "version: beta to stable" "went-on" "$(chk 2.0.0 2.0.0-beta.2 -)"
+    hasnt "version: beta to alpha stops" "went-on" "$(chk 2.0.0-alpha.9 2.0.0-beta.1 -)"
+    hasnt "version: new alpha to old stable stops" "went-on" "$(chk 2.0.0 2.1.0-alpha.1 -)"
+    has   "version: allowed by the variable" "went-on" "$(DROIDDESK_ALLOW_OLDER=1 chk 2.0.0 2.1.0-alpha.1 -)"
+    if command -v script >/dev/null 2>&1; then
+        out=$(chk 2.0.0 2.1.0-alpha.1 ""); has "version: it asks" "Install the older version anyway?" "$out"; hasnt "version: Enter means no" "went-on" "$out"
+        has "version: yes goes on" "went-on" "$(chk 2.0.0 2.1.0-alpha.1 y)"
+    fi
+    touch "$d/usr/bin/termux-panvk"; chmod +x "$d/usr/bin/termux-panvk"
+    has "version: earlier alphas are recognised" "1.3.1-lebon92.10-alpha (Alpha)" "$(chk 2.0.0-alpha.3 "" -)"
+    has "version: and can be updated" "went-on" "$(chk 2.0.0-alpha.3 "" -)"
 }
 
 # ---- proot-menu-sync.sh ----
@@ -148,6 +175,7 @@ Xft.dpi: 144" "$(cat "$x")"
     echo a > "$icons/48x48/apps/synced.png"; echo b > "$icons/64x64/apps/own.png"; echo keep > "$home/keep.txt"
     printf '48x48/apps/synced.png\n48x48/apps/../../../../../../../keep.txt\n' > "$home/.local/share/proot-wrappers/.synced-icons"
     printf '[Default Applications]\napplication/x-ica=proot-wfica.desktop\ntext/plain=mousepad.desktop\n' > "$home/.config/mimeapps.list"
+    echo 2.0.0 > "$home/.config/droiddesk-version"
     touch "$prefix/tmp/proot-mpv.log" "$prefix/tmp/virgl.log" "$prefix/tmp/other.log"
     run "$REPO/uninstall-droiddesk.sh" --yes
     same "uninstaller leaves only the user's files" "home/.Xresources
@@ -206,6 +234,7 @@ E
 }
 
 test_desktop
+test_version
 test_menu_sync
 test_mali_panvk
 test_termux_panvk

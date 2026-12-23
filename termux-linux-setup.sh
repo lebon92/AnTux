@@ -25,6 +25,9 @@
 set -o pipefail
 
 # ============== CONFIGURATION ==============
+# Release tag without the "v": X.Y.Z-alpha.N, then X.Y.Z-beta.N, then X.Y.Z (stable)
+DROIDDESK_VERSION="2.0.0-alpha.3"
+VERSION_FILE="$HOME/.config/droiddesk-version"
 TOTAL_STEPS=12
 CURRENT_STEP=0
 DESKTOP_ENV="${DESKTOP_ENV:-}"
@@ -141,7 +144,7 @@ init_setup_log() {
     mkdir -p "$TERMUX_TMP"
     {
         echo "============================================================"
-        echo "DroidDesk Setup Log - $(date)"
+        echo "DroidDesk ${DROIDDESK_VERSION} Setup Log - $(date)"
         echo "PREFIX=$TERMUX_PREFIX HOME=$HOME TMPDIR=$TERMUX_TMP"
         echo "============================================================"
     } > "$LOG_FILE"
@@ -315,7 +318,52 @@ show_banner() {
     ╚══════════════════════════════════════════════╝
 BANNER
     echo -e "${NC}"
+    echo -e "  ${WHITE}DroidDesk ${DROIDDESK_VERSION}${NC} (${CYAN}$(version_channel "$DROIDDESK_VERSION")${NC})"
     echo -e "  ${GRAY}Full installation log: ${LOG_FILE}${NC}"
+    echo ""
+}
+
+# ============== VERSION CHECK ==============
+version_channel() {
+    case "$1" in
+        *-alpha*) echo "Alpha" ;;
+        *-beta*)  echo "Beta" ;;
+        *)        echo "Stable" ;;
+    esac
+}
+
+installed_version() {
+    if [ -s "$VERSION_FILE" ]; then
+        head -1 "$VERSION_FILE"
+    elif [ -x "${TERMUX_PREFIX}/bin/termux-panvk" ]; then
+        echo "1.3.1-lebon92.10-alpha"  # the alphas before 2.0.0-alpha.3 didn't save their version
+    fi
+}
+
+# Ask before an older version replaces a newer one, for example an alpha by the last stable release
+check_installed_version() {
+    local installed answer=""
+    installed=$(installed_version)
+    [ -n "$installed" ] || return 0
+    echo -e "  [*] Installed now: DroidDesk ${installed} ($(version_channel "$installed"))"
+    echo ""
+    command -v dpkg >/dev/null 2>&1 || return 0
+    # dpkg sorts "~" before everything else: 2.0.0~alpha.3 < 2.0.0~beta.1 < 2.0.0
+    dpkg --compare-versions "${DROIDDESK_VERSION/-/\~}" lt "${installed/-/\~}" 2>/dev/null || return 0
+    echo -e "  ${YELLOW}[!] This setup is OLDER than the version you have.${NC}"
+    echo "      Going on replaces ${installed} with ${DROIDDESK_VERSION}, and you lose what the newer version added."
+    if [ "${DROIDDESK_ALLOW_OLDER:-0}" = "1" ]; then
+        echo "      Going on because DROIDDESK_ALLOW_OLDER=1."
+    elif [ ! -t 0 ]; then
+        echo "      Stopped, nothing was changed. To install it anyway: DROIDDESK_ALLOW_OLDER=1 bash setup.sh"
+        exit 1
+    else
+        read -r -p "  Install the older version anyway? (y/N): " answer
+        if [[ ! "$answer" =~ ^[Yy]$ ]]; then
+            echo "  Stopped, nothing was changed."
+            exit 0
+        fi
+    fi
     echo ""
 }
 
@@ -3089,6 +3137,7 @@ rm -rf \
     "${TERMUX_PREFIX}/bin/termux-panvk" \
     "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" \
     "$HOME/.config/droiddesk-gpu-session" \
+    "$HOME/.config/droiddesk-version" \
     "$HOME/Desktop/Firefox.desktop" \
     "$HOME/Desktop/Files.desktop" \
     "$HOME/Desktop/Terminal.desktop" \
@@ -3974,6 +4023,7 @@ main() {
             exec bash "$HOME/uninstall-droiddesk.sh" "$@"
             ;;
         --help|-h)
+            echo "DroidDesk ${DROIDDESK_VERSION} ($(version_channel "$DROIDDESK_VERSION"))"
             echo "Usage: bash setup.sh [OPTION]"
             echo ""
             echo "Options:"
@@ -3985,6 +4035,7 @@ main() {
             echo "  XKB_LAYOUT=fr                     Override X11 keyboard layout"
             echo "  XFCE_DPI=144                      Override display DPI"
             echo "  DROIDDESK_SKIP_OVERLAY_PROMPT=1   Skip Android overlay permission prompt"
+            echo "  DROIDDESK_ALLOW_OLDER=1           Replace a newer DroidDesk without asking"
             echo "  DROIDDESK_SKIP_PROOT_UPGRADE=1    Skip apt upgrade inside Ubuntu PRoot"
             echo "  DROIDDESK_MALI_PANVK=auto|1|0     ARM Mali GPU driver for Ubuntu apps (default: auto on MediaTek)"
             echo "  DROIDDESK_TERMUX_PANVK=auto|1|0   ARM Mali GPU driver for the desktop and Termux apps (alpha, same default)"
@@ -3994,6 +4045,7 @@ main() {
 
     init_setup_log
     show_banner
+    check_installed_version
     select_desktop
     setup_environment
 
@@ -4018,6 +4070,7 @@ main() {
             "$SETUP_USERNAME" >> "$BASHRC"
     fi
 
+    mkdir -p "${VERSION_FILE%/*}" && echo "$DROIDDESK_VERSION" > "$VERSION_FILE"
     show_completion
 }
 
