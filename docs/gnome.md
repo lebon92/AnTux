@@ -23,7 +23,7 @@ page above.
 
 ```bash
 droiddesk-gnome start
-droiddesk-gnome stop       # or "Shut Down GNOME" in the dock, or Power Off in the top-right menu
+droiddesk-gnome stop       # or Power Off in the top-right menu
 droiddesk-gnome status
 droiddesk-gnome shell      # terminal in GNOME's Ubuntu
 GNOME_SCALE=1.33 droiddesk-gnome start   # 1, 1.33, 2 (default) or 2.67

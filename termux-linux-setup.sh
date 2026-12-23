@@ -2630,14 +2630,7 @@ write_guest_files() {
     # Firefox doesn't recognise this GPU by itself
     printf 'pref("webgl.force-enabled", true);\npref("gfx.webrender.all", true);\n' > "$ROOT/usr/lib/firefox/defaults/pref/droiddesk.js"
     mkdir -p "$ROOT/usr/share/applications"
-    cat > "$ROOT/usr/share/applications/droiddesk-stop-gnome.desktop" << 'E'
-[Desktop Entry]
-Type=Application
-Name=Shut Down GNOME
-Comment=Close GNOME and go back to Termux
-Exec=pkill -x gnome-shell
-Icon=system-shutdown
-E
+    rm -f "$ROOT/usr/share/applications/droiddesk-stop-gnome.desktop"  # earlier builds; Power Off in the top-right menu replaces it
     # GNOME's own terminal doesn't work here: hide it (/usr/local comes before /usr/share)
     mkdir -p "$ROOT/usr/local/share/applications"
     printf '[Desktop Entry]\nType=Application\nName=Terminal\nExec=ptyxis\nNoDisplay=true\n' > "$ROOT/usr/local/share/applications/org.gnome.Ptyxis.desktop"
@@ -2771,7 +2764,7 @@ E
 layout="${1:-us}"; variant="${2:-}"; scale="${3:-2}"; mark="$HOME/.config/droiddesk-gnome-first-run"
 if [ ! -e "$mark" ]; then
     gsettings set org.gnome.desktop.input-sources sources "[('xkb', '$layout${variant:++$variant}')]"
-    gsettings set org.gnome.shell favorite-apps "['org.gnome.Nautilus.desktop', 'firefox.desktop', 'org.gnome.TextEditor.desktop', 'org.gnome.Settings.desktop', 'droiddesk-stop-gnome.desktop']"
+    gsettings set org.gnome.shell favorite-apps "['org.gnome.Nautilus.desktop', 'firefox.desktop', 'org.gnome.TextEditor.desktop', 'org.gnome.Settings.desktop']"
     gsettings set org.gnome.desktop.session idle-delay 0
     gsettings set org.gnome.desktop.lockdown disable-lock-screen true
     gsettings set org.freedesktop.Tracker3.Miner.Files index-recursive-directories "[]" 2>/dev/null
@@ -2806,13 +2799,15 @@ if once "dock terminals"; then
         *"']") gsettings set org.gnome.shell favorite-apps "${dock%]}, $new]" ;;
     esac
 fi
-if once "dock without ptyxis"; then  # it doesn't work in PRoot; droiddesk-gnome also hides it in the app list
-    dock=$(gsettings get org.gnome.shell favorite-apps); p="'org.gnome.Ptyxis.desktop'"
+undock() { # takes an app out of the dock
+    local dock p="'$1'"; dock=$(gsettings get org.gnome.shell favorite-apps)
     case "$dock" in
         *"$p, "*) gsettings set org.gnome.shell favorite-apps "${dock%%"$p, "*}${dock#*"$p, "}" ;;
         *", $p"*) gsettings set org.gnome.shell favorite-apps "${dock%%", $p"*}${dock#*", $p"}" ;;
     esac
-fi
+}
+once "dock without ptyxis" && undock org.gnome.Ptyxis.desktop  # it doesn't work in PRoot; droiddesk-gnome also hides it in the app list
+once "dock without power icon" && undock droiddesk-stop-gnome.desktop
 
 D=(gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method)
 (   for _ in $(seq 60); do
@@ -2950,7 +2945,7 @@ do_start() {
     [ -r /sdcard ] || echo "[*] Android Storage is not shared with Termux. To see it in Files: termux-setup-storage, then start GNOME again."
     serve_requests &
     REQ_PID=$!
-    echo "[*] Starting GNOME. Stop it with its power button, or: droiddesk-gnome stop"
+    echo "[*] Starting GNOME. Stop it with Power Off in its top-right menu, or: droiddesk-gnome stop"
     : > "$LOG"
     rm -f "$ROOT/run/reboot-required" "$ROOT/run/reboot-required.pkgs"  # a PC forgets these when it boots; GNOME's power window shows them
     guest ubuntu /usr/local/bin/droiddesk-gnome-session "${layout:-us}" "$variant" "$scale" >> "$LOG" 2>&1
@@ -4504,7 +4499,7 @@ COMPLETE
             echo ""
         fi
         echo -e "  ${GREEN}1. Start GNOME:${NC}            ${WHITE}droiddesk-gnome start${NC}"
-        echo -e "  ${GREEN}2. Stop it:${NC}                 the red power icon in its dock, or ${WHITE}droiddesk-gnome stop${NC}"
+        echo -e "  ${GREEN}2. Stop it:${NC}                 Power Off in its top-right menu, or ${WHITE}droiddesk-gnome stop${NC}"
         echo -e "  ${GREEN}3. Terminals:${NC}               Termux Terminal and Ubuntu Terminal, in GNOME's dock"
         echo -e "  ${GREEN}4. Install Ubuntu apps:${NC}     ${WHITE}sudo apt install <package>${NC} in Ubuntu Terminal"
         echo -e "  ${GREEN}5. Uninstall DroidDesk:${NC}     ${WHITE}bash ~/uninstall-droiddesk.sh${NC}"

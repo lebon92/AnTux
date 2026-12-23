@@ -14,7 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - GNOME: **Termux Terminal** and **Ubuntu Terminal** in the dock, and shortcuts to Android, Termux and Ubuntu folders in Files.
-- GNOME: **Power Off** in the top-right menu asks for confirmation, then closes GNOME and its Ubuntu like the red icon in the dock. The device stays on. **Log Out** is hidden.
+- GNOME: **Power Off** in the top-right menu asks for confirmation, then closes GNOME and its Ubuntu. The device stays on. It replaces the red icon in the dock and **Log Out**.
 
 ### Fixed
 - GNOME's own terminal is hidden: it never worked in PRoot, although the notes of `v2.1.0-alpha.1` listed it as working.

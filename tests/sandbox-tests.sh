@@ -104,6 +104,8 @@ test_gnome() {
     gs; same "GNOME: terminals in the dock" "['firefox.desktop', 'droiddesk-termux.desktop', 'droiddesk-ubuntu.desktop', 'b.desktop']" "$(cat "$d/dock")"
     sed -i '/without ptyxis/d' "$d/guest/.config/droiddesk-gnome-shortcuts"; echo "['a.desktop', 'droiddesk-termux.desktop', 'org.gnome.Ptyxis.desktop']" > "$d/dock"; gs
     same "GNOME: the broken terminal leaves an existing dock" "['a.desktop', 'droiddesk-termux.desktop']" "$(cat "$d/dock")"
+    sed -i '/without power icon/d' "$d/guest/.config/droiddesk-gnome-shortcuts"; echo "['a.desktop', 'droiddesk-stop-gnome.desktop']" > "$d/dock"; gs
+    same "GNOME: the old power icon leaves an existing dock" "['a.desktop']" "$(cat "$d/dock")"
     out=$(cat "$d/guest/.config/gtk-3.0/bookmarks"); has "GNOME: Termux folder in Files" "file://$d/files/home Termux Home" "$out"; hasnt "GNOME: no XFCE4 folders in Files" "XFCE4" "$out"; has "GNOME: own bookmarks stay" "file:///mine Mine" "$out"
     hasnt "GNOME: no Android Storage without permission" "Android Storage" "$out"
     mkdir "$d/sdcard"; echo "['a.desktop']" > "$d/dock"; : > "$d/guest/.config/gtk-3.0/bookmarks"; gs
