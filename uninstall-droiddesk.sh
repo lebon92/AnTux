@@ -281,9 +281,6 @@ fi
 # Logs and runtime folders in Termux's temporary folder
 rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
 rm -rf "$TERMUX_TMP"/runtime-[0-9]* 2>/dev/null || true
-rmdir "$TERMUX_TMP/proot-sys-empty" "$HOME/.config/gtk-3.0" "$HOME/.config/autostart" 2>/dev/null || true
-# ssh-agent's socket folder, only when empty
-rmdir "$HOME/.ssh/agent" 2>/dev/null || true
 
 # Remove DroidDesk-added file manager bookmarks while preserving user bookmarks
 if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
@@ -302,6 +299,11 @@ if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
         fi
     } || rm -f "$_TMP_BM"
 fi
+
+# Folders that are empty now
+rmdir "$TERMUX_TMP/proot-sys-empty" "$HOME/.config/gtk-3.0" "$HOME/.config/autostart" \
+      "$HOME/.config/fontconfig/conf.d" "$HOME/.config/fontconfig" "$HOME/.local/share/themes" \
+      "$HOME/.ssh/agent" 2>/dev/null || true
 
 # Clean up the prompt line added to ~/.bashrc by termux-linux-setup.sh
 if [ -f "$HOME/.bashrc" ] && grep -q "SETUP_USERNAME_PROMPT" "$HOME/.bashrc" 2>/dev/null; then
