@@ -31,23 +31,24 @@ if [ "${1:-}" = "--install-deps" ]; then
     apt-get build-dep -y --no-install-recommends mutter
 fi
 
-rm -rf "$SRC"; mkdir -p "$SRC/quiet" "$SRC/stock" "$SRC/new"
+rm -rf "$SRC"; mkdir -p "$SRC/quiet" "$SRC/stock"
 git clone -q --depth 1 -b "$TAG" "$REPO" "$SRC/mutter"
 cd "$SRC/mutter"
 [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "[-] The source is not the expected version." >&2; exit 1; }
 cp "$PATCH_FILE" debian/patches/anland/droiddesk-idle.patch
 echo anland/droiddesk-idle.patch >> debian/patches/series
-sed -i 's/^\( *\)clutter_stage_view_has_shadowfb@Base 43.0/\1clutter_stage_view_has_redraw_clip@Base 50.1\n&/' debian/libmutter-18-0.symbols
 QUILT_PATCHES=debian/patches quilt push -a
-DEB_BUILD_OPTIONS="nocheck parallel=${JOBS:-5}" dpkg-buildpackage -b -uc -us -nc
+export DEB_BUILD_OPTIONS=nocheck
+debian/rules override_dh_auto_configure  # the options of Anland's package
+# Only the four libraries: the whole package has thousands of files of tests
+ninja -C obj-aarch64-linux-gnu -j "${JOBS:-5}" src/libmutter-18.so.0.0.0
 
 curl -4 -fsSL --retry 3 -o "$SRC/stock.zip" "$STOCK_ZIP"
 echo "$STOCK_SHA  $SRC/stock.zip" | sha256sum -c -
 unzip -qo "$SRC/stock.zip" -d "$SRC/stock"
 dpkg-deb -x "$SRC"/stock/libmutter-18-0_*.deb "$SRC/stock"
-dpkg-deb -x "$SRC"/libmutter-18-0_*.deb "$SRC/new"
-for f in libmutter-18 mutter-18/libmutter-clutter-18 mutter-18/libmutter-cogl-18 mutter-18/libmutter-mtk-18; do
-    strip --strip-unneeded -o "$SRC/quiet/${f##*/}.so.0" "$SRC/new/$LIB/$f.so.0.0.0"
+for f in libmutter-18 libmutter-clutter-18 libmutter-cogl-18 libmutter-mtk-18; do
+    strip --strip-unneeded -o "$SRC/quiet/$f.so.0" "$(find obj-aarch64-linux-gnu -type f -name "$f.so.0.0.0")"
 done
 sha256sum < "$SRC/stock/$LIB/libmutter-18.so.0.0.0" > "$SRC/quiet/for"
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -C "$SRC/quiet" -czf "$OUT" .
