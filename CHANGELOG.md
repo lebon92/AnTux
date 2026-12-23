@@ -13,7 +13,8 @@ Fixes from a full audit of `v1.3.1-lebon92.8`, with a rebuilt Mali driver (`DRIV
 ### Fixed
 - **Mali-G615 guard:** the GPU is now identified with Android's own driver, so `mali-panvk` never runs on a Mali-G615 before the automatic setup skips it. If Android doesn't report a name, the driver is not enabled automatically either. The reason is shown on screen, and the final summary reports what is really enabled.
 - **`DROIDDESK_MALI_PANVK=0`** turns off a driver that is already enabled. `on`/`off`, `yes`/`no` and `true`/`false` work too, and other values give a warning.
-- **Qualcomm Adreno:** Ubuntu's `gpu-run` no longer drops Termux programs to software rendering, and `DROIDDESK_GPU=panvk` gives a clear error there.
+- **Qualcomm Adreno, Ubuntu apps:** OpenGL apps no longer fail to start. Ubuntu's Turnip package can't use Android's Adreno driver, but DroidDesk selected it anyway; now those apps get software rendering, and Zink is used only when a Turnip build that supports it is installed.
+- **Qualcomm Adreno, `gpu-run` in Ubuntu:** Termux programs use the GPU again instead of software rendering, and `DROIDDESK_GPU=panvk` gives a clear error.
 - **Mali driver memory:** scratch memory for indirect geometry-shader draws now has a limit per call and per command buffer. Before, scenes with many such draws could reserve tens of MB for each one.
 - **Driver updates roll back:** if a new or custom `mali-panvk` driver fails its check, the previous one is put back.
 - **`[P]` launchers:** right-click actions run their own command; quoted field codes (`"%u"`) and `%%` are handled; apps whose names only contain `cursor` or `code` no longer get Chromium flags.

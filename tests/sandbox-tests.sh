@@ -78,6 +78,15 @@ test_mali_panvk() {
         same "driver revision ${rev% *}" "${rev#* }" "$(DROIDDESK_PANVK_DIR="$d/drv" bash -c '. "$1"; echo "$DROIDDESK_GPU_ACTIVE"' _ "$d/env.sh")"
     done
     unset FAKE_GPU
+    # Qualcomm Adreno: Zink only with a Turnip that supports Android's Adreno driver
+    [ ! -e /dev/mali0 ] || return 0
+    touch "$d/kgsl"; echo "x /dev/kgsl-3d0 x" > "$d/turnip-kgsl"; echo "x /dev/dri x" > "$d/turnip-ubuntu"
+    adreno() { DROIDDESK_KGSL="$d/kgsl" DROIDDESK_TURNIP="$d/$1" DROIDDESK_PANVK_DIR="$d/none" DROIDDESK_GPU="${2:-}" \
+        MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink bash -c '. "$1"; echo "$DROIDDESK_GPU_ACTIVE $GALLIUM_DRIVER ${MESA_LOADER_DRIVER_OVERRIDE:-none}"' _ "$d/env0.sh"; }
+    embedded PGPUENV > "$d/env0.sh"
+    same "Adreno, Ubuntu's Turnip" "software llvmpipe none" "$(adreno turnip-ubuntu)"
+    same "Adreno, Turnip with kgsl" "adreno zink zink" "$(adreno turnip-kgsl)"
+    same "Adreno, software requested" "software llvmpipe none" "$(adreno turnip-kgsl software)"
 }
 
 # ---- DROIDDESK_MALI_PANVK values ----

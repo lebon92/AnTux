@@ -818,7 +818,7 @@ fi
 cat > /usr/local/bin/gpu-run << 'PGPURUN'
 #!/bin/bash
 # Run a Linux GUI/3D app inside PRoot with GPU acceleration
-# - Qualcomm Adreno (already on Zink): passes through directly
+# - Qualcomm Adreno: Zink + Turnip where the program's Mesa supports it (Termux's does), else software
 # - ARM Mali (MediaTek/Exynos): uses mali-panvk + Zink if enabled (see 'mali-panvk'),
 #   otherwise routes via VirGL + ANGLE over /tmp/.virgl_test
 if [ $# -eq 0 ]; then
@@ -856,17 +856,32 @@ IS_TERMUX_BIN=0
 case "$TARGET_BIN" in
     /data/data/com.termux/*) IS_TERMUX_BIN=1 ;;
 esac
-# Qualcomm Adreno: Ubuntu and Termux programs both run on Zink + Turnip as they are.
-if [ -e /dev/kgsl-3d0 ] && [ ! -e /dev/mali0 ]; then
+GPU_ENV="${DROIDDESK_GPU_ENV:-/usr/local/lib/droiddesk/gpu-env.sh}"
+# Qualcomm Adreno
+if [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e /dev/mali0 ]; then
     if [ "${DROIDDESK_GPU:-}" = "panvk" ]; then
         echo "[gpu-run] Error: DROIDDESK_GPU=panvk needs an ARM Mali GPU; this device has a Qualcomm Adreno GPU." >&2
         exit 1
     fi
-    if [ "${GALLIUM_DRIVER:-}" = "zink" ] && [ "${DROIDDESK_GPU:-}" != "virgl" ]; then
+    if [ "${DROIDDESK_GPU:-}" != "virgl" ]; then
+        if [ "$IS_TERMUX_BIN" -eq 1 ]; then
+            # Termux's Turnip supports Adreno on Android, whatever Ubuntu's does
+            unset LIBGL_ALWAYS_SOFTWARE VK_DRIVER_FILES VK_ICD_FILENAMES VTEST_SOCKET_NAME DROIDDESK_GPU_ACTIVE
+            strip_virgl_preload
+            export GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink TU_DEBUG=noconform
+            export MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2
+            exec "$@"
+        fi
+        if [ -r "$GPU_ENV" ]; then
+            # shellcheck disable=SC1090
+            . "$GPU_ENV"
+        fi
+        if [ "${DROIDDESK_GPU_ACTIVE:-}" != "adreno" ]; then
+            echo "[gpu-run] Ubuntu's Turnip driver has no Adreno support for Android; using software rendering." >&2
+        fi
         exec "$@"
     fi
 fi
-GPU_ENV="${DROIDDESK_GPU_ENV:-/usr/local/lib/droiddesk/gpu-env.sh}"
 if [ "$IS_TERMUX_BIN" -eq 1 ]; then
     if [ "${DROIDDESK_GPU:-}" = "panvk" ]; then
         echo "[gpu-run] Error: mali-panvk is an Ubuntu (glibc) driver and cannot be used with Termux binary '$1'." >&2
@@ -938,8 +953,10 @@ chmod 0644 /etc/profile.d/droiddesk-workstation.sh
 # ---- mali-panvk (ARM Mali: auto-enabled on MediaTek, optional on other Mali GPUs) ----
 mkdir -p /usr/local/lib/droiddesk
 cat > /usr/local/lib/droiddesk/gpu-env.sh << 'PGPUENV'
-# DroidDesk: choose the OpenGL/Vulkan driver for Ubuntu apps on ARM Mali. Sourced, not executed.
-# mali-panvk + Zink once 'mali-panvk enable' has succeeded, software rendering otherwise.
+# DroidDesk: choose the OpenGL/Vulkan driver for Ubuntu apps. Sourced, not executed.
+# ARM Mali: mali-panvk + Zink once 'mali-panvk enable' has succeeded, software rendering otherwise.
+# Qualcomm Adreno: Zink + Turnip if Ubuntu's Turnip can use Android's Adreno driver (/dev/kgsl-3d0).
+#   Ubuntu's own packages can't, and OpenGL apps fail to start with Zink then, so they get software.
 # Override for one shell or app with DROIDDESK_GPU=panvk or DROIDDESK_GPU=software.
 _dd_panvk="${DROIDDESK_PANVK_DIR:-/usr/local/lib/droiddesk/mali-panvk}"
 _dd_panvk="${_dd_panvk%/}"
@@ -978,6 +995,13 @@ if [ "${DROIDDESK_GPU:-}" != "software" ] && [ "${DROIDDESK_GPU:-}" != "virgl" ]
     export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink DROIDDESK_GPU_ACTIVE=panvk
     export MESA_SHADER_CACHE_MAX_SIZE="${MESA_SHADER_CACHE_MAX_SIZE:-2G}"
     export RUSTICL_ENABLE="${RUSTICL_ENABLE:-zink,llvmpipe}"
+elif [ "${DROIDDESK_GPU:-}" != "software" ] && [ "${DROIDDESK_GPU:-}" != "virgl" ] && \
+   [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e /dev/mali0 ] && \
+   grep -qs /dev/kgsl-3d0 "${DROIDDESK_TURNIP:-/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so}" \
+       /usr/local/lib/aarch64-linux-gnu/libvulkan_freedreno.so /usr/local/lib/libvulkan_freedreno.so; then
+    unset LIBGL_ALWAYS_SOFTWARE VK_DRIVER_FILES VK_ICD_FILENAMES
+    export GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink DROIDDESK_GPU_ACTIVE=adreno
+    export MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2 TU_DEBUG=noconform
 else
     if [ "${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ] || [ "${MESA_LOADER_DRIVER_OVERRIDE:-}" = "zink" ]; then
         unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE
@@ -1772,11 +1796,13 @@ fi
 MALIRCEOF
 elif [ "\$GPU_DRIVER" = "freedreno" ]; then
     cat >> "\$_RC_HOST" << 'ADRENORCEOF'
-export GALLIUM_DRIVER=zink
-export MESA_GL_VERSION_OVERRIDE=4.6
-export MESA_GLES_VERSION_OVERRIDE=3.2
-export TU_DEBUG=noconform
-echo "  GPU: Qualcomm Adreno (Zink)"
+. /usr/local/lib/droiddesk/gpu-env.sh
+if [ "\${DROIDDESK_GPU_ACTIVE:-}" = "adreno" ]; then
+    echo "  GPU: Qualcomm Adreno (Zink + Turnip)"
+else
+    echo "  GPU: software rendering (Ubuntu's Turnip driver has no Adreno support for Android;"
+    echo "       Termux apps such as Firefox do use the Adreno GPU)"
+fi
 ADRENORCEOF
 else
     cat >> "\$_RC_HOST" << 'SWRCEOF'
@@ -2014,7 +2040,8 @@ build_launch_cmd() {
     fi
 
     if [ "$GPU_IS_ADRENO" = "true" ] && [ "$USE_CITRIX_BINDS" != "true" ]; then
-        PROOT_LAUNCH_CMD="export GALLIUM_DRIVER=zink MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2 TU_DEBUG=noconform; dbus-run-session $APP_CMD \"\$@\""
+        # gpu-env.sh picks Zink only if Ubuntu's Turnip works on Android's Adreno driver
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi; dbus-run-session $APP_CMD \"\$@\""
     elif [ "$USE_CITRIX_BINDS" = "true" ]; then
         PROOT_LAUNCH_CMD="unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE VTEST_SOCKET_NAME DROIDDESK_GPU_ACTIVE; export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD \"\$@\""
     elif [ "$IS_CHROMIUM_ELECTRON" = "true" ]; then
