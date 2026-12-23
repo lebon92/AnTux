@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v2.0.0-beta.1] - 2026-12-23
+
+First beta of 2.0.0: XFCE4, with the whole desktop on the Mali GPU on MediaTek devices. The stable version stays `v1.3.1-lebon92.9`.
+
+### Changed
+- Same setup as `v2.0.0-alpha.3`. Only the version and the texts changed: "alpha" labels are gone, and the README describes the GPU desktop.
+
+---
+
 ## [v2.0.0-alpha.3] - 2026-12-23
 
 First release with DroidDesk's own version numbers. Alpha pre-release from `alpha/termux-panvk`; the stable version stays `v1.3.1-lebon92.9`.
@@ -49,7 +58,7 @@ Alpha pre-release from `alpha/termux-panvk`. DroidDesk now concentrates on one d
 Alpha pre-release from `alpha/termux-panvk`. The stable version stays `v1.3.1-lebon92.9`.
 
 ### Added
-- **Mali GPU for the whole Termux desktop on MediaTek devices**, as on Qualcomm Adreno: the XFCE session, all Termux apps started from it, Firefox page drawing, and window compositing. Uses `mali-panvk` built for Termux; no `gpu-run` needed. See [docs/termux-panvk-alpha.md](docs/termux-panvk-alpha.md).
+- **Mali GPU for the whole Termux desktop on MediaTek devices**, as on Qualcomm Adreno: the XFCE session, all Termux apps started from it, Firefox page drawing, and window compositing. Uses `mali-panvk` built for Termux; no `gpu-run` needed. See [docs/termux-panvk.md](docs/termux-panvk.md).
 - `termux-panvk enable|disable|status|test|install-file|remove`, and `DROIDDESK_TERMUX_PANVK=auto|1|0` for the setup.
 - **Crash protection:** if the GPU desktop fails within a minute, or the device restarts by itself while it runs, the next start uses software rendering once and says why.
 - Termux's `gpu-run` accepts `DROIDDESK_GPU=panvk|virgl|software`.
@@ -331,6 +340,7 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v2.0.0-beta.1]: https://github.com/lebon92/DroidDesk/compare/v2.0.0-alpha.3...v2.0.0-beta.1
 [v2.0.0-alpha.3]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.10-alpha.2...v2.0.0-alpha.3
 [v1.3.1-lebon92.10-alpha.2]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.10-alpha.1...v1.3.1-lebon92.10-alpha.2
 [v1.3.1-lebon92.10-alpha.1]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.9...v1.3.1-lebon92.10-alpha.1

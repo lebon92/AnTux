@@ -1,15 +1,15 @@
-# Alpha: the whole Termux desktop on the Mali GPU (MediaTek)
+# The whole Termux desktop on the Mali GPU (MediaTek)
 
 Since DroidDesk 2.0.0 Alpha 1 (tag `v1.3.1-lebon92.10-alpha.1`), the setup gives MediaTek Mali devices the same kind of desktop that Qualcomm
 Adreno devices have: the XFCE session, every Termux app started from it, and window compositing run with the GPU
 driver selected. Before, only apps started through `gpu-run` were accelerated.
 
-It is an alpha. It has been tested on one device: Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925-Immortalis
+It is in beta, and has been tested on one device: Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925-Immortalis
 MC12), Android 17, Termux 0.118.3, Termux Mesa 26.3.3, Termux:X11 at 120 Hz.
 
 ## What runs where
 
-| | MediaTek Mali, this alpha | Qualcomm Adreno |
+| | MediaTek Mali | Qualcomm Adreno |
 | --- | --- | --- |
 | Desktop session and Termux apps | mali-panvk + Zink | Turnip + Zink |
 | Window compositing | on | on |
@@ -23,7 +23,7 @@ xfwm4 draws its effects through the X server, on both kinds of device. Apps draw
 In Termux, with the desktop stopped:
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.0.0-alpha.3/termux-linux-setup.sh -o setup.sh
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.0.0-beta.1/termux-linux-setup.sh -o setup.sh
 bash setup.sh
 ```
 
@@ -67,7 +67,7 @@ To go back to the stable release, run its setup script. It restores the CPU desk
 | Can Termux's own Mesa use it for OpenGL? | Yes. Termux Mesa already ships Zink with GLX and EGL. It reports OpenGL 4.6 and OpenGL ES 3.2. |
 | Does the default Vulkan loader work? | No. `vulkan-loader-android` points to Android's own `libvulkan.so`, which ignores `VK_DRIVER_FILES`. |
 | Can the Khronos loader be installed instead? | Yes. `vulkan-loader-generic` replaces `vulkan-loader-android`, which changes Vulkan for all of Termux. |
-| What does the alpha do? | It installs the Khronos loader, as on Adreno, and gives VirGL Android's loader separately. |
+| What does DroidDesk do? | It installs the Khronos loader, as on Adreno, and gives VirGL Android's loader separately. |
 
 `0002-termux-bionic-x11.patch` is adapted from the termux-packages Mesa patches: `getprogname`, temporary
 file path, no `pthread_cancel`, mutex handling, `reallocarray`, `memfd`. It also makes Mesa treat Termux as
@@ -135,8 +135,7 @@ Started from the XFCE panel's environment, without `gpu-run` or extra options:
 | Desktop requests while Firefox and mpv draw (move, resize, activate) | 20-60 ms, the same with compositing off |
 | Session killed 5 seconds after start | next start on llvmpipe with a notification, the one after on the GPU again |
 
-
-## Before a beta
+## Before the stable release
 
 - Daily use for a while, including suspend, long sessions and heat.
 - A second MediaTek Mali device.

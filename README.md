@@ -11,7 +11,7 @@ This fork enhances upstream [DroidDesk](https://github.com/orailnoor/DroidDesk) 
 | | Version | For |
 |---|---|---|
 | **Stable** | `1.3.1-lebon92.9` | Everyday use. Best choice if you are not sure. |
-| **Alpha** | `2.0.0-alpha.3` | Testing what comes next, on XFCE4. On MediaTek devices the whole desktop runs on the Mali GPU. It can have bugs. |
+| **Beta** | `2.0.0-beta.1` | The next stable version, on XFCE4. On MediaTek devices the whole desktop runs on the Mali GPU. It can still have bugs. |
 
 **Stable**, in Termux:
 
@@ -20,14 +20,14 @@ curl -sL https://github.com/lebon92/DroidDesk/releases/latest/download/termux-li
 bash setup.sh
 ```
 
-**Alpha**, in Termux:
+**Beta**, in Termux:
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.0.0-alpha.3/termux-linux-setup.sh -o setup.sh
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.0.0-beta.1/termux-linux-setup.sh -o setup.sh
 bash setup.sh
 ```
 
-To update, use the command of the version you have. On MediaTek devices, running Stable over an Alpha turns the CPU desktop back on. New here? Follow the [installation steps](#installation) first.
+To update, use the command of the version you have. On MediaTek devices, running Stable over a Beta turns the CPU desktop back on. New here? Follow the [installation steps](#installation) first.
 
 Versions go from `2.0.0-alpha.N` to `2.0.0-beta.N`, then to the stable `2.0.0`.
 
@@ -37,7 +37,7 @@ Versions go from `2.0.0-alpha.N` to `2.0.0-beta.N`, then to the stable `2.0.0`.
 
 | Device | Form Factor | SoC / GPU | GPU Pipeline | UI Profile |
 |---|---|---|---|---|
-| **Samsung Galaxy Tab S11 Ultra** | 14.6" HiDPI Tablet | MediaTek Dimensity 9400+ / ARM Immortalis-G925 MC12 | Termux: Mesa + VirGL/ANGLE · Ubuntu PRoot: **`mali-panvk` Vulkan 1.4 + Zink OpenGL 4.6 + OpenCL 3.0** *(auto-enabled)* | Large Tablet (`144 DPI`, `76 px` bar) |
+| **Samsung Galaxy Tab S11 Ultra** | 14.6" HiDPI Tablet | MediaTek Dimensity 9400+ / ARM Immortalis-G925 MC12 | Termux desktop: **`mali-panvk` + Zink** · Ubuntu PRoot: **`mali-panvk` Vulkan 1.4 + Zink OpenGL 4.6 + OpenCL 3.0** *(auto-enabled)* | Large Tablet (`144 DPI`, `76 px` bar) |
 | **Samsung Galaxy Z Fold 7** | Foldable Smartphone | Qualcomm Snapdragon 8 Elite / Adreno 830 | Termux: Mesa + Turnip / Zink · Ubuntu PRoot: software rendering | Phone / Compact (`44 px` bar) |
 
 Works on any **ARM64 Android** phone or tablet (including other MediaTek Dimensity / Exynos Mali devices such as the Galaxy Tab S10 Ultra, and Qualcomm Snapdragon / Adreno devices).
@@ -48,7 +48,7 @@ Works on any **ARM64 Android** phone or tablet (including other MediaTek Dimensi
 
 - **XFCE4 desktop:** Lightweight and stable, with DroidDesk's HiDPI scaling and dark theme.
 - **Hardware-Aware GPU Stack:**
-  - **ARM Mali (MediaTek / Exynos):** Official Termux `mesa` (`llvmpipe`/`swrast`, compositing off) keeps the desktop shell crash-free, paired with `virglrenderer-android` + Google `angle-android` in Termux and our C-patched **`mali-panvk` Vulkan 1.4 + Mesa Zink OpenGL 4.6 + Rusticl OpenCL 3.0** driver inside Ubuntu PRoot (**auto-enabled by default on MediaTek Mali** with a Mali-G615 safety guard; opt-in on Exynos/other Mali GPUs).
+  - **ARM Mali (MediaTek / Exynos):** On MediaTek, the desktop and all Termux apps run on the GPU with `mali-panvk` + Mesa Zink ([details](docs/termux-panvk.md)). Other Mali devices use Mesa's software rendering, with `virglrenderer-android` + Google `angle-android` for single apps. Our C-patched **`mali-panvk` Vulkan 1.4 + Mesa Zink OpenGL 4.6 + Rusticl OpenCL 3.0** driver also runs inside Ubuntu PRoot (**auto-enabled by default on MediaTek Mali** with a Mali-G615 safety guard; opt-in on Exynos/other Mali GPUs).
   - **Qualcomm Adreno (Snapdragon):** Official Termux `mesa` + **`mesa-vulkan-icd-freedreno`** (Turnip + Zink) hardware acceleration for the desktop and Termux apps. Ubuntu's own Turnip package has no support for Android's Adreno driver, so Ubuntu apps use software rendering unless you install a Turnip build that has it (with `/dev/kgsl-3d0` support).
   - Automatically installs the matching Vulkan loader (`vulkan-loader-android` on Mali vs. `vulkan-loader-generic` on Adreno) and avoids conflicting legacy TUR `mesa-zink` packages.
 - **Responsive HiDPI, Keyboard & Workstation Polish:** Detects device class and verifies live `xrandr` dimensions on first boot to scale DPI, taskbars, icons, and cursors across large tablets, standard tablets, and phones, with a 1-click **Display Profile (Tablet / Monitor)** switcher (`~/bin/display-profile.sh`) for external USB-C monitors. Automatically configures the X11 XKB keymap from Android's locale (AZERTY, QWERTZ, etc.), exports `APPIMAGE_EXTRACT_AND_RUN=1` and `LANG=C.UTF-8` in Ubuntu PRoot, and forces `DejaVu Sans Mono` for clean terminal rendering.
@@ -97,7 +97,7 @@ Download and install the latest **Termux:X11** APK on your Android device:
 
 ### Step 3: Run the Setup Script
 
-Open **Termux** and run the Stable or Alpha command from [Which version should I install?](#which-version-should-i-install). The script shows its version first, and asks before an older version replaces a newer one.
+Open **Termux** and run the Stable or Beta command from [Which version should I install?](#which-version-should-i-install). The script shows its version first, and asks before an older version replaces a newer one.
 
 At startup, the script asks for the desktop environment (**XFCE4**; press **Enter**, or set `DESKTOP_ENV=xfce4` to skip the question), offers to run `termux-setup-storage` if Android storage access isn't granted yet (so **Android Storage** works in **Files**), and offers to open Android's **Display over other apps** settings for Termux on Android 10+, then automatically:
 1. Detects your device form factor, SoC, GPU (Mali vs. Adreno), and keyboard locale
@@ -196,7 +196,7 @@ Open a new Ubuntu shell (or restart the app) after switching. `mali-panvk remove
 
 - Override during installation: `DROIDDESK_MALI_PANVK=auto|1|0 bash setup.sh` (`auto` enables on MediaTek Mali, after checking the GPU name with Android's own driver; `1` forces on any accessible Mali GPU; `0` keeps software + VirGL and turns an enabled driver off)
 - Pick a driver for one app: `DROIDDESK_GPU=panvk|virgl|software gpu-run <app>`
-- The Termux desktop and native Termux apps (including Termux Firefox and `code-oss`) stay on Termux's `llvmpipe` and VirGL for stability.
+- The Termux desktop and native Termux apps (including Termux Firefox and `code-oss`) use a second build of the same driver, managed with `termux-panvk`. See [docs/termux-panvk.md](docs/termux-panvk.md).
 - **Workstation compatibility:** `[P]` desktop launchers forward clicked files/URLs (`%U`/`%F`) into Ubuntu apps, auto-configure Vulkan/GPU acceleration for Blender, mpv, Ubuntu Chromium/VS Code/Electron apps, Krita, KiCad, FreeCAD, and GIMP, set `APPIMAGE_EXTRACT_AND_RUN=1` (no FUSE required), fix UTF-8 locale (`C.UTF-8`), keep a `2G` Mesa shader cache, and export `RUSTICL_ENABLE=zink,llvmpipe` for OpenCL 3.0.
 
 Measured on the Galaxy Tab S11 Ultra (Dimensity 9400+ / Immortalis-G925 MC12) with `glmark2` in a 1280x720 window (frames per second, higher is better — direct A/B/C run on the same live XFCE4 desktop):
@@ -245,6 +245,7 @@ Some names and icons in Blender's window can be blank at startup until that part
 | Command | Description |
 |---|---|
 | `bash ~/start-x11.sh` | Start desktop via Termux:X11 (auto-starts Mali VirGL/ANGLE when present) |
+| `termux-panvk status` / `enable` / `disable` / `test` | In Termux: manage the Mali GPU driver of the desktop and Termux apps (MediaTek, enabled automatically) |
 | `gpu-run <app>` | Run a Termux or Ubuntu PRoot OpenGL/3D app with Mali VirGL/ANGLE acceleration |
 | `mali-panvk status` / `enable` / `disable` / `test [--full]` | Inside Ubuntu: manage ARM Mali OpenGL 4.6 / Vulkan 1.4 / OpenCL 3.0 driver (auto-enabled on MediaTek) |
 | `bash ~/bin/display-profile.sh tablet\|monitor\|4k\|auto\|--menu` | Switch XFCE4 + Ubuntu DPI/panel scaling between tablet and external USB-C monitors (also in Settings menu) |

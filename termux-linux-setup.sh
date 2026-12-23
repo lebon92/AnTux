@@ -26,7 +26,7 @@ set -o pipefail
 
 # ============== CONFIGURATION ==============
 # Release tag without the "v": X.Y.Z-alpha.N, then X.Y.Z-beta.N, then X.Y.Z (stable)
-DROIDDESK_VERSION="2.0.0-alpha.3"
+DROIDDESK_VERSION="2.0.0-beta.1"
 VERSION_FILE="$HOME/.config/droiddesk-version"
 TOTAL_STEPS=12
 CURRENT_STEP=0
@@ -61,7 +61,7 @@ fi
 # "auto" (default): auto-enabled on MediaTek ARM Mali hardware (with Mali-G615 safety guard);
 # opt-in on non-MediaTek Mali. Override with 1 (force enable) or 0 (disable).
 DROIDDESK_MALI_PANVK="${DROIDDESK_MALI_PANVK:-auto}"
-# The same driver for the Termux desktop and all Termux apps (alpha), also with "auto" on MediaTek Mali.
+# The same driver for the Termux desktop and all Termux apps, also with "auto" on MediaTek Mali.
 DROIDDESK_TERMUX_PANVK="${DROIDDESK_TERMUX_PANVK:-auto}"
 for _opt in DROIDDESK_MALI_PANVK DROIDDESK_TERMUX_PANVK; do
     case "${!_opt,,}" in
@@ -697,7 +697,7 @@ step_gpu() {
     fi
 }
 
-# mali-panvk for the Termux desktop and Termux apps (alpha): MediaTek Mali only
+# mali-panvk for the Termux desktop and Termux apps: MediaTek Mali only
 setup_termux_panvk() {
     write_termux_panvk
     if [ "$DROIDDESK_TERMUX_PANVK" = "0" ]; then
@@ -712,7 +712,7 @@ setup_termux_panvk() {
     local flag="--auto"
     [ "$DROIDDESK_TERMUX_PANVK" = "1" ] && flag=""
     # shellcheck disable=SC2086
-    run_logged "Setting up the Mali GPU for the desktop and Termux apps (alpha)..." termux-panvk enable $flag || true
+    run_logged "Setting up the Mali GPU for the desktop and Termux apps..." termux-panvk enable $flag || true
     if [ ! -e "$TERMUX_PANVK_DIR/enabled" ]; then
         echo -e "  ${YELLOW}[!]${NC} The desktop stays on software rendering. Details: ${LOG_FILE} or 'termux-panvk enable'"
     fi
@@ -721,7 +721,7 @@ setup_termux_panvk() {
 write_termux_panvk() {
     cat > "${TERMUX_PREFIX}/bin/termux-panvk" << 'TPANVK'
 #!/data/data/com.termux/files/usr/bin/bash
-# DroidDesk (alpha): Mali GPU driver for the Termux desktop and all Termux apps on MediaTek devices.
+# DroidDesk: Mali GPU driver for the Termux desktop and all Termux apps on MediaTek devices.
 # mali-panvk (https://github.com/JimVulkan/mali-panvk, MIT license) built for Android's C library,
 # with Mesa's Zink for OpenGL. ~/.config/linux-gpu.sh selects it while it is enabled.
 # Ubuntu apps have their own build of the driver: see 'mali-panvk' inside Ubuntu.
@@ -970,7 +970,7 @@ case "${1:-}" in
     session-stop)   rm -f "$STATE" ;;
     *)
         echo "Usage: termux-panvk enable|disable|status|test|install-file <so>|remove"
-        echo "Mali GPU for the desktop and all Termux apps on MediaTek devices (alpha)."
+        echo "Mali GPU for the desktop and all Termux apps on MediaTek devices."
         [ $# -eq 0 ] || exit 1
         ;;
 esac
@@ -3984,7 +3984,7 @@ COMPLETE
         echo -e "     ${WHITE}glxgears${NC}"
     else
         if [ -e "$TERMUX_PANVK_DIR/enabled" ]; then
-            echo -e "  ${GREEN}   The desktop and all Termux apps use the Mali GPU (alpha):${NC}"
+            echo -e "  ${GREEN}   The desktop and all Termux apps use the Mali GPU:${NC}"
             echo -e "     ${WHITE}termux-panvk status${NC}         ${GRAY}(turn off: 'termux-panvk disable')${NC}"
             echo ""
         fi
@@ -4038,7 +4038,7 @@ main() {
             echo "  DROIDDESK_ALLOW_OLDER=1           Replace a newer DroidDesk without asking"
             echo "  DROIDDESK_SKIP_PROOT_UPGRADE=1    Skip apt upgrade inside Ubuntu PRoot"
             echo "  DROIDDESK_MALI_PANVK=auto|1|0     ARM Mali GPU driver for Ubuntu apps (default: auto on MediaTek)"
-            echo "  DROIDDESK_TERMUX_PANVK=auto|1|0   ARM Mali GPU driver for the desktop and Termux apps (alpha, same default)"
+            echo "  DROIDDESK_TERMUX_PANVK=auto|1|0   ARM Mali GPU driver for the desktop and Termux apps (same default)"
             exit 0
             ;;
     esac
