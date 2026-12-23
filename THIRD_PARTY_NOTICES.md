@@ -1,7 +1,8 @@
 # Third-party software notices
 
-This fork (`lebon92/DroidDesk`) contains shell scripts and documentation only;
-it does not bundle prebuilt binaries or Android APKs.
+This fork's repository (`lebon92/DroidDesk`) contains shell scripts, source
+patches and documentation. It bundles no Android APKs. Its releases also carry one
+prebuilt binary, the mali-panvk GPU driver described below.
 
 The complete GPL-3.0 text is in [LICENSE](LICENSE) and
 [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt). The GPL-2.0 text is in
@@ -25,15 +26,24 @@ Relevant upstream projects include:
 - PRoot-Distro: <https://github.com/termux/proot-distro>
 - Ubuntu licensing & copyright: <https://ubuntu.com/legal/intellectual-property-policy>
 
-### Optional: mali-panvk (alpha, off by default)
+### mali-panvk (ARM Mali GPU driver for Ubuntu apps)
 
-Only when the device owner runs `mali-panvk enable` (or sets
-`DROIDDESK_MALI_PANVK=1`), DroidDesk downloads a prebuilt Vulkan driver from
-<https://github.com/JimVulkan/mali-panvk> (a subset of Mesa with changes by
-JimVulkan, MIT license; other components are listed in its notices). DroidDesk
-does not redistribute it. It changes ten bytes of the downloaded copy so that
-windows neither freeze nor show unfinished frames on Termux:X11.
-The driver's `NOTICE.txt` is kept in `/usr/local/lib/droiddesk/mali-panvk/`.
+DroidDesk's releases redistribute a prebuilt Vulkan driver,
+`mali-panvk-glibc-*-droiddesk.zip`. It is built from
+<https://github.com/JimVulkan/mali-panvk> `v1.7.0` (`f434375`), a subset of Mesa
+with changes by JimVulkan (MIT license; other components are listed in its
+notices), plus DroidDesk's source patch in
+[`patches/mali-panvk/`](patches/mali-panvk/).
+[`scripts/build-mali-panvk.sh`](scripts/build-mali-panvk.sh) rebuilds it.
+
+The setup downloads the driver and turns it on automatically on MediaTek devices
+with an ARM Mali GPU, except Mali-G615. On other Mali devices it is downloaded
+only when the device owner runs `mali-panvk enable` or sets
+`DROIDDESK_MALI_PANVK=1`. `DROIDDESK_MALI_PANVK=0` or `mali-panvk disable` turns
+it off, and `mali-panvk remove` deletes it.
+
+The zip contains the driver's `NOTICE.txt`, which is also kept in
+`/usr/local/lib/droiddesk/mali-panvk/`.
 
 ## No endorsement
 

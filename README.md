@@ -197,7 +197,7 @@ mali-panvk disable      # switch back to software rendering + VirGL
 
 Open a new Ubuntu shell (or restart the app) after switching. `mali-panvk remove` deletes the driver.
 
-- Override during installation: `DROIDDESK_MALI_PANVK=auto|1|0 bash setup.sh` (`auto` enables on MediaTek Mali; `1` forces on any accessible Mali GPU; `0` keeps software + VirGL)
+- Override during installation: `DROIDDESK_MALI_PANVK=auto|1|0 bash setup.sh` (`auto` enables on MediaTek Mali, after checking the GPU name with Android's own driver; `1` forces on any accessible Mali GPU; `0` keeps software + VirGL and turns an enabled driver off)
 - Pick a driver for one app: `DROIDDESK_GPU=panvk|virgl|software gpu-run <app>`
 - The Termux desktop and native Termux apps (including Termux Firefox and `code-oss`) stay on Termux's `llvmpipe` and VirGL for stability.
 - **Workstation compatibility:** `[P]` desktop launchers forward clicked files/URLs (`%U`/`%F`) into Ubuntu apps, auto-configure Vulkan/GPU acceleration for Blender, mpv, Ubuntu Chromium/VS Code/Electron apps, Krita, KiCad, FreeCAD, and GIMP, set `APPIMAGE_EXTRACT_AND_RUN=1` (no FUSE required), fix UTF-8 locale (`C.UTF-8`), keep a `2G` Mesa shader cache, and export `RUSTICL_ENABLE=zink,llvmpipe` for OpenCL 3.0.
@@ -233,9 +233,9 @@ In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes 
 | EEVEE shadows (multi-light & 125k-face Suzanne) | Reference | **Fixed (0 diff px)** | **Fixed (0 diff px)** |
 
 > [!TIP]
-> **Reproducible source build:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver directly from the `v1.3.1-lebon92.8` release (built from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch); all 4 patch groups have also been submitted upstream as PRs [#47](https://github.com/JimVulkan/mali-panvk/pull/47), [#48](https://github.com/JimVulkan/mali-panvk/pull/48), [#49](https://github.com/JimVulkan/mali-panvk/pull/49), and [#50](https://github.com/JimVulkan/mali-panvk/pull/50)). You can rebuild it yourself inside Ubuntu PRoot at any time:
+> **Build it from source:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver from the `v1.3.1-lebon92.9` release (built by [`build-mali-panvk.yml`](.github/workflows/build-mali-panvk.yml) in an Ubuntu 26.04 container from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch); all 4 patch groups have also been submitted upstream as PRs [#47](https://github.com/JimVulkan/mali-panvk/pull/47), [#48](https://github.com/JimVulkan/mali-panvk/pull/48), [#49](https://github.com/JimVulkan/mali-panvk/pull/49), and [#50](https://github.com/JimVulkan/mali-panvk/pull/50)). You can rebuild it yourself inside Ubuntu PRoot at any time:
 > ```bash
-> bash scripts/build-mali-panvk.sh
+> bash scripts/build-mali-panvk.sh --install-deps   # Ubuntu 26.04
 > ```
 > Or install any locally built `.so` directly with `mali-panvk install-file /path/to/libvulkan_panfrost.so`.
 
