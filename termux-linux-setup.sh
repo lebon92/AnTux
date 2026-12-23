@@ -2620,7 +2620,78 @@ app_help() {
     echo "    https://github.com/lfdevs/anland-termux/releases/download/5.13.5/AnlandTermux-5.13.5${v}.apk"
     echo "    It may ask for the camera, microphone and notifications: you can refuse them."
 }
-guest() { local u="$1"; shift; proot-distro login "$NAME" --user "$u" --shared-tmp -- "$@"; }
+# Chromium and Electron apps ask for the list of PCI cards. Android has none, and the library they use then ends their
+# GPU process. An empty list keeps them on the GPU.
+PCI=(); [ ! -e "$ROOT/usr/local/share/droiddesk/pci-devices" ] || PCI=(--bind "$ROOT/usr/local/share/droiddesk/pci-devices:/proc/bus/pci/devices")
+guest() { local u="$1"; shift; proot-distro login "$NAME" --user "$u" --shared-tmp "${PCI[@]}" "${QUIET[@]}" -- "$@"; }
+QUIET=()
+# Anland's window manager redraws the whole screen 120 times a second, also when nothing changes. This is the same version
+# with one change that lets it rest (https://github.com/lfdevs/mutter/pull/5). Only GNOME's own session sees these files:
+# the installed packages stay as they are, and after an update of them this build is no longer used.
+# Android lets apps use the fast CPU cores only while they are visible. GNOME belongs to Termux, so behind the Anland app it
+# would run on the slow cores alone, at half the speed. A small Termux window in the corner of the screen prevents that.
+# The helper's source is docs/TermuxWindow.java. Without numbers it opens Termux full screen again.
+termux_window() {
+    local dex="$ROOT/usr/local/share/droiddesk/window.dex"
+    [ -s "$dex" ] && [ ! -e "${dex%/*}/fast-cores-off" ] || return 1
+    ( unset LD_LIBRARY_PATH LD_PRELOAD; CLASSPATH="$dex" timeout 10 /system/bin/app_process / TermuxWindow "$@" ) </dev/null 2>/dev/null | grep -q '^result [0-9]'
+}
+write_termux_window() {
+    local dex="$ROOT/usr/local/share/droiddesk/window.dex"
+    mkdir -p "${dex%/*}"; rm -f "$dex"
+    base64 -d > "$dex" << 'B'
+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
+HAsQADO6BwA5CAUATQYEBwEo2AcHASjEYg0CACIAEQAaAkkAcCATACAAbjAaABkEDAFuIBQAEABuEBUAAAAMAG4gCgANAA4AcRAWAAMADgALAA4ADQEADksB
+Ig9LASEPARYPSwETEGkBJA8BGg8BFBA8pfFLWzzS0pa0xAEYEQABAAAAEAAAAAEAAAAGAAAAAQAAAAAAAAABAAAABAAAAAEAAAAYAAAAAgAAAA8AGgABAAAA
+DwAAAAIAAAAQABkABAAAAAAAAAAAAAAAAQAAAAEAAAACAAAAEAAQAAEAAAAbAAY8aW5pdD4AAUkAAklMAAFKAAFMAAJMSQACTEwAA0xMTAAOTFRlcm11eFdp
+bmRvdzsAAkxaAB1MYW5kcm9pZC9hcHAvQWN0aXZpdHlPcHRpb25zOwAfTGFuZHJvaWQvY29udGVudC9Db21wb25lbnROYW1lOwAYTGFuZHJvaWQvY29udGVu
+dC9JbnRlbnQ7ABdMYW5kcm9pZC9ncmFwaGljcy9SZWN0OwATTGFuZHJvaWQvb3MvQnVuZGxlOwAUTGFuZHJvaWQvb3MvSUJpbmRlcjsAGkxkYWx2aWsvYW5u
+b3RhdGlvbi9UaHJvd3M7ABVMamF2YS9pby9QcmludFN0cmVhbTsAE0xqYXZhL2xhbmcvQm9vbGVhbjsAEUxqYXZhL2xhbmcvQ2xhc3M7ABVMamF2YS9sYW5n
+L0V4Y2VwdGlvbjsAE0xqYXZhL2xhbmcvSW50ZWdlcjsAEkxqYXZhL2xhbmcvT2JqZWN0OwASTGphdmEvbGFuZy9TdHJpbmc7ABlMamF2YS9sYW5nL1N0cmlu
+Z0J1aWxkZXI7ABJMamF2YS9sYW5nL1N5c3RlbTsAEkxqYXZhL2xhbmcvVGhyZWFkOwAaTGphdmEvbGFuZy9yZWZsZWN0L01ldGhvZDsAFExqYXZhL3V0aWwv
+SXRlcmF0b3I7ABBMamF2YS91dGlsL0xpc3Q7AARUWVBFABFUZXJtdXhXaW5kb3cuamF2YQABVgACVkkABVZJSUlJAAJWSgACVkwAA1ZMTAABWgACWkwAEltM
+amF2YS9sYW5nL0NsYXNzOwATW0xqYXZhL2xhbmcvT2JqZWN0OwATW0xqYXZhL2xhbmcvU3RyaW5nOwAbW0xqYXZhL2xhbmcvcmVmbGVjdC9NZXRob2Q7AAhh
+ZGRGbGFncwAfYW5kcm9pZC5hcHAuQWN0aXZpdHlUYXNrTWFuYWdlcgAgYW5kcm9pZC5hcHAuSUFjdGl2aXR5VGFza01hbmFnZXIAFGFuZHJvaWQuYXBwLklB
+cHBUYXNrABlhbmRyb2lkLmFwcC5JQXBwVGFzayRTdHViABphbmRyb2lkLmludGVudC5hY3Rpb24uTUFJTgAGYXBwZW5kAAthc0ludGVyZmFjZQAKY29tLnRl
+cm11eAAdY29tLnRlcm11eC5hcHAuVGVybXV4QWN0aXZpdHkABmVxdWFscwAEZXhpdAATZmluaXNoQW5kUmVtb3ZlVGFzawAHZm9yTmFtZQALZ2V0QXBwVGFz
+a3MACWdldE1ldGhvZAAKZ2V0TWV0aG9kcwAHZ2V0TmFtZQARZ2V0UGFyYW1ldGVyVHlwZXMACmdldFNlcnZpY2UAB2hhc05leHQABmludm9rZQAIaXRlcmF0
+b3IABG1haW4ACW1ha2VCYXNpYwAEbmV4dAADb3V0AAhwYXJzZUludAAHcHJpbnRsbgAHcmVzdWx0IAAMc2V0Q29tcG9uZW50AA9zZXRMYXVuY2hCb3VuZHMA
+FnNldExhdW5jaFdpbmRvd2luZ01vZGUABXNsZWVwAA1zdGFydEFjdGl2aXR5AAh0b0J1bmRsZQAIdG9TdHJpbmcABXZhbHVlAAd2YWx1ZU9mAJ4Bfn5EOHsi
+YmFja2VuZCI6ImRleCIsImNvbXBpbGF0aW9uLW1vZGUiOiJyZWxlYXNlIiwiaGFzLWNoZWNrc3VtcyI6ZmFsc2UsIm1pbi1hcGkiOjI4LCJzaGEtMSI6Ijc1
+MGEyMWI0ZjQyODFiMWY0NTNiNjQ5ZTBiODRmMWJhOWMwNGY0ZmMiLCJ2ZXJzaW9uIjoiOS4wLjMtZGV2In0AAgkBURwBGA0AAAIAAIGABJQJAQmsCQABAAAA
+QQ0AAAAAAAAAAAAAAQAAAAAAAAABAAAAWA0AABAAAAAAAAAAAQAAAAAAAAABAAAAVAAAAHAAAAACAAAAHQAAAMABAAADAAAAGgAAADQCAAAEAAAAAwAAAGwD
+AAAFAAAAHgAAAIQDAAAGAAAAAQAAAHQEAAABIAAAAgAAAJQEAAADIAAAAgAAAFgHAAABEAAADAAAAIgHAAACIAAAVAAAAOoHAAAEIAAAAQAAAEENAAAAIAAA
+AQAAAEkNAAADEAAAAQAAAFgNAAAGIAAAAQAAAGANAAAAEAAAAQAAAHgNAAA=
+B
+    chmod 400 "$dex"  # Android refuses code that can be changed
+}
+use_quiet_build() {
+    local lib=usr/lib/aarch64-linux-gnu q="$ROOT/usr/local/lib/droiddesk/mutter" f
+    [ "${DROIDDESK_QUIET:-1}" = 1 ] && [ -s "$q/for" ] || return 0
+    [ "$(cat "$q/for")" = "$(sha256sum < "$ROOT/$lib/libmutter-18.so.0.0.0")" ] || { echo "[*] Anland's window manager was updated: using it as it is."; return 0; }
+    for f in libmutter-18 mutter-18/libmutter-clutter-18 mutter-18/libmutter-cogl-18 mutter-18/libmutter-mtk-18; do
+        QUIET+=(--bind "$q/${f##*/}.so.0:/$lib/$f.so.0.0.0")
+    done
+}
 
 check_gpu() {
     [ -r /dev/mali0 ] && [ -w /dev/mali0 ] || die "GNOME needs an accessible ARM Mali GPU. Use XFCE4 on this device."
@@ -2629,6 +2700,7 @@ check_gpu() {
 }
 
 write_guest_files() {
+    write_termux_window
     mkdir -p "$ROOT/usr/local/lib" "$ROOT/usr/local/bin" "$ROOT/usr/lib/firefox/defaults/pref"
     if [ "$DRIVER_SRC" != "$ROOT/usr/local" ]; then  # 2.1.0-alpha.1: the driver is in the other container
         rm -rf "$ROOT/usr/local/lib/droiddesk"
@@ -2638,6 +2710,9 @@ write_guest_files() {
     rm -f "$ROOT/usr/local/bin/xdg-open"  # that one opens links in XFCE4's Firefox; GNOME has its own
     # Firefox doesn't recognise this GPU by itself
     printf 'pref("webgl.force-enabled", true);\npref("gfx.webrender.all", true);\n' > "$ROOT/usr/lib/firefox/defaults/pref/droiddesk.js"
+    mkdir -p "$ROOT/usr/local/share/droiddesk" "$ROOT/etc/chromium.d"; : > "$ROOT/usr/local/share/droiddesk/pci-devices"
+    # Chromium's sandbox needs kernel features that Android keeps from apps. Only in GNOME: XFCE4 starts it its own way.
+    printf '# DroidDesk, GNOME only\n[ "${DROIDDESK_GNOME:-}" != 1 ] || CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --ozone-platform=wayland"\n' > "$ROOT/etc/chromium.d/droiddesk-gnome"
     mkdir -p "$ROOT/usr/share/applications"
     rm -f "$ROOT/usr/share/applications/droiddesk-stop-gnome.desktop"  # earlier builds; Power Off in the top-right menu replaces it
     # GNOME's own terminal doesn't work here: hide it (/usr/local comes before /usr/share)
@@ -2661,6 +2736,7 @@ Comment=Open a terminal in GNOME's Ubuntu (PRoot)
 Exec=/usr/local/bin/droiddesk-open ubuntu
 Icon=org.gnome.Ptyxis
 StartupWMClass=droiddesk-ubuntu
+Categories=System;TerminalEmulator;
 Keywords=shell;prompt;command;proot;
 E
     cat > "$ROOT/usr/local/bin/droiddesk-gnome-power" << 'E'
@@ -2732,13 +2808,25 @@ if [ -n "$P" ]; then
     for v in "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*; do [ ! -f "$v" ] || export XAUTHORITY="$v"; done
 fi
 cd || exit 1
+next="${XDG_RUNTIME_DIR:-/tmp/droiddesk-gnome}/terminal-next"  # what 'droiddesk-open ubuntu COMMAND' left for this window
+if mv "$next" "$next.$$" 2>/dev/null; then
+    { read -r dir; read -r run; } < "$next.$$"; rm -f "$next.$$"
+    cd "$dir" 2>/dev/null
+    [ -z "$run" ] || exec bash -lc "$run"
+fi
 exec bash -l
 E
     cat > "$ROOT/usr/local/bin/droiddesk-open" << 'E'
 #!/bin/bash
 # Ask 'droiddesk-gnome start', which runs in Termux, to start something there: termux, ubuntu (terminals) or software
-req=/tmp/droiddesk-gnome.request
-[ -p "$req" ] && echo "$1" > "$req"
+# "ubuntu COMMAND..." runs a command in the new terminal. Programs made for a terminal, such as htop, use that.
+req=/tmp/droiddesk-gnome.request; what="$1"; shift
+[ -p "$req" ] || exit 1
+case "${1:-}" in -e|--) shift ;; esac
+if [ "$what" = ubuntu ] && [ "$PWD" != / ]; then
+    { echo "$PWD"; [ $# -eq 0 ] || printf '%q ' "$@"; echo; } > "$XDG_RUNTIME_DIR/terminal-next"
+fi
+echo "$what" > "$req"
 E
     cat > "$ROOT/usr/local/bin/droiddesk-gnome-permissions" << 'E'
 #!/usr/bin/gjs -m
@@ -2788,16 +2876,224 @@ Gio.bus_own_name_on_connection(Gio.DBus.system, 'org.freedesktop.PolicyKit1', Gi
 used();
 loop.run();
 E
+    local ext="$ROOT/usr/local/share/gnome-shell/extensions/droiddesk@lebon92"; mkdir -p "$ext"
+    printf '{"uuid": "droiddesk@lebon92", "name": "DroidDesk", "description": "Leaves volume, network and battery to Android and remembers the scale of each screen size.", "shell-version": ["50"], "url": "https://github.com/lebon92/DroidDesk"}\n' > "$ext/metadata.json"
+    cat > "$ext/extension.js" << 'E'
+// DroidDesk: small GNOME adjustments for Android. Android has the volume, network and battery controls,
+// and the screen can change size at any time (tablet, external monitor).
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+const HIDE = ['_network', '_bluetooth', '_volumeOutput', '_volumeInput', '_brightness', '_powerProfiles', '_rfkill', '_backlight', '_autoRotate', '_thunderbolt'];
+const CONFIG = GLib.get_user_config_dir();
+const SCALES = `${CONFIG}/droiddesk-gnome-scales.json`; // {"2960x1848": 2}: the last scale used on each screen size
+const DISPLAY = ['org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig'];
+
+function write(path, text) {
+    GLib.file_set_contents_full(path, text, GLib.FileSetContentsFlags.CONSISTENT, 0o600);
+}
+
+function firstScale(width, height) {
+    if (width / height > 1.7) // an external monitor, some of its height goes to Android's bars
+        return width >= 3200 ? 1.5 : 1;
+    return Math.max(width, height) >= 2400 ? 2 : 1;
+}
+
+export default class DroidDesk {
+    enable() {
+        GLib.unsetenv('EGL_PLATFORM'); // meant for GNOME Shell alone, not for the apps it starts
+        this._hidden = [];
+        this._size = null;
+        this._wanted = Number(GLib.getenv('DROIDDESK_SCALE')) || 0; // GNOME_SCALE=... droiddesk-gnome start
+        try {
+            this._scales = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(SCALES)[1]));
+        } catch {
+            this._scales = {};
+        }
+        this._monitors = Main.layoutManager.connect('monitors-changed', () => this._later());
+        if (Main.layoutManager._startingUp)
+            this._started = Main.layoutManager.connect('startup-complete', () => this._later());
+        else
+            this._later();
+        this._menu = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => this._hideControls());
+    }
+
+    disable() {
+        for (const id of [this._timer, this._menu]) {
+            if (id)
+                GLib.source_remove(id);
+        }
+        this._timer = this._menu = 0;
+        Main.layoutManager.disconnect(this._monitors);
+        if (this._started)
+            Main.layoutManager.disconnect(this._started);
+        this._started = 0;
+        for (const [actor, id, visible] of this._hidden) {
+            actor.disconnect(id);
+            actor.visible = visible;
+        }
+        this._hidden = [];
+    }
+
+    _hideControls() {
+        const menu = Main.panel.statusArea.quickSettings;
+        if (!menu?._backgroundApps) // GNOME is still filling the menu
+            return GLib.SOURCE_CONTINUE;
+        for (const name of HIDE) {
+            for (const actor of [menu[name], ...menu[name]?.quickSettingsItems ?? []]) {
+                if (!actor)
+                    continue;
+                const id = actor.connect('notify::visible', () => {
+                    if (actor.visible)
+                        actor.visible = false;
+                });
+                this._hidden.push([actor, id, actor.visible]);
+                actor.visible = false;
+            }
+        }
+        this._menu = 0;
+        return GLib.SOURCE_REMOVE;
+    }
+
+    // Changing the scale while GNOME starts freezes Anland's screen for 5 seconds, so wait until it is quiet.
+    _later() {
+        if (this._timer)
+            GLib.source_remove(this._timer);
+        this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => {
+            this._timer = 0;
+            if (!Main.layoutManager._startingUp)
+                this._checkScale().catch(e => logError(e, 'droiddesk: display scale'));
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _call(method, args) {
+        return new Promise((resolve, reject) => {
+            Gio.DBus.session.call(...DISPLAY, method, args, null, Gio.DBusCallFlags.NONE, 5000, null, (bus, result) => {
+                try {
+                    resolve(bus.call_finish(result).recursiveUnpack());
+                } catch (e) {
+                    reject(e);
+                }
+            });
+        });
+    }
+
+    async _checkScale() {
+        const [serial, monitors, logical] = await this._call('GetCurrentState', null);
+        if (monitors.length !== 1 || logical.length !== 1)
+            return;
+        const [spec, modes] = monitors[0];
+        const [mode, width, height, rate, , supported] = modes.find(m => m[6]['is-current']);
+        const size = `${width}x${height}`;
+        let scale = logical[0][2];
+        if (size !== this._size) {
+            const wanted = this._wanted || this._scales[size] || firstScale(width, height);
+            const best = supported.reduce((a, b) => Math.abs(b - wanted) < Math.abs(a - wanted) ? b : a);
+            this._size = size;
+            this._wanted = 0;
+            if (Math.abs(best - scale) > 0.01) {
+                await this._call('ApplyMonitorsConfig', new GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})',
+                    [serial, 1, [[0, 0, best, 0, true, [[spec[0], mode, {}]]]], {}]));
+                scale = best;
+            }
+        }
+        if (width < 1200) // a small window on Android's desktop
+            return;
+        this._scales[size] = scale;
+        write(SCALES, JSON.stringify(this._scales));
+        // GNOME reads this when it starts, so the next start has the right scale from its first picture
+        const [connector, vendor, product, number] = spec;
+        write(`${CONFIG}/monitors.xml`, `<monitors version="2">
+  <configuration>
+    <layoutmode>logical</layoutmode>
+    <logicalmonitor>
+      <x>0</x>
+      <y>0</y>
+      <scale>${scale}</scale>
+      <primary>yes</primary>
+      <monitor>
+        <monitorspec>
+          <connector>${connector}</connector>
+          <vendor>${vendor}</vendor>
+          <product>${product}</product>
+          <serial>${number}</serial>
+        </monitorspec>
+        <mode>
+          <width>${width}</width>
+          <height>${height}</height>
+          <rate>${rate.toFixed(3)}</rate>
+        </mode>
+      </monitor>
+    </logicalmonitor>
+  </configuration>
+</monitors>
+`);
+    }
+}
+E
+    # Lets OpenGL apps, Firefox too, show pictures made by the GPU. Source: docs/gnome-gldirect.c
+    mkdir -p "$ROOT/usr/local/lib/droiddesk"
+    base64 -d << 'B' | gzip -dc > "$ROOT/usr/local/lib/droiddesk/gldirect.so.new" && mv -f "$ROOT/usr/local/lib/droiddesk/gldirect.so.new" "$ROOT/usr/local/lib/droiddesk/gldirect.so"
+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
+WH6L+DPOPX1emv/75N/nz38B+Vs9INgHAQA=
+B
+    # Settings pages for hardware that Android manages or that PRoot can't reach. Hidden=true in /usr/local wins over /usr/share.
+    local page
+    for page in bluetooth network power sound printers color wellbeing; do  # not wifi, wwan, sharing, wacom: Settings crashes without them
+        printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nHidden=true\n' "$page" > "$ROOT/usr/local/share/applications/gnome-$page-panel.desktop"
+    done
+    # Software is off unless 'droiddesk-gnome software on' was used: every search in GNOME would start it
+    if [ -e "$ROOT/usr/local/share/droiddesk/software-on" ]; then rm -f "$ROOT/usr/local/share/applications/org.gnome.Software.desktop"
+    else printf '[Desktop Entry]\nType=Application\nName=Software\nExec=gnome-software\nNoDisplay=true\n' > "$ROOT/usr/local/share/applications/org.gnome.Software.desktop"; fi
     # Services the system bus starts when a program asks for them
     local services="$ROOT/usr/local/share/droiddesk/system-services"; rm -rf "$services"; mkdir -p "$services" "$ROOT/run/dbus"
-    if [ -x "$ROOT/usr/libexec/packagekitd" ]; then
+    if [ -x "$ROOT/usr/libexec/packagekitd" ] && [ -e "$ROOT/usr/local/share/droiddesk/software-on" ]; then
         printf '[D-BUS Service]\nName=org.freedesktop.PackageKit\nExec=/usr/local/bin/droiddesk-open software\n' > "$services/org.freedesktop.PackageKit.service"
         printf '[D-BUS Service]\nName=org.freedesktop.PolicyKit1\nExec=/usr/local/bin/droiddesk-gnome-permissions\n' > "$services/org.freedesktop.PolicyKit1.service"
     fi
     ln -sfn /tmp/droiddesk-gnome/system_bus "$ROOT/run/dbus/system_bus_socket"
     cat > "$ROOT/usr/local/bin/droiddesk-gnome-session" << 'E'
 #!/bin/bash
-# Started by 'droiddesk-gnome start' in Termux. Arguments: keyboard layout, variant, display scale
+# Started by 'droiddesk-gnome start' in Termux. Arguments: keyboard layout, variant, display scale (0: the last one used)
 export USER LOGNAME LANG="${LANG:-C.UTF-8}" XDG_RUNTIME_DIR=/tmp/droiddesk-gnome
 USER=$(id -un); LOGNAME=$USER; cd || exit 1
 case "$LANG" in C|POSIX) LANG=C.UTF-8 ;; esac
@@ -2808,6 +3104,8 @@ unset DISPLAY WAYLAND_DISPLAY SSH_CONNECTION SSH_CLIENT SSH_TTY
 export XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_DESKTOP=ubuntu
 export GNOME_SHELL_SESSION_MODE=ubuntu XDG_DATA_DIRS=/usr/share/ubuntu:/usr/local/share:/usr/share
 export PULSE_SERVER=127.0.0.1 MOZ_ENABLE_WAYLAND=1
+export DROIDDESK_GNOME=1
+export GIO_USE_VOLUME_MONITOR=unix  # no helpers for cameras, phones and USB disks: PRoot can't reach any
 export ANLAND=1 ANLAND_NO_DRM_DEVICE=1 ANLAND_SOCKET=/tmp/anland/display_daemon.sock EGL_PLATFORM=surfaceless
 export MESA_LOG=null  # the driver would report a harmless message for every frame
 mkdir -p "$HOME/Desktop"; command -v xdg-user-dirs-update >/dev/null && xdg-user-dirs-update
@@ -2826,7 +3124,7 @@ E
     cat > "$ROOT/usr/local/bin/droiddesk-gnome-shell" << 'E'
 #!/bin/bash
 # Inside the session bus: first settings, display scale, then GNOME Shell
-layout="${1:-us}"; variant="${2:-}"; scale="${3:-2}"; mark="$HOME/.config/droiddesk-gnome-first-run"
+layout="${1:-us}"; variant="${2:-}"; export DROIDDESK_SCALE="${3:-0}"; mark="$HOME/.config/droiddesk-gnome-first-run"
 if [ ! -e "$mark" ]; then
     gsettings set org.gnome.desktop.input-sources sources "[('xkb', '$layout${variant:++$variant}')]"
     gsettings set org.gnome.shell favorite-apps "['org.gnome.Nautilus.desktop', 'firefox.desktop', 'org.gnome.TextEditor.desktop', 'org.gnome.Settings.desktop']"
@@ -2877,20 +3175,31 @@ undock() { # takes an app out of the dock
 once "dock without ptyxis" && undock org.gnome.Ptyxis.desktop  # it doesn't work in PRoot; droiddesk-gnome also hides it in the app list
 once "dock without power icon" && undock droiddesk-stop-gnome.desktop
 
-D=(gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method)
-(   for _ in $(seq 60); do
-        state=$("${D[@]}" org.gnome.Mutter.DisplayConfig.GetCurrentState 2>/dev/null) && break
-        sleep 0.5
-    done
-    sleep 2
-    state=$("${D[@]}" org.gnome.Mutter.DisplayConfig.GetCurrentState 2>/dev/null)
-    serial=$(grep -oE '^\(uint32 [0-9]+' <<< "$state" | grep -oE '[0-9]+$')
-    mode=$(grep -oE '[0-9]+x[0-9]+@[0-9.]+' <<< "$state" | head -1)
-    [ "$scale" = 1 ] || "${D[@]}" org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig "$serial" 1 \
-        "[(0, 0, $scale, uint32 0, true, [('Meta-0', '$mode', @a{sv} {})])]" "@a{sv} {}"
+extensions() { # enabled|disabled, extension: adds it to that list
+    local list; list=$(gsettings get org.gnome.shell "$1-extensions")
+    case "$list" in
+        *"'$2'"*) ;;
+        *"']") gsettings set org.gnome.shell "$1-extensions" "${list%]}, '$2']" ;;
+        *) gsettings set org.gnome.shell "$1-extensions" "['$2']" ;;
+    esac
+}
+once "droiddesk extension" && extensions enabled droiddesk@lebon92
+if once "no snap and web search"; then  # there is no Snap in PRoot; web search asks Firefox at every key
+    for e in snapd-prompting@canonical.com snapd-search-provider@canonical.com web-search-provider@ubuntu.com; do extensions disabled "$e"; done
+fi
+if [ -e /usr/local/share/droiddesk/software-on ]; then gsettings set org.gnome.desktop.search-providers disabled "[]"
+else gsettings set org.gnome.desktop.search-providers disabled "['org.gnome.Software.desktop']"; fi
+[ -e "$HOME/.config/xdg-terminals.list" ] || echo droiddesk-ubuntu.desktop > "$HOME/.config/xdg-terminals.list"
+
+# Parts of GNOME that gnome-session would start: keyboard shortcuts such as Ctrl+Alt+T, and size and fonts for X11 apps
+(   for _ in $(seq 60); do gdbus call --session --timeout 2 -d org.gnome.Shell -o /org/gnome/Shell -m org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && break; sleep 0.5; done
+    sleep 2; export WAYLAND_DISPLAY=wayland-droiddesk DISPLAY=:0
+    for v in "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*; do [ ! -f "$v" ] || export XAUTHORITY="$v"; done
+    for v in media-keys xsettings; do "/usr/libexec/gsd-$v" & done
 ) >/dev/null 2>&1 &
 # Apps that the session bus starts, such as Software, need to know the screen
-dbus-update-activation-environment WAYLAND_DISPLAY=wayland-droiddesk
+[ ! -s /usr/local/lib/droiddesk/gldirect.so ] || export LD_PRELOAD=/usr/local/lib/droiddesk/gldirect.so
+dbus-update-activation-environment WAYLAND_DISPLAY=wayland-droiddesk ${LD_PRELOAD:+LD_PRELOAD="$LD_PRELOAD"}
 [ ! -x /usr/local/bin/droiddesk-gnome-power ] || /usr/local/bin/droiddesk-gnome-power &
 exec gnome-shell --wayland --anland --anland-socket="$ANLAND_SOCKET" --wayland-display=wayland-droiddesk
 E
@@ -2986,7 +3295,7 @@ serve_requests() {
     while read -r what; do
         case "$what" in
             termux) open_terminal droiddesk-termux "Termux" "$PREFIX/bin/bash" -l ;;
-            ubuntu) open_terminal droiddesk-ubuntu "Ubuntu" "$PREFIX/bin/proot-distro" login "$NAME" --user ubuntu --shared-tmp -- /usr/local/bin/droiddesk-gnome-terminal ;;
+            ubuntu) open_terminal droiddesk-ubuntu "Ubuntu" "$PREFIX/bin/proot-distro" login "$NAME" --user ubuntu --shared-tmp "${PCI[@]}" -- /usr/local/bin/droiddesk-gnome-terminal ;;
             # GNOME Software's helper needs root. The bus refuses root from GNOME's own PRoot, so it gets one of its own.
             software) guest root /usr/libexec/packagekitd >> "$LOG" 2>&1 < /dev/null & ;;
         esac
@@ -2999,10 +3308,9 @@ do_start() {
     if running; then am start --user 0 -n "$APP/.MainActivity" >/dev/null 2>&1; echo "[*] GNOME is already running."; exit 0; fi
     pgrep -x xfce4-session >/dev/null && die "The XFCE4 desktop is running. Stop it first: bash ~/stop-linux.sh"
     check_gpu
-    local layout="" variant="" scale="${GNOME_SCALE:-2}"
+    local layout="" variant="" scale="${GNOME_SCALE:-0}"  # 0: the scale last used on this screen
     read -r layout variant 2>/dev/null < "$HOME/.config/droiddesk-gnome-layout"
     if [ -n "${XKB_LAYOUT:-}" ]; then layout="$XKB_LAYOUT"; variant="${XKB_VARIANT:-}"; fi
-    case "$scale" in 1.3*) scale=1.3333333730697632 ;; 2.6*|2.7*) scale=2.6666667461395264 ;; esac  # the exact values GNOME offers
     command -v termux-wake-lock >/dev/null && termux-wake-lock >/dev/null 2>&1
     trap 'do_cleanup' EXIT; trap 'exit 130' INT TERM
     start_audio
@@ -3014,12 +3322,15 @@ do_start() {
     echo "[*] Waiting for the Anland Termux app..."
     for _ in $(seq 60); do grep -q "consumer connected" "$DLOG" && break; sleep 0.5; done
     grep -q "consumer connected" "$DLOG" || die "The Anland Termux app did not connect. Allow Termux to 'Appear on top' in Android's settings, close the Anland app and try again."
+    # Only now: before, the app's old window behind Termux could take the connection and leave the new one black
+    ( termux_window 2955 1843 3335 2183 && sleep 0.3 && am start --user 0 -n "$APP/.MainActivity" ) >/dev/null 2>&1 &
     [ -r /sdcard ] || echo "[*] Android Storage is not shared with Termux. To see it in Files: termux-setup-storage, then start GNOME again."
     serve_requests &
     REQ_PID=$!
     echo "[*] Starting GNOME. Stop it with Power Off in its top-right menu, or: droiddesk-gnome stop"
     : > "$LOG"
     rm -f "$ROOT/run/reboot-required" "$ROOT/run/reboot-required.pkgs"  # a PC forgets these when it boots; GNOME's power window shows them
+    use_quiet_build
     guest ubuntu /usr/local/bin/droiddesk-gnome-session "${layout:-us}" "$variant" "$scale" >> "$LOG" 2>&1
     echo "[*] GNOME ended. Log: $LOG"
 }
@@ -3034,7 +3345,7 @@ do_cleanup() {
     pkill -x anland 2>/dev/null; pkill -f '^anland-bridge' 2>/dev/null
     rm -rf "$TMP/droiddesk-gnome"
     pgrep -x xfce4-session >/dev/null || { stop_audio; command -v termux-wake-unlock >/dev/null && termux-wake-unlock; } >/dev/null 2>&1
-    am start --user 0 -n com.termux/.app.TermuxActivity >/dev/null 2>&1
+    termux_window || am start --user 0 -n com.termux/.app.TermuxActivity >/dev/null 2>&1
     return 0
 }
 
@@ -3047,12 +3358,27 @@ case "${1:-status}" in
         if app_installed; then echo "Anland Termux app: installed"; else echo "Anland Termux app: missing"; fi
         if running; then echo "Running: yes"; else echo "Running: no"; fi ;;
     shell)   [ -d "$ROOT/etc" ] || die "GNOME is not installed."; guest ubuntu bash -l ;;
+    software)
+        [ -d "$ROOT/etc" ] || die "GNOME is not installed."
+        case "${2:-}" in
+            on)  mkdir -p "$ROOT/usr/local/share/droiddesk"; touch "$ROOT/usr/local/share/droiddesk/software-on" ;;
+            off) rm -f "$ROOT/usr/local/share/droiddesk/software-on" ;;
+            *)   die "Use: droiddesk-gnome software on|off" ;;
+        esac
+        check_gpu; write_guest_files && echo "[+] Software is $2 when GNOME starts again." ;;
+    fast-cores)
+        case "${2:-}" in
+            on)  rm -f "$ROOT/usr/local/share/droiddesk/fast-cores-off" ;;
+            off) mkdir -p "$ROOT/usr/local/share/droiddesk"; touch "$ROOT/usr/local/share/droiddesk/fast-cores-off" ;;
+            *)   die "Use: droiddesk-gnome fast-cores on|off" ;;
+        esac
+        echo "[+] The small Termux window that keeps GNOME on the fast CPU cores is $2 when GNOME starts again." ;;
     update)  # refresh the scripts in GNOME's Ubuntu after a new version of this command
         [ -d "$ROOT/etc" ] || die "GNOME is not installed."; check_gpu; write_guest_files && echo "[+] Updated. The changes apply when GNOME starts again." ;;
     *)
-        echo "Usage: droiddesk-gnome install|start|stop|status|shell|update"
+        echo "Usage: droiddesk-gnome install|start|stop|status|shell|software on/off|fast-cores on/off|update"
         echo "Ubuntu's GNOME desktop on the Mali GPU (alpha)."
-        echo "GNOME_SCALE=1|1.33|2|2.67 droiddesk-gnome start   display scale (default: 2)"
+        echo "GNOME_SCALE=1|1.33|2|2.67 droiddesk-gnome start   display scale (remembered for each screen size)"
         [ "${1:-}" = "--help" ] || exit 1 ;;
 esac
 DDGNOME

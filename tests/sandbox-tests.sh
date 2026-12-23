@@ -95,9 +95,20 @@ test_gnome() {
     GNOME_SCALE=1.33 dg start >/dev/null
     same "GNOME: no leftover restart notice" "no" "$([ -e "$root/ubuntu/rootfs/run/reboot-required" ] && echo yes || echo no)"
     has "GNOME: the power menu's service is started" "/usr/local/bin/droiddesk-gnome-power &" "$(embedded DDGNOME | grep -B1 '^exec gnome-shell')"
-    has "GNOME: keyboard and scale are passed on" "login ubuntu --user ubuntu --shared-tmp -- /usr/local/bin/droiddesk-gnome-session fr oss 1.3333333730697632" "$(cat "$d/calls")"
+    has "GNOME: keyboard and scale are passed on" "login ubuntu --user ubuntu --shared-tmp -- /usr/local/bin/droiddesk-gnome-session fr oss 1.33" "$(cat "$d/calls")"
     mkdir -p "$root/ubuntu-gnome/rootfs/etc" "$root/ubuntu-gnome/rootfs/usr/local/bin"; cp -p "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session" "$root/ubuntu-gnome/rootfs/usr/local/bin/"; : > "$d/calls"; dg start >/dev/null
     has "GNOME: the second container of alpha 1 still works" "login ubuntu-gnome --user ubuntu" "$(cat "$d/calls")"; rm -rf "$root/ubuntu-gnome"
+    # Files for GNOME's Ubuntu
+    mkdir -p "$root/ubuntu/rootfs/etc"; dg update >/dev/null; local g="$root/ubuntu/rootfs/usr/local" x="$root/ubuntu/rootfs/etc/chromium.d/droiddesk-gnome"
+    same "GNOME: the helpers are complete" "7f454c46 6465780a" "$(head -c 4 "$g/lib/droiddesk/gldirect.so" | od -An -tx1 | tr -d ' \n') $(head -c 4 "$g/share/droiddesk/window.dex" | od -An -tx1 | tr -d ' \n')"
+    same "GNOME: Settings keeps the pages it can't start without" "sound" "$(for c in wifi wwan sharing wacom sound; do [ ! -e "$g/share/applications/gnome-$c-panel.desktop" ] || printf %s "$c"; done)"
+    same "GNOME: Chromium's flags are for GNOME only" "|--no-sandbox" "$(CHROMIUM_FLAGS='' bash -c '. "$1"; printf %s "$CHROMIUM_FLAGS|"; DROIDDESK_GNOME=1; . "$1"; set -- $CHROMIUM_FLAGS; printf %s "$1"' _ "$x")"
+    has "GNOME: Software is off" "NoDisplay=true" "$(cat "$g/share/applications/org.gnome.Software.desktop")"
+    dg software on >/dev/null; same "GNOME: Software on" "no" "$([ -e "$g/share/applications/org.gnome.Software.desktop" ] && echo yes || echo no)"; dg software off >/dev/null
+    : > "$d/calls"; dg start >/dev/null; has "GNOME: apps get an empty list of PCI cards" "pci-devices:/proc/bus/pci/devices" "$(cat "$d/calls")"; hasnt "GNOME: Anland's window manager as it is without DroidDesk's build" "libmutter" "$(cat "$d/calls")"
+    mkdir -p "$g/lib/droiddesk/mutter" "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu"; echo stock > "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0"; echo stock | sha256sum > "$g/lib/droiddesk/mutter/for"
+    : > "$d/calls"; dg start >/dev/null; has "GNOME: DroidDesk's build for the version it was made from" "mutter/libmutter-18.so.0:/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0" "$(cat "$d/calls")"
+    echo newer > "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0"; : > "$d/calls"; dg start >/dev/null; hasnt "GNOME: not after an update of Anland" "libmutter" "$(cat "$d/calls")"
     # Shortcuts in GNOME: Files sidebar and dock, added once
     embedded DDGNOME | awk '/bin\/droiddesk-gnome-shell" << .E.$/ { f = 1; next } /^E$/ { f = 0 } f' | sed "s#^termux=.*;#termux=$d/files;#; s#/sdcard#$d/sdcard#; s#^bookmark /system#bookmark $d/none#" > "$d/shell.sh"
     mkdir -p "$d/guest/.config/gtk-3.0" "$d/files/home" "$d/files/usr"; printf "file:///x/containers/ubuntu/rootfs XFCE4 Root (/)\nfile:///mine Mine\n" > "$d/guest/.config/gtk-3.0/bookmarks"
@@ -121,7 +132,7 @@ test_gnome() {
     HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" env -u XDG_DATA_DIRS bash -c '. "$1"; serve_requests & P=$!; for i in $(seq 50); do [ -p "$REQ" ] && break; /bin/sleep 0.1; done
         printf "termux\nrm -rf x\nubuntu\nsoftware\n" > "$REQ"; /bin/sleep 1; kill $P' _ "$d/fn.sh" >/dev/null 2>&1
     same "GNOME: terminal requests" "2 bash -l login ubuntu --user ubuntu" "$(wc -l < "$d/term" | tr -d ' ') $(grep -o 'bash -l' "$d/term") $(grep -o 'login ubuntu --user ubuntu' "$d/term")"
-    has "GNOME: the software helper runs as root in its own PRoot" "login ubuntu --user root --shared-tmp -- /usr/libexec/packagekitd" "$(cat "$d/calls")"
+    has "GNOME: the software helper runs as root in its own PRoot" "login ubuntu --user root --shared-tmp -- /usr/libexec/packagekitd" "$(sed "s# --bind [^ ]*##g" "$d/calls")"
     # In the setup: one desktop per install. main() runs for real; the steps only say their name.
     local steps="step_update step_repos step_x11 step_desktop step_gnome_base step_gpu step_audio step_apps step_python step_proot step_launchers step_theme step_shortcuts step_gnome write_gpu_settings"
     { sed '$d' "$SETUP"; for c in $steps; do echo "$c() { echo \"<$c>\"; }"; done; echo 'clear() { :; }; run_logged() { :; }; show_completion() { :; }; setup_environment() { IS_MEDIATEK=$MTK; }; main'; } | sed "s#/dev/mali0#$d/mali0#g" > "$d/main.sh"

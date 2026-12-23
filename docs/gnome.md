@@ -26,16 +26,26 @@ droiddesk-gnome start
 droiddesk-gnome stop       # or Power Off in the top-right menu
 droiddesk-gnome status
 droiddesk-gnome shell      # terminal in GNOME's Ubuntu
-GNOME_SCALE=1.33 droiddesk-gnome start   # 1, 1.33, 2 (default) or 2.67
+GNOME_SCALE=1.33 droiddesk-gnome start   # 1, 1.33, 2 or 2.67; remembered for this screen size
+droiddesk-gnome fast-cores off           # no small Termux window; GNOME runs at half the speed
+droiddesk-gnome software on              # show Software again
 ```
 
-Install and remove apps in **Software**, or with `sudo apt install <package>` in **Ubuntu Terminal**; they appear in GNOME's
-app list. Update everything with `sudo apt update && sudo apt upgrade`: Software can't do that in PRoot.
+Install and remove apps with `sudo apt install <package>` in **Ubuntu Terminal**, or in **Software** once it is on; they
+appear in GNOME's app list. Update everything with `sudo apt update && sudo apt upgrade`: Software can't do that in PRoot.
 Snap packages don't work without systemd, so Firefox comes from Mozilla's repository.
 
 The dock has two terminals: **Termux Terminal** (Termux itself) and **Ubuntu Terminal** (GNOME's Ubuntu, in PRoot). **Files**
 has shortcuts to Android's storage and system folder, to Termux and to Ubuntu's root folder. A shortcut you remove is not added again. Android Storage appears after `termux-setup-storage`
 in Termux and a restart of GNOME.
+
+## Keyboard, mouse and external monitor
+
+- The Super key, Alt+Tab and some other keys go to Android. To give them to GNOME, long-press the Anland Termux icon, open
+  its settings and turn on its accessibility service.
+- On an external monitor, maximise the Anland window. Leave Termux open on the tablet's own screen: GNOME then has the fast
+  CPU cores. The scale is 1 up to 1440p and 1.5 on 4K at first; change it in Settings > Displays.
+- Chromium says that `--no-sandbox` is not supported. Its sandbox can't work in PRoot, so use Firefox for sites you don't trust.
 
 ## How it works
 

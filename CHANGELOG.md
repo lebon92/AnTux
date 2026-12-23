@@ -8,12 +8,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- GNOME: apps run on the fast CPU cores. Android gives them only to visible apps, so a small Termux window stays in the corner. `droiddesk-gnome fast-cores off` turns that off.
+- GNOME: it remembers a scale for each screen size and follows a change of screen, such as an external monitor.
+- GNOME: Ctrl+Alt+T and own keyboard shortcuts work. Programs made for a terminal open in Ubuntu Terminal.
+- GNOME: Chromium starts, with the GPU for its pages and WebGL.
+
 ### Changed
+- GNOME: the volume control and the Settings pages for Bluetooth, network, power, sound, printers, color and screen time are gone: Android manages these.
+- GNOME: **Software** is off, because each search started it. `droiddesk-gnome software on` brings it back. Web and Snap search are off too.
+- GNOME: with DroidDesk's build of Anland's window manager ([patches](docs/gnome-mutter-idle.patch)) it rests when nothing changes: 7% of a CPU core instead of 74%. The setup doesn't install that build yet.
 - GNOME: the setup leaves out ImageMagick, Node.js, VirGL/ANGLE and the compilers that `pip` recommends. GNOME doesn't use them, and Termux takes about 600 MB less.
 - The "X11 & TUR Repositories" step is now called "Extra Termux Repositories": they are download sources that GNOME needs too, not an X11 display.
 - GNOME: the details of its installation are in `droiddesk-setup.log`.
 
 ### Fixed
+- GNOME: OpenGL apps showed an empty window, and Firefox drew on the CPU. Both use the Mali GPU now.
+- GNOME: the screen stood still for 5 seconds during the start.
 - GNOME: the check for the Anland Termux app was wrong in a terminal. The end of the setup asked for the app when it was installed, and `droiddesk-gnome start` didn't notice when it was missing.
 - The Mali GPU step no longer mentions `start-x11.sh`, which a GNOME install doesn't have.
 

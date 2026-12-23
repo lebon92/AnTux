@@ -1,0 +1,422 @@
+DroidDesk's build of Anland's window manager (Mutter 50.1-0ubuntu91, https://github.com/lfdevs/mutter, branch
+ubuntu/resolute-updates, GPL-2.0-or-later). Two patches, in this order:
+
+1. "Render only on stage damage" by hjlee213, from https://github.com/lfdevs/mutter/pull/5: no drawing when nothing changes.
+2. DroidDesk: keep an unchanged picture for 250 ms instead of answering Anland 120 times a second, answer it when the
+   screen changes, and start over when a connection can't be used within 2 seconds.
+
+Only GNOME's own session sees the result (see use_quiet_build in droiddesk-gnome). Anland's packages stay as they are.
+
+From: hjlee213 <220999771+hjlee213@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:08:58 +0900
+Subject: backends/anland: Render only on stage damage
+
+Anland unconditionally queued a full-stage redraw on every buffer-ready
+event, so each selected buffer was repainted on every VSync even when
+the desktop was completely static.
+
+Track per-buffer staleness with buffer_dirty[MAX_BUFS] (initialized to
+TRUE on activation) and hook ClutterStage::prepare-frame (after layout
+and Wayland commits have queued any real stage damage) together with
+ClutterStage::skipped-paint:
+
+- If Clutter queued real scene damage in prepare-frame, mark every other
+  ring buffer dirty and promote the paint to an unclipped full-stage
+  redraw so all imported dma-bufs stay faithfully in sync without
+  partial-clip artifacts on offscreen framebuffers.
+- If there is no new scene damage but the selected buffer is still dirty,
+  queue a full catch-up redraw for it without marking other buffers dirty.
+- If neither scene damage nor catch-up applies, let Clutter skip GPU
+  painting and acknowledge the unchanged buffer from skipped-paint with
+  no GPU work, then re-inhibit the frame clock until the next buffer-ready
+  event.
+
+Export clutter_stage_view_has_redraw_clip() for the backend.
+---
+ clutter/clutter/clutter-stage-view-private.h |   1 +
+ src/backends/anland/meta-backend-anland.c    | 116 ++++++++++++++++++-
+ 2 files changed, 114 insertions(+), 3 deletions(-)
+
+diff --git a/clutter/clutter/clutter-stage-view-private.h b/clutter/clutter/clutter-stage-view-private.h
+index 246bb5a..bb6976b 100644
+--- a/clutter/clutter/clutter-stage-view-private.h
++++ b/clutter/clutter/clutter-stage-view-private.h
+@@ -71,6 +71,7 @@ void clutter_stage_view_add_redraw_clip (ClutterStageView   *view,
+ 
+ gboolean clutter_stage_view_has_full_redraw_clip (ClutterStageView *view);
+ 
++CLUTTER_EXPORT
+ gboolean clutter_stage_view_has_redraw_clip (ClutterStageView *view);
+ 
+ CLUTTER_EXPORT
+diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/meta-backend-anland.c
+index ac7d0aa..c0f9621 100644
+--- a/src/backends/anland/meta-backend-anland.c
++++ b/src/backends/anland/meta-backend-anland.c
+@@ -60,11 +60,15 @@ struct _MetaBackendAnland
+   MetaStageView *stage_view;
+   CoglFramebuffer *placeholder_framebuffer;
+   CoglFramebuffer *buffer_framebuffers[MAX_BUFS];
++  gboolean buffer_dirty[MAX_BUFS];
+   int current_buffer;
+   gboolean consumer_active;
+   gboolean frame_clock_inhibited;
+   gboolean frame_pending;
++  gboolean buffer_ready_pending;
+   gboolean warned_sync_fallback;
++  gulong prepare_frame_handler_id;
++  gulong skipped_paint_handler_id;
+   int64_t pending_global_frame_counter;
+   int64_t pending_view_frame_counter;
+   unsigned int presentation_sequence;
+@@ -529,6 +533,22 @@ deactivate_consumer (MetaBackendAnland *backend)
+       g_clear_pointer (&backend->buffer_ready_source, g_source_unref);
+     }
+ 
++  if (backend->prepare_frame_handler_id || backend->skipped_paint_handler_id)
++    {
++      ClutterActor *stage = meta_backend_get_stage (META_BACKEND (backend));
++
++      if (stage)
++        {
++          g_clear_signal_handler (&backend->prepare_frame_handler_id, stage);
++          g_clear_signal_handler (&backend->skipped_paint_handler_id, stage);
++        }
++      else
++        {
++          backend->prepare_frame_handler_id = 0;
++          backend->skipped_paint_handler_id = 0;
++        }
++    }
++
+   if (backend->stage_view)
+     {
+       clutter_stage_view_set_present_func (
+@@ -547,11 +567,15 @@ deactivate_consumer (MetaBackendAnland *backend)
+     }
+ 
+   for (int i = 0; i < MAX_BUFS; i++)
+-    g_clear_object (&backend->buffer_framebuffers[i]);
++    {
++      g_clear_object (&backend->buffer_framebuffers[i]);
++      backend->buffer_dirty[i] = FALSE;
++    }
+ 
+   backend->consumer_active = FALSE;
+   backend->current_buffer = -1;
+   backend->frame_pending = FALSE;
++  backend->buffer_ready_pending = FALSE;
+   inhibit_frame_clock (backend);
+ }
+ 
+@@ -570,6 +594,18 @@ on_stage_view_present (ClutterStageView *stage_view,
+       meta_anland_transport_is_fallback (backend->transport))
+     return FALSE;
+ 
++  backend->buffer_ready_pending = FALSE;
++
++  if (clutter_stage_view_has_redraw_clip (stage_view))
++    {
++      for (int i = 0; i < MAX_BUFS; i++)
++        backend->buffer_dirty[i] = TRUE;
++    }
++  else if (backend->current_buffer >= 0 && backend->current_buffer < MAX_BUFS)
++    {
++      backend->buffer_dirty[backend->current_buffer] = FALSE;
++    }
++
+   framebuffer = clutter_stage_view_get_onscreen (stage_view);
+   cogl_context = cogl_framebuffer_get_context (framebuffer);
+   cogl_framebuffer_flush (framebuffer);
+@@ -601,6 +637,68 @@ on_stage_view_present (ClutterStageView *stage_view,
+   return TRUE;
+ }
+ 
++static void
++on_stage_prepare_frame (ClutterStage     *stage,
++                        ClutterStageView *stage_view,
++                        ClutterFrame     *frame,
++                        gpointer          user_data)
++{
++  MetaBackendAnland *backend = user_data;
++
++  if (!backend->consumer_active || !backend->transport ||
++      meta_anland_transport_is_fallback (backend->transport) ||
++      !backend->buffer_ready_pending ||
++      stage_view != CLUTTER_STAGE_VIEW (backend->stage_view) ||
++      backend->current_buffer < 0 || backend->current_buffer >= MAX_BUFS)
++    return;
++
++  if (clutter_stage_view_has_redraw_clip (stage_view))
++    {
++      /* Real scene damage occurred: mark every other ring buffer stale and
++       * promote this paint to an unclipped full-stage redraw so all imported
++       * dma-bufs stay faithfully in sync without partial-clip artifacts.
++       */
++      for (int i = 0; i < MAX_BUFS; i++)
++        {
++          if (i != backend->current_buffer)
++            backend->buffer_dirty[i] = TRUE;
++        }
++
++      clutter_stage_view_add_redraw_clip (stage_view, NULL);
++    }
++  else if (backend->buffer_dirty[backend->current_buffer])
++    {
++      /* Catch-up paint for a buffer that missed an earlier scene change.
++       * Other buffers are already up to date, so leave their flags alone.
++       */
++      clutter_stage_view_add_redraw_clip (stage_view, NULL);
++    }
++}
++
++static void
++on_stage_skipped_paint (ClutterStage     *stage,
++                        ClutterStageView *stage_view,
++                        ClutterFrame     *frame,
++                        gpointer          user_data)
++{
++  MetaBackendAnland *backend = user_data;
++
++  if (!backend->consumer_active || !backend->transport ||
++      meta_anland_transport_is_fallback (backend->transport) ||
++      !backend->buffer_ready_pending ||
++      stage_view != CLUTTER_STAGE_VIEW (backend->stage_view))
++    return;
++
++  /* Neither scene damage nor buffer catch-up needed a paint. Acknowledge the
++   * unchanged buffer without GPU work and pause the frame clock until the
++   * next consumer buffer-ready event.
++   */
++  backend->buffer_ready_pending = FALSE;
++  meta_anland_transport_set_render_fence (backend->transport, -1);
++  if (meta_anland_transport_notify_frame_done (backend->transport))
++    inhibit_frame_clock (backend);
++}
++
+ static gboolean
+ input_source_prepare (gpointer user_data)
+ {
+@@ -701,8 +799,7 @@ buffer_ready_source_dispatch (gpointer user_data)
+       backend->current_buffer = selected_buffer;
+     }
+ 
+-  clutter_stage_view_add_redraw_clip (CLUTTER_STAGE_VIEW (backend->stage_view),
+-                                      NULL);
++  backend->buffer_ready_pending = TRUE;
+   uninhibit_frame_clock (backend);
+   clutter_stage_view_schedule_update_now (CLUTTER_STAGE_VIEW (backend->stage_view));
+   return G_SOURCE_CONTINUE;
+@@ -818,10 +915,23 @@ activate_consumer (MetaBackendAnland *backend)
+     backend->buffer_framebuffers[i] = framebuffers[i];
+   backend->consumer_active = TRUE;
+   meta_anland_clipboard_set_transport (backend->clipboard, backend->transport);
++  for (int i = 0; i < MAX_BUFS; i++)
++    backend->buffer_dirty[i] = TRUE;
+   backend->current_buffer = -1;
++  backend->buffer_ready_pending = FALSE;
+   inhibit_frame_clock (backend);
+   clutter_stage_view_set_present_func (CLUTTER_STAGE_VIEW (backend->stage_view),
+                                        on_stage_view_present, backend);
++  {
++    ClutterActor *stage = meta_backend_get_stage (META_BACKEND (backend));
++
++    backend->prepare_frame_handler_id =
++      g_signal_connect_after (stage, "prepare-frame",
++                              G_CALLBACK (on_stage_prepare_frame), backend);
++    backend->skipped_paint_handler_id =
++      g_signal_connect (stage, "skipped-paint",
++                        G_CALLBACK (on_stage_skipped_paint), backend);
++  }
+   backend->buffer_ready_source = meta_create_fd_source (
+     buffer_ready_source_fd, "[mutter] Anland buffer ready",
+     buffer_ready_source_prepare, buffer_ready_source_dispatch, backend, NULL);
+-- 
+2.56.1
+
+
+--- a/src/backends/anland/meta-backend-anland.c
++++ b/src/backends/anland/meta-backend-anland.c
+@@ -66,6 +66,12 @@
+   gboolean frame_clock_inhibited;
+   gboolean frame_pending;
+   gboolean buffer_ready_pending;
++  unsigned int idle_frames;
++  unsigned int quiet_run;
++  unsigned int burst;
++  guint hold_timeout_id;
++  guint watchdog_id;
++  unsigned int failed_activations;
+   gboolean warned_sync_fallback;
+   gulong prepare_frame_handler_id;
+   gulong skipped_paint_handler_id;
+@@ -576,9 +582,58 @@
+   backend->current_buffer = -1;
+   backend->frame_pending = FALSE;
+   backend->buffer_ready_pending = FALSE;
++  backend->idle_frames = 0;
++  g_clear_handle_id (&backend->hold_timeout_id, g_source_remove);
+   inhibit_frame_clock (backend);
+ }
+ 
++/* DroidDesk: deactivate for a stage view rebuild which the consumer connection
++ * outlives. The consumer waits for a reply to a buffer whose buffer-ready event
++ * was already read. Without one it stops for 5 seconds and then reconnects.
++ */
++static void
++suspend_consumer (MetaBackendAnland *backend)
++{
++  gboolean reply = backend->buffer_ready_pending && backend->transport &&
++    !meta_anland_transport_is_fallback (backend->transport);
++
++  deactivate_consumer (backend);
++  if (reply)
++    {
++      meta_anland_transport_set_render_fence (backend->transport, -1);
++      meta_anland_transport_notify_frame_done (backend->transport);
++    }
++}
++
++/* DroidDesk: how long an unchanged buffer is kept before the consumer gets its
++ * reply. The consumer gives up after 5 seconds.
++ */
++#define ANLAND_HOLD_AFTER_FRAMES 240 /* 2 s at 120 Hz: the CPU stays fast while in use */
++#define ANLAND_BURST_FRAMES 4 /* fewer, such as a blinking cursor, are not activity */
++#define ANLAND_HOLD_MS 250
++
++static void
++acknowledge_unchanged_buffer (MetaBackendAnland *backend)
++{
++  backend->buffer_ready_pending = FALSE;
++  meta_anland_transport_set_render_fence (backend->transport, -1);
++  if (meta_anland_transport_notify_frame_done (backend->transport))
++    inhibit_frame_clock (backend);
++}
++
++static gboolean
++on_hold_timeout (gpointer user_data)
++{
++  MetaBackendAnland *backend = user_data;
++
++  backend->hold_timeout_id = 0;
++  if (backend->consumer_active && backend->transport &&
++      !meta_anland_transport_is_fallback (backend->transport) &&
++      backend->buffer_ready_pending)
++    acknowledge_unchanged_buffer (backend);
++  return G_SOURCE_REMOVE;
++}
++
+ static gboolean
+ on_stage_view_present (ClutterStageView *stage_view,
+                        ClutterFrame     *frame,
+@@ -595,6 +650,10 @@
+     return FALSE;
+ 
+   backend->buffer_ready_pending = FALSE;
++  backend->quiet_run = 0;
++  if (++backend->burst >= ANLAND_BURST_FRAMES)
++    backend->idle_frames = 0;
++  g_clear_handle_id (&backend->hold_timeout_id, g_source_remove);
+ 
+   if (clutter_stage_view_has_redraw_clip (stage_view))
+     {
+@@ -692,11 +751,23 @@
+   /* Neither scene damage nor buffer catch-up needed a paint. Acknowledge the
+    * unchanged buffer without GPU work and pause the frame clock until the
+    * next consumer buffer-ready event.
++   *
++   * DroidDesk: after some of these in a row, keep the buffer for a while and
++   * leave the frame clock running. The next change paints into it at once.
+    */
+-  backend->buffer_ready_pending = FALSE;
+-  meta_anland_transport_set_render_fence (backend->transport, -1);
+-  if (meta_anland_transport_notify_frame_done (backend->transport))
+-    inhibit_frame_clock (backend);
++  if (backend->idle_frames < ANLAND_HOLD_AFTER_FRAMES)
++    {
++      backend->idle_frames++;
++      if (++backend->quiet_run >= 12)
++        backend->burst = 0;
++      acknowledge_unchanged_buffer (backend);
++    }
++  else if (!backend->hold_timeout_id)
++    {
++      backend->burst = 0;
++      backend->hold_timeout_id = g_timeout_add (ANLAND_HOLD_MS, on_hold_timeout,
++                                                backend);
++    }
+ }
+ 
+ static gboolean
+@@ -990,7 +1061,7 @@
+     return;
+ 
+   backend->screen_info.refresh = refresh_mhz;
+-  deactivate_consumer (backend);
++  suspend_consumer (backend);
+   if (!update_virtual_monitor (backend, NULL))
+     {
+       clear_transport (backend);
+@@ -1000,6 +1071,17 @@
+   schedule_reconnect (backend);
+ }
+ 
++/* DroidDesk: a consumer must be active or a reconnection must be on its way */
++static gboolean
++watchdog_cb (gpointer user_data)
++{
++  MetaBackendAnland *backend = user_data;
++
++  if (!backend->consumer_active && !backend->reconnect_source_id)
++    schedule_reconnect (backend);
++  return G_SOURCE_CONTINUE;
++}
++
+ static gboolean
+ reconnect_cb (gpointer user_data)
+ {
+@@ -1025,7 +1107,19 @@
+     {
+     case META_ANLAND_TRANSPORT_PICKUP_READY:
+       if (!activate_consumer (backend))
+-        return G_SOURCE_CONTINUE;
++        {
++          /* DroidDesk: two screen changes at the same time can leave the
++           * monitor at the older size. Start over instead of waiting forever.
++           */
++          if (++backend->failed_activations >= 10)
++            {
++              backend->failed_activations = 0;
++              backend->screen_info.width = 0;
++              meta_anland_transport_enter_fallback (backend->transport);
++            }
++          return G_SOURCE_CONTINUE;
++        }
++      backend->failed_activations = 0;
+       backend->reconnect_source_id = 0;
+       return G_SOURCE_REMOVE;
+     case META_ANLAND_TRANSPORT_PICKUP_NO_CONSUMER:
+@@ -1084,7 +1178,7 @@
+   gboolean had_stage_view = backend_anland->stage_view != NULL;
+ 
+   if (backend_anland->consumer_active)
+-    deactivate_consumer (backend_anland);
++    suspend_consumer (backend_anland);
+   release_stage_view (backend_anland);
+ 
+   parent_class->update_stage (backend);
+@@ -1125,6 +1219,7 @@
+   MetaBackendAnland *backend = META_BACKEND_ANLAND (object);
+ 
+   g_clear_handle_id (&backend->reconnect_source_id, g_source_remove);
++  g_clear_handle_id (&backend->watchdog_id, g_source_remove);
+   clear_transport (backend);
+   uninhibit_frame_clock (backend);
+   g_clear_pointer (&backend->audio, meta_anland_audio_free);
+@@ -1173,5 +1268,6 @@
+     return FALSE;
+ 
+   schedule_reconnect (backend);
++  backend->watchdog_id = g_timeout_add_seconds (2, watchdog_cb, backend);
+   return TRUE;
+ }
