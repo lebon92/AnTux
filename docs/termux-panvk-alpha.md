@@ -15,9 +15,19 @@ MC12), Android 17, Termux 0.118.3, Termux Mesa 26.3.3, Termux:X11 at 120 Hz.
 | Window compositing | on | on |
 | Firefox pages | GPU (`MOZ_WEBRENDER=1`) | Firefox decides |
 | Ubuntu (`[P]`) apps | mali-panvk for Ubuntu | software rendering |
-| VNC session | software rendering | Turnip + Zink |
 
 xfwm4 draws its effects through the X server, on both kinds of device. Apps draw with OpenGL or Vulkan on the GPU.
+
+## Install
+
+In Termux, with the desktop stopped:
+
+```bash
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v1.3.1-lebon92.10-alpha.2/termux-linux-setup.sh -o setup.sh
+bash setup.sh
+```
+
+The setup script of the stable release turns the CPU desktop back on, so use this one for updates too.
 
 ## Use
 
@@ -130,4 +140,3 @@ Started from the XFCE panel's environment, without `gpu-run` or extra options:
 
 - Daily use for a while, including suspend, long sessions and heat.
 - A second MediaTek Mali device.
-- LXQt, MATE and KDE Plasma: only XFCE has been tested. KDE's own compositor uses OpenGL much more than xfwm4.

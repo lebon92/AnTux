@@ -6,8 +6,8 @@ DroidDesk is free software licensed under the GNU General Public License,
 version 3 only. See [LICENSE](LICENSE).
 
 This repository (`lebon92/DroidDesk`) is a script-focused fork of
-`orailnoor/DroidDesk` providing Termux + Termux:X11 + Ubuntu PRoot setup,
-uninstall, and display-bridge scripts. It does not distribute Android APKs or
+`orailnoor/DroidDesk` providing Termux + Termux:X11 + Ubuntu PRoot setup
+and uninstall scripts. It does not distribute Android APKs or
 bundled third-party binaries.
 
 The setup scripts configure repositories and let the device owner install

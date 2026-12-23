@@ -6,6 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v1.3.1-lebon92.10-alpha.2] - 2026-12-23
+
+Alpha pre-release from `alpha/termux-panvk`. DroidDesk now concentrates on one desktop, XFCE4. The stable version stays `v1.3.1-lebon92.9`.
+
+### Removed
+- **LXQt, MATE and KDE Plasma**, with their packages, launchers, shortcuts and settings. The setup still asks for the desktop; XFCE4 is the only choice.
+- **Generated wallpaper** and `WALLPAPER_URL`. XFCE shows its default wallpaper. Before, the picture changed a few seconds after the first start.
+- **VNC**: the setup question, `start-vnc.sh` and `DROIDDESK_SKIP_VNC`.
+- **Raspberry Pi Zero monitor bridge** (`pi-launch_phone.sh`). USB-C monitors work as before.
+
+### Changed
+- Running the setup again keeps a wallpaper you chose in XFCE. Before, it was replaced each time.
+
+### Fixed
+- **The desktop sometimes closed right after starting** with `Cannot open display`. The display server restarted whenever its last client left, which also lost the keyboard layout and DPI set by `start-x11.sh`.
+- The message "Desktop started without the GPU" no longer appears in a later session that does use the GPU.
+
+### Upgrading
+- The setup and the uninstaller no longer remove what older versions installed for the other desktops or VNC. Remove those packages with `pkg uninstall`, and VNC files with `rm -rf ~/start-vnc.sh ~/.vnc`.
+
+### Unchanged
+- The Mali GPU driver and `termux-panvk` are those of `v1.3.1-lebon92.10-alpha.1`.
+
+---
+
 ## [v1.3.1-lebon92.10-alpha.1] - 2026-12-23
 
 Alpha pre-release from `alpha/termux-panvk`. The stable version stays `v1.3.1-lebon92.9`.
@@ -293,6 +318,7 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v1.3.1-lebon92.10-alpha.2]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.10-alpha.1...v1.3.1-lebon92.10-alpha.2
 [v1.3.1-lebon92.10-alpha.1]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.9...v1.3.1-lebon92.10-alpha.1
 [v1.3.1-lebon92.9]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.8...v1.3.1-lebon92.9
 [v1.3.1-lebon92.8]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.7...v1.3.1-lebon92.8

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run DroidDesk's generated scripts in throwaway folders, without Termux, Ubuntu or a GPU:
-# app menu sync, mali-panvk rollback and Mali-G615 guard, display profile, uninstaller.
+# desktop question, XFCE settings, app menu sync, mali-panvk rollback and Mali-G615 guard, display profile, uninstaller.
 # Usage: bash tests/sandbox-tests.sh
 set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -14,6 +14,32 @@ has() { if grep -qF -- "$2" <<< "$3"; then ok "$1"; else bad "$1: missing '$2' i
 hasnt() { if grep -qF -- "$2" <<< "$3"; then bad "$1: unexpected '$2' in: $3"; else ok "$1"; fi; }
 same() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: expected '$2', got '$3'"; fi; }
 embedded() { awk -v s="<< '$1'" -v e="$1" 'f && $0 == e { exit } f { print } index($0, s) { f = 1 }' "$SETUP"; }
+
+# ---- desktop question, XFCE settings and wallpaper ----
+test_desktop() {
+    local d="$W/d" lib="$W/d/lib.sh" out xml c; mkdir -p "$d/bin" "$d/home"; sed '$d' "$SETUP" > "$lib"
+    xml="$d/home/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
+    # A terminal is needed for the question to appear
+    if command -v script >/dev/null 2>&1; then
+        out=$(printf '2\n\n' | HOME="$d/home" LIB="$lib" script -qec 'bash -c ". \"\$LIB\"; select_desktop; echo \"desktop=\$DE_NAME\""' /dev/null 2>&1)
+        has "the desktop question is asked" "Select desktop environment" "$out"
+        has "only XFCE4 is accepted" "Invalid selection '2'" "$out"
+        has "Enter picks XFCE4" "desktop=XFCE4" "$out"
+    fi
+    theme() { HOME="$d/home" TMPDIR="$d" bash -c '. "$1"; GPU_DRIVER=mali_virgl; UI_PROFILE=large_tablet; XFCE_DPI=144; DESKTOP_ICON_SIZE=80; step_theme' _ "$lib" >/dev/null 2>&1 || bad "step_theme exit code"; }
+    theme
+    hasnt "no wallpaper is set" "backdrop" "$(cat "$xml")"
+    has "desktop icons are scaled" 'name="icon-size" type="uint" value="80"' "$(cat "$xml")"
+    echo "<last-image $d/home/.config/linux-wallpaper.jpg/>" > "$xml"; touch "$d/home/.config/linux-wallpaper.jpg"; theme
+    same "wallpaper of older versions is removed" "0 none" "$(grep -c linux-wallpaper "$xml") $([ -e "$d/home/.config/linux-wallpaper.jpg" ] || echo none)"
+    echo "<last-image own.jpg/>" > "$xml"; theme
+    same "own wallpaper is kept" "<last-image own.jpg/>" "$(cat "$xml")"
+    printf '#!/bin/bash\necho "$*" >> "%s/calls"\n' "$d" > "$d/bin/xfconf-query"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/sleep"
+    for c in xfce4-panel xfdesktop setxkbmap; do cp "$d/bin/sleep" "$d/bin/$c"; done; chmod +x "$d/bin"/*
+    HOME="$d/home" PATH="$d/bin:$PATH" bash "$d/home/.config/xfce-first-run.sh" || bad "first-run script exit code"
+    has "first start sets the panel" "/panels/panel-1/size" "$(cat "$d/calls")"
+    hasnt "first start leaves the wallpaper alone" "backdrop" "$(cat "$d/calls")"
+}
 
 # ---- proot-menu-sync.sh ----
 test_menu_sync() {
@@ -103,7 +129,7 @@ test_uninstall() {
     local home="$W/u/home" prefix="$W/u/usr" c icons x
     icons="$home/.local/share/icons/hicolor"; x="$home/.Xresources"
     mkdir -p "$prefix/bin" "$prefix/tmp/runtime-0" "$home/.config/gtk-3.0" "$home/.local/share/proot-wrappers" "$icons/48x48/apps" "$icons/64x64/apps"
-    for c in pkill pgrep vncserver xfconf-query xrdb termux-wake-unlock; do
+    for c in pkill pgrep xfconf-query xrdb termux-wake-unlock; do
         printf '#!/bin/sh\nexit 1\n' > "$prefix/bin/$c"; chmod +x "$prefix/bin/$c"
     done
     embedded DPPROFEOF > "$W/u/dp.sh"
@@ -122,7 +148,6 @@ Xft.dpi: 144" "$(cat "$x")"
     echo a > "$icons/48x48/apps/synced.png"; echo b > "$icons/64x64/apps/own.png"; echo keep > "$home/keep.txt"
     printf '48x48/apps/synced.png\n48x48/apps/../../../../../../../keep.txt\n' > "$home/.local/share/proot-wrappers/.synced-icons"
     printf '[Default Applications]\napplication/x-ica=proot-wfica.desktop\ntext/plain=mousepad.desktop\n' > "$home/.config/mimeapps.list"
-    printf '[Settings]\ngtk-application-prefer-dark-theme=1\ngtk-theme-name=Adwaita-dark\n' > "$home/.config/gtk-3.0/settings.ini"
     touch "$prefix/tmp/proot-mpv.log" "$prefix/tmp/virgl.log" "$prefix/tmp/other.log"
     run "$REPO/uninstall-droiddesk.sh" --yes
     same "uninstaller leaves only the user's files" "home/.Xresources
@@ -180,6 +205,7 @@ E
     unset FAKE_GPU FAKE_SOC FAKE_REASON
 }
 
+test_desktop
 test_menu_sync
 test_mali_panvk
 test_termux_panvk

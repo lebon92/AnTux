@@ -95,7 +95,7 @@ else
     echo -e "${WHITE}This will stop any active Linux desktop session and remove:${NC}"
     echo "  - DroidDesk launcher scripts (~/start-x11.sh, ~/start-proot.sh, ~/stop-linux.sh, etc.)"
     echo "  - Desktop shortcuts (~/Desktop/*.desktop) and Termux:Widget shortcuts (~/.shortcuts/)"
-    echo "  - DroidDesk configs, wallpaper, PRoot app menu bridge, and setup log"
+    echo "  - DroidDesk configs, PRoot app menu bridge, and setup log"
     echo ""
 
     read -r -p "Proceed with uninstalling DroidDesk? (y/N): " CONFIRM
@@ -133,7 +133,7 @@ else
     fi
 
     if [ -z "$REMOVE_PACKAGES" ]; then
-        read -r -p "Also uninstall Termux desktop/GUI packages (DE, Termux-X11, Firefox, VS Code, PRoot)? (y/N): " ANS_PKGS
+        read -r -p "Also uninstall Termux desktop/GUI packages (XFCE4, Termux-X11, Firefox, VS Code, PRoot)? (y/N): " ANS_PKGS
         if [[ "${ANS_PKGS:-N}" =~ ^[Yy]$ ]]; then
             REMOVE_PACKAGES="yes"
         else
@@ -153,12 +153,10 @@ else
     pkill -TERM -f "$PROOT_PATTERN" 2>/dev/null || true
     sleep 0.3
     pkill -9 -f "$PROOT_PATTERN" 2>/dev/null || true
-    vncserver -kill :1 2>/dev/null || true
-    pkill -9 -f '^([^ ]*/)?(termux-x11|virgl_test_server_android|Xvnc|pulseaudio)( |$)' 2>/dev/null || true
-    pkill -9 -f '^([^ ]*/)?(xfce4-session|xfwm4|xfdesktop|lxqt-session|openbox|mate-session|marco|startplasma-x11|plasmashell|kwin_x11)( |$)' 2>/dev/null || true
+    pkill -9 -f '^([^ ]*/)?(termux-x11|virgl_test_server_android|pulseaudio)( |$)' 2>/dev/null || true
+    pkill -9 -f '^([^ ]*/)?(xfce4-session|xfwm4|xfdesktop)( |$)' 2>/dev/null || true
     pkill -9 -f '^([^ ]*/)?dbus-daemon( |$)' 2>/dev/null || true
     rm -f "$TERMUX_TMP/.X0-lock" "$TERMUX_TMP/.X11-unix/X0" \
-          "$TERMUX_TMP/.X1-lock" "$TERMUX_TMP/.X11-unix/X1" \
           "$TERMUX_TMP/.virgl_test" "$TERMUX_TMP"/.xfsm-ICE-* 2>/dev/null || true
     command -v termux-wake-unlock >/dev/null 2>&1 && termux-wake-unlock >/dev/null 2>&1 || true
 fi
@@ -211,7 +209,6 @@ fi
 
 rm -rf \
     "$HOME/start-x11.sh" \
-    "$HOME/start-vnc.sh" \
     "$HOME/start-proot.sh" \
     "$HOME/proot-menu-sync.sh" \
     "$HOME/stop-linux.sh" \
@@ -248,7 +245,6 @@ rm -rf \
     "$HOME/.config/autostart/xfce-first-run.desktop" \
     "$HOME/.config/autostart/xfce4-power-manager.desktop" \
     "$HOME/.config/fontconfig/conf.d/60-droiddesk-monospace.conf" \
-    "$HOME/.vnc" \
     2>/dev/null || true
 
 if [ "$RESET_XFCE" = "yes" ] && [ -d "$HOME/.config/xfce4" ]; then
@@ -269,12 +265,6 @@ if [ -f "$HOME/.Xresources" ]; then
     else
         sed -i '/^! DroidDesk display profile$/,/^Xft\.dpi:/d' "$HOME/.Xresources"
     fi
-fi
-
-# GTK dark theme preference written for LXQt/MATE/KDE, only if unchanged
-if [ -f "$HOME/.config/gtk-3.0/settings.ini" ] && \
-   [ "$(cat "$HOME/.config/gtk-3.0/settings.ini")" = "$(printf '[Settings]\ngtk-application-prefer-dark-theme=1\ngtk-theme-name=Adwaita-dark')" ]; then
-    rm -f "$HOME/.config/gtk-3.0/settings.ini"
 fi
 
 # File associations for Citrix .ica files; other associations stay
@@ -334,11 +324,8 @@ if [ "$REMOVE_PACKAGES" = "yes" ]; then
     if command -v dpkg-query >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
         PKGS_TO_REMOVE=$(dpkg-query -W -f='${Status}\t${Package}\n' \
             xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter thunar mousepad \
-            lxqt qterminal pcmanfm-qt featherpad \
-            mate mate-tweak mate-terminal \
-            plasma-desktop konsole dolphin systemsettings \
             termux-x11-nightly virglrenderer-android angle-android mesa-demos \
-            firefox code-oss tigervnc proot-distro proot 2>/dev/null \
+            firefox code-oss proot-distro proot 2>/dev/null \
             | awk -F'\t' '$1 ~ /installed$/ {print $2}')
         if [ -n "$PKGS_TO_REMOVE" ]; then
             echo "  [*] Removing: $PKGS_TO_REMOVE"

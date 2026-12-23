@@ -20,7 +20,7 @@ jobs:
 
       - name: Verify executable permissions on shell scripts
         run: |
-          for script in termux-linux-setup.sh uninstall-droiddesk.sh pi-launch_phone.sh scripts/build-mali-panvk.sh scripts/build-mali-panvk-termux.sh tests/sandbox-tests.sh; do
+          for script in termux-linux-setup.sh uninstall-droiddesk.sh scripts/build-mali-panvk.sh scripts/build-mali-panvk-termux.sh tests/sandbox-tests.sh; do
             test -x "$script" || { echo "Missing +x permission on $script"; exit 1; }
           done
 
@@ -28,7 +28,6 @@ jobs:
         run: |
           bash -n termux-linux-setup.sh
           bash -n uninstall-droiddesk.sh
-          bash -n pi-launch_phone.sh
           bash -n scripts/build-mali-panvk.sh
           bash -n scripts/build-mali-panvk-termux.sh
           bash -n tests/sandbox-tests.sh
@@ -61,7 +60,7 @@ jobs:
 
       - name: ShellCheck (root & embedded scripts)
         run: |
-          shellcheck -s bash -S error termux-linux-setup.sh uninstall-droiddesk.sh pi-launch_phone.sh
+          shellcheck -s bash -S error termux-linux-setup.sh uninstall-droiddesk.sh
           shellcheck -s bash -S warning scripts/build-mali-panvk.sh scripts/build-mali-panvk-termux.sh tests/sandbox-tests.sh
           python3 - << 'PYEOF'
           import subprocess
@@ -125,18 +124,17 @@ jobs:
               assert "--uninstall" in out and "DESKTOP_ENV" in out
               assert not os.path.exists(os.path.join(h_help, "droiddesk-setup.log"))
 
-              # 2. DESKTOP_ENV selection across all 4 DEs
-              for val, expected in [(None, "1|XFCE4"), ("xfce4", "1|XFCE4"), ("lxqt", "2|LXQt"), ("mate", "3|MATE"), ("kde", "4|KDE Plasma")]:
+              # 2. DESKTOP_ENV: XFCE4 is the only desktop, anything else falls back to it
+              for val in [None, "xfce4", "XFCE", "1", "2", "other"]:
                   env = env_h.copy()
-                  if val is None:
-                      env.pop("DESKTOP_ENV", None)
-                  else:
+                  env.pop("DESKTOP_ENV", None)
+                  if val is not None:
                       env["DESKTOP_ENV"] = val
                   res = subprocess.check_output(
-                      ["bash", "-c", f'source "{lib}"; select_desktop >/dev/null; echo "$DE_CHOICE|$DE_NAME"'],
+                      ["bash", "-c", f'source "{lib}"; select_desktop >/dev/null; echo "$DE_NAME"'],
                       env=env, stdin=subprocess.DEVNULL, text=True
                   ).strip()
-                  assert res == expected, f"{val!r} -> {res!r} != {expected!r}"
+                  assert res == "XFCE4", f"{val!r} -> {res!r}"
 
               # 3. step_theme + xfce-first-run.sh shared CSS helper
               th = tempfile.mkdtemp(dir=tmp)
@@ -162,27 +160,7 @@ jobs:
               css_after = open(os.path.join(th, ".config/gtk-3.0/gtk.css")).read()
               assert "profile: tablet, live: 2184x1968" in css_after
 
-              # 4. pi-launch_phone.sh prefers usb0 over wlan0
-              pfb = tempfile.mkdtemp(dir=tmp)
-              open(os.path.join(pfb, "ip"), "w").write('''#!/bin/sh
-          if [ "$1" = "-o" ] && [ "$2" = "link" ]; then
-              printf "1: lo: <LOOPBACK>\\n2: wlan0: <BROADCAST>\\n3: usb0: <BROADCAST>\\n"
-          elif [ "$1" = "-4" ] && [ "$2" = "route" ] && [ "$3" = "show" ] && [ "$4" = "dev" ] && [ "$5" = "usb0" ]; then
-              echo "default via 192.168.42.129 proto dhcp metric 202"
-          elif [ "$1" = "-4" ] && [ "$2" = "route" ] && [ "$3" = "show" ] && [ "$4" = "default" ]; then
-              echo "default via 192.168.1.1 dev wlan0 metric 100"
-          fi
-          ''')
-              os.chmod(os.path.join(pfb, "ip"), 0o755)
-              env_p = os.environ.copy()
-              env_p["PATH"] = pfb + ":" + env_p["PATH"]
-              pi_src = open("pi-launch_phone.sh").read()
-              s = pi_src.index("detect_phone_ip()")
-              e = pi_src.index("\n}\n", s) + 3
-              ip_out = subprocess.check_output(["bash", "-c", pi_src[s:e] + "\ndetect_phone_ip\n"], env=env_p, text=True).strip()
-              assert ip_out == "192.168.42.129", f"Expected 192.168.42.129, got {ip_out!r}"
-
-              # 5. mali-panvk, gpu-env.sh, gpu-run, and xdg-open unit tests
+              # 4. mali-panvk, gpu-env.sh, gpu-run, and xdg-open unit tests
               def embedded(start, end):
                   i1 = src.index(start) + len(start)
                   return src[i1:src.index(end, i1)] + "\n"
