@@ -2674,7 +2674,7 @@ apt-get "${O[@]}" install -y --no-install-recommends \
     sudo procps dbus dbus-x11 tzdata xdg-user-dirs mesa-utils libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libgles2 libvulkan1 mesa-vulkan-drivers \
     gnome-shell gnome-shell-ubuntu-extensions gir1.2-dbusmenu-glib-0.4 gir1.2-dbusmenu-gtk3-0.4 gnome-session ubuntu-settings gnome-settings-daemon gnome-control-center \
     yaru-theme-gnome-shell yaru-theme-gtk yaru-theme-icon yaru-theme-sound ubuntu-wallpapers fonts-ubuntu fonts-noto-color-emoji \
-    nautilus gnome-text-editor gnome-system-monitor ptyxis firefox pulseaudio-utils
+    nautilus gnome-text-editor ptyxis htop firefox pulseaudio-utils
 cd "$(dirname "$0")"
 apt-get "${O[@]}" install -y --allow-downgrades ./libmutter-18-0_*.deb ./mutter-common_*.deb ./mutter-common-bin_*.deb ./gir1.2-mutter-18_*.deb ./xwayland.deb
 apt-mark hold libmutter-18-0 mutter-common mutter-common-bin gir1.2-mutter-18 xwayland

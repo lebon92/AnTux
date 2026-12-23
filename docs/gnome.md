@@ -46,6 +46,7 @@ Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 
 | Frames per second (overview, app grid, moving a window) | 100-119 | 14-22 (idle) |
 | CPU use of GNOME Shell when idle, 100% = one core | 42% | 262% |
 | Firefox, heavy WebGL 2 shader | 20 FPS | 4 FPS |
+| Firefox, WebGL Aquarium with 500 fish and four other apps open | 21 FPS | not measured |
 
 Opening the overview or the app grid can pause for up to 0.12 s. Touch, keyboard, sound, `sudo`, Files, Text Editor,
 Terminal, Settings and Firefox work.
@@ -55,6 +56,8 @@ Terminal, Settings and Firefox work.
 - GNOME redraws the whole screen 120 times a second, also when nothing changes. This costs battery, and 3D apps get
   less of the GPU: glmark2 scores 119, about 259 on XFCE4.
 - X11 apps run through Xwayland without the GPU.
+- GNOME System Monitor doesn't start, because Android blocks `/proc/cgroups`. `htop` works.
+- GNOME Shell uses 0.5 to 1 GB of memory.
 - No lock screen, log-out, suspend, network, Bluetooth or battery information: these need systemd services.
 - Apps from Termux and from XFCE4's Ubuntu are not in GNOME's menu.
 - If the Anland app shows "Not connected", stop GNOME, close the app and start again.
