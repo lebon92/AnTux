@@ -2657,7 +2657,7 @@ Type=Application
 Name=Ubuntu Terminal
 Comment=Open a terminal in GNOME's Ubuntu (PRoot)
 Exec=/usr/local/bin/droiddesk-open ubuntu
-Icon=distributor-logo
+Icon=org.gnome.Ptyxis
 StartupWMClass=droiddesk-ubuntu
 Keywords=shell;prompt;command;proot;
 E
