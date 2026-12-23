@@ -3175,6 +3175,26 @@ xfNPUy5xRN5iPWr9+PnvkX9G5EFWzpsOHR3Sv0Br0iPOCdZhMV+Z9+aFX+7HPxMX5wrzSPj5fGMd6Eu3
 fvynwv9xLK2vu9qP/4JedUac45u11uudFfoq+fU1+fmc3661Hk/639DaZ8T5tUP+LTt9rmfFd/Cenp/rN+jc36ib+FaH8deFn/837JI/a7f3fxB+Pj+qlCmOen7m
 E5Wxf4/8e+Qf7+D/QuNPiHL2X7Va5y/Wr2bsVZmXc7ZpMdbh+29+9mbmyP/dap8/fwORAnVEYAgBAA==
 B
+    # Keeps Termux's sound server from freezing (start_audio loads it). Source: docs/gnome-aaudio-close.c
+    write_helper aaudio-close.so << 'B'
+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
+B
     # Programs that use ALSA: Ubuntu sends them to PipeWire, which doesn't run in PRoot. Not over a file of the user.
     if [ -e "$ROOT/usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_pulse.so" ] && { [ ! -e "$ROOT/etc/asound.conf" ] || grep -q DroidDesk "$ROOT/etc/asound.conf"; }; then
         printf '# DroidDesk, GNOME: play through the sound server in Termux\npcm.!default { type pulse }\nctl.!default { type pulse }\n' > "$ROOT/etc/asound.conf"
@@ -3381,12 +3401,12 @@ E
 
 # GNOME starts the sound server with settings of its own: Termux's defaults (default.pa) also load an older Android output
 # (OpenSL ES, 44.1 kHz), and that one would play everything. No default.pa is changed: XFCE4 and other uses keep theirs.
-# The server sometimes freezes in its Android output. It then ignores a normal stop and every program that asks it
-# something waits, so each start is checked and the last try goes without that output.
+# The server could freeze when it closes its Android output: aaudio-close.so prevents that. A frozen one ignores a normal stop,
+# and every program that asks it something waits. So each start is checked and the last try goes without that output.
 stop_audio() { pkill -9 -x pulseaudio 2>/dev/null; }
 
 start_audio() {
-    local output pa="$TMP/droiddesk-gnome.pa"
+    local output pa="$TMP/droiddesk-gnome.pa" fix="$ROOT/usr/local/lib/droiddesk/aaudio-close.so"
     unset PULSE_SERVER  # with it, as in GNOME's Termux Terminal, the server refuses to start
     for output in aaudio aaudio sles none; do
         stop_audio
@@ -3397,7 +3417,8 @@ start_audio() {
             echo "load-module module-native-protocol-unix"
             echo "load-module module-native-protocol-tcp listen=127.0.0.1 auth-ip-acl=127.0.0.1 auth-anonymous=1"
         } > "$pa"
-        timeout 8 pulseaudio --start --exit-idle-time=-1 -n --file="$pa"
+        (   [ ! -s "$fix" ] || export LD_PRELOAD="$fix${LD_PRELOAD:+:$LD_PRELOAD}"
+            exec timeout 8 pulseaudio --start --exit-idle-time=-1 -n --file="$pa" )
         timeout 3 pactl info && { [ "$output" = none ] && break; return 0; }
     done >/dev/null 2>&1
     echo "[*] Sound is not available: the sound server doesn't answer."

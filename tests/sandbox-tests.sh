@@ -102,6 +102,7 @@ test_gnome() {
     # Files for GNOME's Ubuntu
     mkdir -p "$root/ubuntu/rootfs/etc"; dg update >/dev/null; local g="$root/ubuntu/rootfs/usr/local" x="$root/ubuntu/rootfs/etc/chromium.d/droiddesk-gnome"
     same "GNOME: the helpers are complete" "7f454c46 6465780a" "$(head -c 4 "$g/lib/droiddesk/gldirect.so" | od -An -tx1 | tr -d ' \n') $(head -c 4 "$g/share/droiddesk/window.dex" | od -An -tx1 | tr -d ' \n')"
+    same "GNOME: the sound server's helper is complete" "7f454c46" "$(head -c 4 "$g/lib/droiddesk/aaudio-close.so" | od -An -tx1 | tr -d ' \n')"
     same "GNOME: Chromium's GPU helper is complete" "7f454c46" "$(head -c 4 "$g/lib/droiddesk/gbmheap.so" | od -An -tx1 | tr -d ' \n')"
     same "GNOME: ALSA stays as it is without its PulseAudio plugin" "no" "$([ -e "$root/ubuntu/rootfs/etc/asound.conf" ] && echo yes || echo no)"
     mkdir -p "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/alsa-lib"; touch "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_pulse.so"
@@ -124,8 +125,9 @@ test_gnome() {
     dg update >/dev/null; same "GNOME: the window manager is installed" "lib hash" "$(cat "$g/lib/droiddesk/mutter/libmutter-18.so.0") $(cat "$g/lib/droiddesk/mutter/for")"
     rm "$d/q.tgz"; hasnt "GNOME: and not downloaded again" "could not be" "$(dg update)"; rm "$d/bin/curl"; rm -rf "$g/lib/droiddesk/mutter"
     # Sound: GNOME's own settings with Android's current output, never Termux's default.pa
-    printf '#!/bin/bash\n[ -z "${PULSE_SERVER:-}" ] || exit 1\nfor a in "$@"; do case "$a" in --file=*) cp "${a#--file=}" "%s/pa" ;; esac; done\necho "pulseaudio $*" >> "%s/calls"\n' "$d" "$d" > "$d/bin/pulseaudio"
+    printf '#!/bin/bash\n[ -z "${PULSE_SERVER:-}" ] || exit 1\necho "preload=${LD_PRELOAD:-none}" >> "%s/calls"\nfor a in "$@"; do case "$a" in --file=*) cp "${a#--file=}" "%s/pa" ;; esac; done\necho "pulseaudio $*" >> "%s/calls"\n' "$d" "$d" "$d" > "$d/bin/pulseaudio"
     : > "$d/calls"; PULSE_SERVER=127.0.0.1 dg sound >/dev/null; has "GNOME: sound without Termux's defaults" "pulseaudio --start --exit-idle-time=-1 -n --file=" "$(cat "$d/calls")"
+    has "GNOME: and with the protection against freezing" "preload=$g/lib/droiddesk/aaudio-close.so" "$(cat "$d/calls")"
     has "GNOME: sound goes to Android's current output" "module-aaudio-sink" "$(cat "$d/pa")"; hasnt "GNOME: and not to the old one" "sles" "$(cat "$d/pa")"
     has "GNOME: sound is for this device only" "listen=127.0.0.1 auth-ip-acl=127.0.0.1" "$(cat "$d/pa")"
     printf '#!/bin/bash\nexit 1\n' > "$d/bin/pactl"; has "GNOME: no sound server is said" "Sound is not available" "$(dg sound)"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/pactl"

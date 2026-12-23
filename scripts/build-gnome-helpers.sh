@@ -1,8 +1,9 @@
 #!/bin/bash
-# DroidDesk: build GNOME's three small helpers from their sources and compare them with the ones inside the setup.
+# DroidDesk: build GNOME's four small helpers from their sources and compare them with the ones inside the setup.
 #
 #   gldirect.so  docs/gnome-gldirect.c   lets OpenGL apps show their pictures     needs: arm64 Ubuntu 26.04 with gcc, libc6-dev,
 #   gbmheap.so   docs/gnome-gbmheap.c    lets Chromium draw its pages on the GPU         libgbm-dev and libdrm-dev
+#   aaudio-close.so  docs/gnome-aaudio-close.c   keeps the sound server from freezing   needs: Termux itself, with clang (21.1.8)
 #   window.dex   docs/TermuxWindow.java  small Termux window for the fast cores   needs: JDK 21, and ANDROID_HOME with
 #                                                                                 build-tools 36.1.0 and platform android-36.1
 # Usage: build-gnome-helpers.sh [output folder]      A helper whose tools are missing is skipped.
@@ -12,7 +13,7 @@ set -euo pipefail
 
 TOP="$(cd "$(dirname "$0")/.." && pwd)"
 SETUP="$TOP/termux-linux-setup.sh"
-OUT="${1:-/tmp/droiddesk-helpers}"
+OUT="${1:-${TMPDIR:-/tmp}/droiddesk-helpers}"
 mkdir -p "$OUT"; cd "$OUT"
 built=0 differs=0
 
@@ -24,7 +25,14 @@ compare() { # name, embedded file
     else differs=1; echo "[!] $1: differs from the setup. New text: $OUT/$1.b64"; fi
 }
 
-if [ "$(uname -m)" = aarch64 ] && command -v gcc >/dev/null; then
+if [ "$(uname -o)" = Android ]; then
+    command -v clang >/dev/null || { echo "[-] pkg install clang llvm" >&2; exit 2; }
+    clang -shared -fPIC -O2 -Wall -Wextra -Wl,--build-id=none -o aaudio-close.so "$TOP/docs/gnome-aaudio-close.c"
+    llvm-strip aaudio-close.so
+    gzip -9nc aaudio-close.so | base64 -w 124 > aaudio-close.so.b64
+    embedded "write_helper aaudio-close.so" | gzip -dc > setup-aaudio-close.so
+    compare aaudio-close.so setup-aaudio-close.so
+elif [ "$(uname -m)" = aarch64 ] && command -v gcc >/dev/null; then
     for n in gldirect gbmheap; do
         gcc -shared -fPIC -O2 -Wall -Wextra -I/usr/include/libdrm -Wl,--build-id=none -o "$n.so" "$TOP/docs/gnome-$n.c" -ldl
         strip "$n.so"
@@ -33,7 +41,7 @@ if [ "$(uname -m)" = aarch64 ] && command -v gcc >/dev/null; then
         compare "$n.so" "setup-$n.so"
     done
 else
-    echo "[*] gldirect.so and gbmheap.so: skipped, they need arm64 and gcc."
+    echo "[*] gldirect.so and gbmheap.so: skipped, they need arm64 and gcc. aaudio-close.so: run this in Termux."
 fi
 
 D8="${ANDROID_HOME:-/none}/build-tools/36.1.0/lib/d8.jar" ANDROID="${ANDROID_HOME:-/none}/platforms/android-36.1/android.jar"

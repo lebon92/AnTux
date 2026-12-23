@@ -59,9 +59,9 @@ GNOME's session sees it; Anland's packages stay as they are. DroidDesk adds the 
 the apps draw with OpenGL through Zink and `mali-panvk`. It starts GNOME Shell directly, with a private system bus,
 because `gnome-session` expects systemd.
 
-Three small helpers are inside the setup, and [a script](../scripts/build-gnome-helpers.sh) builds them again from their sources:
+Four small helpers are inside the setup, and [a script](../scripts/build-gnome-helpers.sh) builds them again from their sources:
 [gldirect](gnome-gldirect.c) lets OpenGL apps show their pictures, [gbmheap](gnome-gbmheap.c) gives Chromium the buffers that it
-expects from a Linux graphics device, and [TermuxWindow](TermuxWindow.java) opens the small window for the fast CPU cores.
+expects from a Linux graphics device, [aaudio-close](gnome-aaudio-close.c) keeps the sound server from freezing, and [TermuxWindow](TermuxWindow.java) opens the small window for the fast CPU cores.
 
 ## If Android ends GNOME
 

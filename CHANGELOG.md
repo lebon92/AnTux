@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - GNOME: apps that draw at the full 120 FPS lost a quarter of their pictures, because the Vulkan driver gave each one a display time that Anland can't meet exactly. mpv with `--video-sync=display-resample` now shows 119 instead of 88 pictures per second, and 1% instead of 34% stay on the screen for the wrong time.
+- GNOME: the sound server could freeze whenever sound stopped for 5 seconds, and programs with sound then hung. A small library ([source](docs/gnome-aaudio-close.c)) prevents it: no freeze in 283 forced tries, where the 6th one froze before.
 - GNOME: it didn't start when the Anland app was already open. The start now opens the app again.
 - GNOME: `droiddesk-gnome stop` waits until the start in another terminal has tidied up.
 
