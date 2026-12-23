@@ -3593,7 +3593,8 @@ case "${1:-status}" in
         case "${2:-}" in
             on)  rm -f "$ROOT/usr/local/share/droiddesk/fast-cores-off" ;;
             off) mkdir -p "$ROOT/usr/local/share/droiddesk"; touch "$ROOT/usr/local/share/droiddesk/fast-cores-off" ;;
-            now) fast_window && echo "[+] The small Termux window is open again."; exit $? ;;
+            now) fast_window || die "The window could not be opened. Is it turned off? droiddesk-gnome fast-cores on"
+                 echo "[+] The small Termux window is open again."; exit 0 ;;
             *)   die "Use: droiddesk-gnome fast-cores on|off|now" ;;
         esac
         echo "[+] The small Termux window that keeps GNOME on the fast CPU cores is $2 when GNOME starts again." ;;

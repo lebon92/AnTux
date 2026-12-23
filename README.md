@@ -254,7 +254,7 @@ Some names and icons in Blender's window can be blank at startup until that part
 |---|---|
 | `bash ~/start-x11.sh` | Start desktop via Termux:X11 (auto-starts Mali VirGL/ANGLE when present) |
 | `termux-panvk status` / `enable` / `disable` / `test` | In Termux: manage the Mali GPU driver of the desktop and Termux apps (MediaTek, enabled automatically) |
-| `droiddesk-gnome start` / `stop` / `status` / `shell` | Alpha: Ubuntu's GNOME desktop, see [docs/gnome.md](docs/gnome.md) |
+| `droiddesk-gnome start` / `stop` / `restart` / `status` / `doctor` / `shell` | Alpha: Ubuntu's GNOME desktop, see [docs/gnome.md](docs/gnome.md) |
 | `gpu-run <app>` | Run a Termux or Ubuntu PRoot OpenGL/3D app with Mali VirGL/ANGLE acceleration |
 | `mali-panvk status` / `enable` / `disable` / `test [--full]` | Inside Ubuntu: manage ARM Mali OpenGL 4.6 / Vulkan 1.4 / OpenCL 3.0 driver (auto-enabled on MediaTek) |
 | `bash ~/bin/display-profile.sh tablet\|monitor\|4k\|auto\|--menu` | Switch XFCE4 + Ubuntu DPI/panel scaling between tablet and external USB-C monitors (also in Settings menu) |
