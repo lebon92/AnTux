@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased]
+## [v2.1.0-alpha.2] - 2026-12-23
+
+Alpha pre-release from `alpha`. Update from `v2.1.0-alpha.1` with a clean install: that version could mix two desktops.
 
 ### Changed
 - **One desktop per install.** Choosing GNOME no longer installs XFCE4 and a second Ubuntu. The setup refuses to put one desktop on top of the other.
@@ -370,6 +372,7 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v2.1.0-alpha.2]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.1...v2.1.0-alpha.2
 [v2.1.0-alpha.1]: https://github.com/lebon92/DroidDesk/compare/v2.0.0-beta.1...v2.1.0-alpha.1
 [v2.0.0-beta.1]: https://github.com/lebon92/DroidDesk/compare/v2.0.0-alpha.3...v2.0.0-beta.1
 [v2.0.0-alpha.3]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.10-alpha.2...v2.0.0-alpha.3
