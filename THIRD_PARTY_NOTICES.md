@@ -45,6 +45,15 @@ it off, and `mali-panvk remove` deletes it.
 The zip contains the driver's `NOTICE.txt`, which is also kept in
 `/usr/local/lib/droiddesk/mali-panvk/`.
 
+### Anland (optional, GNOME alpha)
+
+When the device owner chooses GNOME, the setup installs the `anland` package from
+TUR and downloads a build of Mutter and Xwayland from the releases of
+<https://github.com/lfdevs/anland-termux> (GPL-3.0; Mutter is GPL-2.0-or-later,
+Xwayland is MIT), checked against fixed SHA-256 sums. DroidDesk does not
+redistribute them. The device owner installs the Anland Termux app from that
+project. Firefox comes from <https://packages.mozilla.org>.
+
 ## No endorsement
 
 Third-party project and product names are descriptive references only.

@@ -12,7 +12,7 @@
 #    OpenGL 4.6 + OpenCL 3.0 (auto-enabled on MediaTek Mali, opt-in
 #    on other Mali GPUs via `mali-panvk enable`)
 #  - Qualcomm Adreno: Official Mesa Zink + Turnip (Freedreno)
-#  - XFCE4 desktop
+#  - XFCE4 desktop, and optionally GNOME on Wayland (alpha, MediaTek Mali)
 #  - Fast Cloudflare CDN Termux mirrors + IPv4/timeout guards
 #  - Self-healing dpkg/apt recovery & clean Ctrl+C handling
 #  - Full installation logging (~/droiddesk-setup.log)
@@ -26,12 +26,13 @@ set -o pipefail
 
 # ============== CONFIGURATION ==============
 # Release tag without the "v": X.Y.Z-alpha.N, then X.Y.Z-beta.N, then X.Y.Z (stable)
-DROIDDESK_VERSION="2.0.0-beta.1"
+DROIDDESK_VERSION="2.1.0-alpha.1"
 VERSION_FILE="$HOME/.config/droiddesk-version"
 TOTAL_STEPS=12
 CURRENT_STEP=0
 DESKTOP_ENV="${DESKTOP_ENV:-}"
 DE_NAME="XFCE4"
+WANT_GNOME=false
 SETUP_USERNAME="root"
 PROOT_DISTRO="ubuntu"
 PROOT_LABEL="Ubuntu"
@@ -78,6 +79,7 @@ TERMUX_PANVK_DIR="${TERMUX_PREFIX}/opt/droiddesk-mali-panvk"
 IS_MEDIATEK=0
 # Set by step_proot: 1 when Ubuntu apps really run on mali-panvk after this setup.
 PANVK_ACTIVE=0
+GNOME_READY=0
 
 # X11 keyboard layout (auto-detected from Android locale; override via XKB_LAYOUT=fr)
 XKB_LAYOUT="${XKB_LAYOUT:-}"
@@ -370,15 +372,18 @@ check_installed_version() {
 # ============== DESKTOP ENVIRONMENT SELECTION ==============
 apply_desktop_choice() {
     case "${1,,}" in
-        ""|1|xfce|xfce4) DE_NAME="XFCE4" ;;
+        ""|1|xfce|xfce4) WANT_GNOME=false ;;
+        2|gnome)         WANT_GNOME=true ;;
         *) return 1 ;;
     esac
 }
 
+desktop_label() { if [ "$WANT_GNOME" = true ]; then echo "XFCE4 + GNOME"; else echo "XFCE4"; fi; }
+
 select_desktop() {
     if [ -n "$DESKTOP_ENV" ]; then
         if apply_desktop_choice "$DESKTOP_ENV"; then
-            echo -e "  ${GREEN}[+] Desktop selected via DESKTOP_ENV: ${DE_NAME}${NC}"
+            echo -e "  ${GREEN}[+] Desktop selected via DESKTOP_ENV: $(desktop_label)${NC}"
             echo ""
             return 0
         else
@@ -399,11 +404,13 @@ select_desktop() {
     echo -e "${YELLOW}============================================================${NC}"
     echo ""
     echo -e "  ${GREEN}1) XFCE4${NC} - Lightweight, with HiDPI/tablet scaling and dark theme"
+    echo -e "  ${WHITE}2) XFCE4 + GNOME (alpha)${NC} - Adds Ubuntu's full GNOME desktop on Wayland"
+    echo -e "     ${GRAY}MediaTek Mali GPUs only. Needs 4 GB of free space and the Anland Termux app.${NC}"
     echo ""
 
     local choice=""
     while true; do
-        if ! read -r -p "  Select desktop environment [1, default: 1 (XFCE4)]: " choice; then
+        if ! read -r -p "  Select desktop environment [1-2, default: 1 (XFCE4)]: " choice; then
             apply_desktop_choice "1"
             echo ""
             break
@@ -411,10 +418,10 @@ select_desktop() {
         if apply_desktop_choice "$choice"; then
             break
         fi
-        echo -e "  ${RED}[!] Invalid selection '${choice}'. Enter 1 or press Enter for XFCE4.${NC}"
+        echo -e "  ${RED}[!] Invalid selection '${choice}'. Enter 1 or 2, or press Enter for XFCE4.${NC}"
     done
 
-    echo -e "  ${GREEN}[+] Selected desktop: ${DE_NAME}${NC}"
+    echo -e "  ${GREEN}[+] Selected desktop: $(desktop_label)${NC}"
     echo ""
 }
 
@@ -599,7 +606,7 @@ setup_environment() {
     fi
 
     echo ""
-    echo -e "  ${GREEN}[+] Desktop    : ${DE_NAME}${NC}"
+    echo -e "  ${GREEN}[+] Desktop    : $(desktop_label)${NC}"
     echo -e "  ${GREEN}[+] Proot User : ${SETUP_USERNAME}${NC}"
     sleep 1
 }
@@ -2513,6 +2520,264 @@ SYNCEOF
     bash ~/proot-menu-sync.sh "$PROOT_DISTRO" >> "$LOG_FILE" 2>&1 || true
 }
 
+# ============== GNOME (OPTIONAL, ALPHA) ==============
+step_gnome() {
+    local tool="${TERMUX_PREFIX}/bin/droiddesk-gnome"
+    # An installed GNOME keeps its command up to date; it is only installed when asked for
+    [ "$WANT_GNOME" = true ] || [ -x "$tool" ] || return 0
+    cat > "$tool" << 'DDGNOME'
+#!/data/data/com.termux/files/usr/bin/bash
+# DroidDesk (alpha): Ubuntu's GNOME desktop on Wayland, drawn by the Mali GPU.
+# GNOME 50 can't use X11, so Anland (https://github.com/lfdevs/anland-termux) shows it: its Android app,
+# its small daemon in Termux, and its build of GNOME's window manager (Mutter) in Ubuntu.
+# GNOME has its own Ubuntu container. XFCE4 and the "ubuntu" container are not changed.
+set -u
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+TMP="${TMPDIR:-$PREFIX/tmp}"
+NAME=ubuntu-gnome
+PD="$PREFIX/var/lib/proot-distro/containers"
+ROOT="$PD/$NAME/rootfs"
+DRIVER_SRC="$PD/ubuntu/rootfs/usr/local"
+APP=com.anland.termux
+SOCK="$TMP/anland/display_daemon.sock"
+LOG="$TMP/droiddesk-gnome.log"
+DLOG="$TMP/droiddesk-gnome-display.log"
+ANLAND_URL="https://github.com/lfdevs/anland-termux/releases/download/5.13.4"
+MUTTER_ZIP=mutter_anland-5.13-50.1-0ubuntu91.zip
+MUTTER_SHA=49c5491edd99c53785658bd9a8979217851358e35de0b9597f428b2abc18dcec
+XWL_DEB=xwayland_24.1.10-92_arm64.deb
+XWL_SHA=62b6ff60164b46e4eecad5b2e752d89c5fa47f58749570b654924d46e30bcf3d
+
+die() { echo "[-] $*" >&2; exit 1; }
+running() { pgrep -x gnome-shell >/dev/null 2>&1; }
+app_installed() { pm path "$APP" 2>/dev/null | grep -q .; }
+app_help() {
+    local v=""; [ "${TERMUX_APK_RELEASE:-F_DROID}" = "GITHUB" ] || v="-compatible"
+    echo "    GNOME needs the Anland Termux app to show its picture. Install this file on your device:"
+    echo "    https://github.com/lfdevs/anland-termux/releases/download/5.13.5/AnlandTermux-5.13.5${v}.apk"
+    echo "    It may ask for the camera, microphone and notifications: you can refuse them."
+}
+guest() { local u="$1"; shift; proot-distro login "$NAME" --user "$u" --shared-tmp -- "$@"; }
+
+check_gpu() {
+    [ -r /dev/mali0 ] && [ -w /dev/mali0 ] || die "GNOME needs an accessible ARM Mali GPU. Use XFCE4 on this device."
+    [ -e "$DRIVER_SRC/lib/droiddesk/mali-panvk/enabled" ] || \
+        die "GNOME needs the Mali GPU driver of the Ubuntu container. Enable it there with: mali-panvk enable"
+}
+
+write_guest_files() {
+    # The Mali driver and its helpers are those of the "ubuntu" container
+    rm -rf "$ROOT/usr/local/lib/droiddesk"; mkdir -p "$ROOT/usr/local/lib" "$ROOT/usr/local/bin" "$ROOT/usr/lib/firefox/defaults/pref"
+    cp -a "$DRIVER_SRC/lib/droiddesk" "$ROOT/usr/local/lib/" || return 1
+    cp -a "$DRIVER_SRC/bin/gpu-run" "$DRIVER_SRC/bin/mali-panvk" "$ROOT/usr/local/bin/" || return 1
+    # Firefox doesn't recognise this GPU by itself
+    printf 'pref("webgl.force-enabled", true);\npref("gfx.webrender.all", true);\n' > "$ROOT/usr/lib/firefox/defaults/pref/droiddesk.js"
+    mkdir -p "$ROOT/usr/share/applications"
+    cat > "$ROOT/usr/share/applications/droiddesk-stop-gnome.desktop" << 'E'
+[Desktop Entry]
+Type=Application
+Name=Shut Down GNOME
+Comment=Close GNOME and go back to Termux
+Exec=pkill -x gnome-shell
+Icon=system-shutdown
+E
+    cat > "$ROOT/usr/local/bin/droiddesk-gnome-session" << 'E'
+#!/bin/bash
+# Started by 'droiddesk-gnome start' in Termux. Arguments: keyboard layout, variant, display scale
+export USER LOGNAME LANG="${LANG:-C.UTF-8}" XDG_RUNTIME_DIR=/tmp/droiddesk-gnome
+USER=$(id -un); LOGNAME=$USER; cd || exit 1
+case "$LANG" in C|POSIX) LANG=C.UTF-8 ;; esac
+rm -rf "$XDG_RUNTIME_DIR"; mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+. /usr/local/lib/droiddesk/gpu-env.sh
+[ "${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ] || echo "[!] The Mali GPU driver is not active: GNOME will be very slow."
+unset DISPLAY WAYLAND_DISPLAY SSH_CONNECTION SSH_CLIENT SSH_TTY
+export XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_DESKTOP=ubuntu
+export GNOME_SHELL_SESSION_MODE=ubuntu XDG_DATA_DIRS=/usr/share/ubuntu:/usr/local/share:/usr/share
+export PULSE_SERVER=127.0.0.1 MOZ_ENABLE_WAYLAND=1
+export ANLAND=1 ANLAND_NO_DRM_DEVICE=1 ANLAND_SOCKET=/tmp/anland/display_daemon.sock EGL_PLATFORM=surfaceless
+export MESA_LOG=null  # the driver would report a harmless message for every frame
+mkdir -p "$HOME/Desktop"; command -v xdg-user-dirs-update >/dev/null && xdg-user-dirs-update
+
+# PRoot has no system bus, and GNOME Shell doesn't start without one
+cat > "$XDG_RUNTIME_DIR/system-bus.conf" << C
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><type>system</type><listen>unix:path=$XDG_RUNTIME_DIR/system_bus</listen><auth>EXTERNAL</auth>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
+C
+dbus-daemon --config-file="$XDG_RUNTIME_DIR/system-bus.conf" --fork
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/system_bus"
+exec dbus-run-session -- /usr/local/bin/droiddesk-gnome-shell "$@"
+E
+    cat > "$ROOT/usr/local/bin/droiddesk-gnome-shell" << 'E'
+#!/bin/bash
+# Inside the session bus: first settings, display scale, then GNOME Shell
+layout="${1:-us}"; variant="${2:-}"; scale="${3:-2}"; mark="$HOME/.config/droiddesk-gnome-first-run"
+if [ ! -e "$mark" ]; then
+    gsettings set org.gnome.desktop.input-sources sources "[('xkb', '$layout${variant:++$variant}')]"
+    gsettings set org.gnome.shell favorite-apps "['org.gnome.Nautilus.desktop', 'firefox.desktop', 'org.gnome.Ptyxis.desktop', 'org.gnome.TextEditor.desktop', 'org.gnome.Settings.desktop', 'droiddesk-stop-gnome.desktop']"
+    gsettings set org.gnome.desktop.session idle-delay 0
+    gsettings set org.gnome.desktop.lockdown disable-lock-screen true
+    gsettings set org.freedesktop.Tracker3.Miner.Files index-recursive-directories "[]" 2>/dev/null
+    gsettings set org.freedesktop.Tracker3.Miner.Files index-single-directories "[]" 2>/dev/null
+    mkdir -p "$HOME/.config"; touch "$mark"
+fi
+D=(gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method)
+(   for _ in $(seq 60); do
+        state=$("${D[@]}" org.gnome.Mutter.DisplayConfig.GetCurrentState 2>/dev/null) && break
+        sleep 0.5
+    done
+    sleep 2
+    state=$("${D[@]}" org.gnome.Mutter.DisplayConfig.GetCurrentState 2>/dev/null)
+    serial=$(grep -oE '^\(uint32 [0-9]+' <<< "$state" | grep -oE '[0-9]+$')
+    mode=$(grep -oE '[0-9]+x[0-9]+@[0-9.]+' <<< "$state" | head -1)
+    [ "$scale" = 1 ] || "${D[@]}" org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig "$serial" 1 \
+        "[(0, 0, $scale, uint32 0, true, [('Meta-0', '$mode', @a{sv} {})])]" "@a{sv} {}"
+) >/dev/null 2>&1 &
+exec gnome-shell --wayland --anland --anland-socket="$ANLAND_SOCKET" --wayland-display=wayland-droiddesk
+E
+    chmod 755 "$ROOT/usr/local/bin/droiddesk-gnome-session" "$ROOT/usr/local/bin/droiddesk-gnome-shell"
+}
+
+do_install() {
+    check_gpu
+    running && die "GNOME is running. Stop it first: droiddesk-gnome stop"
+    local free; free=$(df -Pk "$PREFIX" 2>/dev/null | awk 'NR==2 {print int($4 / 1024)}')
+    [ "${free:-9999}" -ge 4000 ] || die "GNOME needs 4 GB of free space during the installation. Free now: $free MB."
+    echo "[*] Anland daemon for Termux..."
+    apt-get install -y -q anland >/dev/null || die "Could not install the 'anland' package (TUR repository)."
+    if [ ! -d "$ROOT/etc" ]; then
+        echo "[*] Ubuntu 26.04 container for GNOME..."
+        proot-distro install ubuntu:26.04 --name "$NAME" >/dev/null 2>&1 || die "Could not download Ubuntu."
+    fi
+    local w="$TMP/droiddesk-gnome-setup"; rm -rf "$w"; mkdir -p "$w"
+    echo "[*] Anland's window manager for GNOME..."
+    curl -4 -fsSL --retry 3 -o "$w/m.zip" "$ANLAND_URL/$MUTTER_ZIP" && curl -4 -fsSL --retry 3 -o "$w/xwayland.deb" "$ANLAND_URL/$XWL_DEB" || die "Download failed."
+    printf '%s  %s\n' "$MUTTER_SHA" "$w/m.zip" "$XWL_SHA" "$w/xwayland.deb" | sha256sum -c --status || die "A downloaded file does not have the expected checksum."
+    unzip -qo "$w/m.zip" -d "$w" || die "Could not unpack $MUTTER_ZIP."
+    cat > "$w/guest.sh" << 'E'
+#!/bin/bash
+set -e
+export DEBIAN_FRONTEND=noninteractive
+echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-disable-sandbox
+echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99-force-ipv4
+# Snap packages can't run in PRoot, and a half-installed snapd blocks apt
+printf 'Package: snapd\nPin: release *\nPin-Priority: -1\n' > /etc/apt/preferences.d/no-snapd
+O=(-o Acquire::Retries=3 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+apt-get "${O[@]}" update; apt-get "${O[@]}" install -y --no-install-recommends ca-certificates curl gpg
+install -d -m 0755 /etc/apt/keyrings
+curl -4 -fsSL --retry 3 https://packages.mozilla.org/apt/repo-signing-key.gpg -o /etc/apt/keyrings/packages.mozilla.org.asc
+GNUPGHOME=$(mktemp -d) gpg --show-keys --with-colons /etc/apt/keyrings/packages.mozilla.org.asc | grep -q ":35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3:"
+echo 'deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.asc] https://packages.mozilla.org/apt mozilla main' > /etc/apt/sources.list.d/mozilla.list
+printf 'Package: *\nPin: origin packages.mozilla.org\nPin-Priority: 1000\n' > /etc/apt/preferences.d/mozilla
+apt-get "${O[@]}" update; apt-get "${O[@]}" upgrade -y
+apt-get "${O[@]}" install -y --no-install-recommends \
+    sudo procps dbus dbus-x11 tzdata xdg-user-dirs mesa-utils libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libgles2 libvulkan1 mesa-vulkan-drivers \
+    gnome-shell gnome-shell-ubuntu-extensions gir1.2-dbusmenu-glib-0.4 gir1.2-dbusmenu-gtk3-0.4 gnome-session ubuntu-settings gnome-settings-daemon gnome-control-center \
+    yaru-theme-gnome-shell yaru-theme-gtk yaru-theme-icon yaru-theme-sound ubuntu-wallpapers fonts-ubuntu fonts-noto-color-emoji \
+    nautilus gnome-text-editor gnome-system-monitor ptyxis firefox pulseaudio-utils
+cd "$(dirname "$0")"
+apt-get "${O[@]}" install -y --allow-downgrades ./libmutter-18-0_*.deb ./mutter-common_*.deb ./mutter-common-bin_*.deb ./gir1.2-mutter-18_*.deb ./xwayland.deb
+apt-mark hold libmutter-18-0 mutter-common mutter-common-bin gir1.2-mutter-18 xwayland
+id ubuntu >/dev/null 2>&1 || useradd -m -s /bin/bash ubuntu
+echo 'ubuntu ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/droiddesk; chmod 0440 /etc/sudoers.d/droiddesk
+ln -sf "/usr/share/zoneinfo/${1:-UTC}" /etc/localtime
+apt-get clean
+E
+    echo "[*] GNOME, Firefox and Ubuntu's look (about 5 minutes)..."
+    guest root bash /tmp/droiddesk-gnome-setup/guest.sh "$(getprop persist.sys.timezone 2>/dev/null)" > "$LOG" 2>&1 || { tail -5 "$LOG" >&2; die "The installation in Ubuntu failed. Log: $LOG"; }
+    rm -rf "$w"
+    write_guest_files || die "Could not copy the Mali GPU driver."
+    echo "[+] GNOME is installed. Start it with: droiddesk-gnome start"
+    app_installed || app_help
+}
+
+start_audio() {
+    pgrep -x pulseaudio >/dev/null && return 0
+    pulseaudio --start --exit-idle-time=-1 --load="module-aaudio-sink" >/dev/null 2>&1 || pulseaudio --start --exit-idle-time=-1 >/dev/null 2>&1
+    pactl load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1 >/dev/null 2>&1
+}
+
+do_start() {
+    [ -x "$ROOT/usr/local/bin/droiddesk-gnome-session" ] || die "GNOME is not installed. Run: droiddesk-gnome install"
+    app_installed || { echo "[-] The Anland Termux app is missing." >&2; app_help >&2; exit 1; }
+    if running; then am start --user 0 -n "$APP/.MainActivity" >/dev/null 2>&1; echo "[*] GNOME is already running."; exit 0; fi
+    pgrep -x xfce4-session >/dev/null && die "The XFCE4 desktop is running. Stop it first: bash ~/stop-linux.sh"
+    check_gpu
+    local layout="" variant="" scale="${GNOME_SCALE:-2}"
+    read -r layout variant 2>/dev/null < "$HOME/.config/droiddesk-gnome-layout"
+    if [ -n "${XKB_LAYOUT:-}" ]; then layout="$XKB_LAYOUT"; variant="${XKB_VARIANT:-}"; fi
+    case "$scale" in 1.3*) scale=1.3333333730697632 ;; 2.6*|2.7*) scale=2.6666667461395264 ;; esac  # the exact values GNOME offers
+    command -v termux-wake-lock >/dev/null && termux-wake-lock >/dev/null 2>&1
+    trap 'do_cleanup' EXIT; trap 'exit 130' INT TERM
+    start_audio
+    # The app connects once, when it opens. A new daemon therefore needs a newly opened app.
+    pkill -x anland 2>/dev/null; pkill -f '^anland-bridge' 2>/dev/null; sleep 0.3
+    anland > "$DLOG" 2>&1 &
+    for _ in $(seq 20); do [ -S "$SOCK" ] && break; sleep 0.1; done
+    am start --user 0 --activity-clear-task -n "$APP/.MainActivity" >/dev/null 2>&1
+    echo "[*] Waiting for the Anland Termux app..."
+    for _ in $(seq 60); do grep -q "consumer connected" "$DLOG" && break; sleep 0.5; done
+    grep -q "consumer connected" "$DLOG" || die "The Anland Termux app did not connect. Allow Termux to 'Appear on top' in Android's settings, close the Anland app and try again."
+    echo "[*] Starting GNOME. Stop it with its red power icon in the dock, or: droiddesk-gnome stop"
+    guest ubuntu /usr/local/bin/droiddesk-gnome-session "${layout:-us}" "$variant" "$scale" > "$LOG" 2>&1
+    echo "[*] GNOME ended. Log: $LOG"
+}
+
+do_cleanup() {
+    trap - EXIT
+    pkill -TERM -x gnome-shell 2>/dev/null
+    for _ in $(seq 20); do running || break; sleep 0.2; done
+    pkill -9 -f "^([^ ]*/)?proot .*containers/$NAME/" 2>/dev/null
+    pkill -x anland 2>/dev/null; pkill -f '^anland-bridge' 2>/dev/null
+    rm -rf "$TMP/droiddesk-gnome"
+    pgrep -x xfce4-session >/dev/null || { pkill -x pulseaudio; command -v termux-wake-unlock >/dev/null && termux-wake-unlock; } >/dev/null 2>&1
+    am start --user 0 -n com.termux/.app.TermuxActivity >/dev/null 2>&1
+    return 0
+}
+
+case "${1:-status}" in
+    install) do_install ;;
+    start)   do_start ;;
+    stop)    do_cleanup; echo "[+] GNOME is stopped." ;;
+    status)
+        if [ -d "$ROOT/etc" ]; then echo "GNOME: installed ($(du -sh "$ROOT" 2>/dev/null | cut -f1))"; else echo "GNOME: not installed"; fi
+        if app_installed; then echo "Anland Termux app: installed"; else echo "Anland Termux app: missing"; fi
+        if running; then echo "Running: yes"; else echo "Running: no"; fi ;;
+    shell)   [ -d "$ROOT/etc" ] || die "GNOME is not installed."; guest ubuntu bash -l ;;
+    remove)
+        do_cleanup; [ ! -d "$ROOT" ] || proot-distro remove "$NAME" || exit 1
+        apt-get remove -y -q anland >/dev/null 2>&1; rm -f "$LOG" "$DLOG" "$HOME/.config/droiddesk-gnome-layout"
+        echo "[+] GNOME is removed. You can uninstall the Anland Termux app in Android's settings." ;;
+    *)
+        echo "Usage: droiddesk-gnome install|start|stop|status|shell|remove"
+        echo "Ubuntu's GNOME desktop on the Mali GPU (alpha), in its own container."
+        echo "GNOME_SCALE=1|1.33|2|2.67 droiddesk-gnome start   display scale (default: 2)"
+        [ "${1:-}" = "--help" ] || exit 1 ;;
+esac
+DDGNOME
+    chmod +x "$tool"
+    printf '%s %s\n' "${XKB_LAYOUT:-us}" "${XKB_VARIANT:-}" > "$HOME/.config/droiddesk-gnome-layout"
+    [ "$WANT_GNOME" = true ] || return 0
+    echo ""
+    echo -e "${PURPLE}[GNOME] Installing Ubuntu's GNOME desktop (alpha, about 5 to 10 minutes)...${NC}"
+    if [ "$IS_MEDIATEK" -ne 1 ] || [ "$PANVK_ACTIVE" -ne 1 ]; then
+        echo -e "  ${YELLOW}[!]${NC} GNOME was not installed: it needs a MediaTek device with the Mali GPU driver enabled. XFCE4 is ready to use."
+        [ -d "${TERMUX_PREFIX}/var/lib/proot-distro/containers/ubuntu-gnome" ] || rm -f "$tool"
+        return 0
+    fi
+    if run_logged "Installing GNOME in its own Ubuntu container..." droiddesk-gnome install; then
+        cat > "$HOME/.shortcuts/Ubuntu GNOME" << 'WGNOMEEOF'
+#!/data/data/com.termux/files/usr/bin/bash
+exec droiddesk-gnome start
+WGNOMEEOF
+        chmod 700 "$HOME/.shortcuts/Ubuntu GNOME"
+        [ ! -f "$HOME/.shortcuts/icons/Ubuntu Desktop.png" ] || cp -f "$HOME/.shortcuts/icons/Ubuntu Desktop.png" "$HOME/.shortcuts/icons/Ubuntu GNOME.png"
+        GNOME_READY=1
+    else
+        echo -e "  ${YELLOW}[!]${NC} GNOME was not installed. XFCE4 is ready to use. Try again with: droiddesk-gnome install"
+    fi
+}
+
 # ============== STEP 10: LAUNCHERS & GPU HELPERS ==============
 step_launchers() {
     update_progress
@@ -2638,6 +2903,10 @@ TERMUX_TMP="\${TMPDIR:-\${TERMUX_PREFIX}/tmp}"
 GPU_DRIVER="${GPU_DRIVER}"
 
 echo ""
+if pgrep -x gnome-shell >/dev/null 2>&1; then
+    echo "[!] GNOME is running. Stop it first: droiddesk-gnome stop"
+    exit 1
+fi
 echo "=============================================="
 echo "  [*] Starting ${DE_NAME} via Termux-X11..."
 echo "      GPU profile: \${GPU_DRIVER}"
@@ -2844,6 +3113,7 @@ LAUNCHEREOF
 TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
 echo "Stopping all Linux desktop sessions cleanly..."
 command -v termux-panvk >/dev/null 2>&1 && termux-panvk session-stop
+command -v droiddesk-gnome >/dev/null 2>&1 && pgrep -x gnome-shell >/dev/null 2>&1 && droiddesk-gnome stop
 
 # 1. Ask XFCE4 session to log out gracefully so open apps can flush/save state
 if pgrep -x "xfce4-session" >/dev/null 2>&1 && command -v xfce4-session-logout >/dev/null 2>&1; then
@@ -3107,6 +3377,17 @@ if [ -d "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" ] && [ -x "${TERMUX_PREFIX}/
     "${TERMUX_PREFIX}/bin/termux-panvk" remove >/dev/null 2>&1 || true
 fi
 
+# GNOME (alpha) has its own container: it follows the choice made for Ubuntu
+if [ -x "${TERMUX_PREFIX}/bin/droiddesk-gnome" ]; then
+    if [ "$REMOVE_UBUNTU" = "yes" ]; then
+        "${TERMUX_PREFIX}/bin/droiddesk-gnome" remove
+        rm -f "${TERMUX_PREFIX}/bin/droiddesk-gnome"
+    else
+        "${TERMUX_PREFIX}/bin/droiddesk-gnome" stop >/dev/null 2>&1 || true
+        echo "  [*] Kept GNOME and its container. Remove them with: droiddesk-gnome remove"
+    fi
+fi
+
 # Icons that proot-menu-sync.sh copied from Ubuntu (it keeps the list)
 ICONS_DIR="$HOME/.local/share/icons/hicolor"
 if [ -f "$HOME/.local/share/proot-wrappers/.synced-icons" ]; then
@@ -3146,6 +3427,8 @@ rm -rf \
     "$HOME/Desktop/Shutdown.desktop" \
     "$HOME/.shortcuts/Ubuntu Desktop" \
     "$HOME/.shortcuts/Ubuntu Shell" \
+    "$HOME/.shortcuts/Ubuntu GNOME" \
+    "$HOME/.shortcuts/icons/Ubuntu GNOME.png" \
     "$HOME/.shortcuts/Stop Linux Desktop" \
     "$HOME/.shortcuts/icons/Ubuntu Desktop.png" \
     "$HOME/.shortcuts/icons/Ubuntu Shell.png" \
@@ -4009,6 +4292,14 @@ COMPLETE
     echo -e "  ${GREEN}5. Stop all sessions:${NC}"
     echo -e "     ${WHITE}bash ~/stop-linux.sh${NC}"
     echo ""
+    if [ "$GNOME_READY" -eq 1 ]; then
+        echo -e "  ${GREEN}GNOME (alpha):${NC} stop XFCE4 first, then"
+        echo -e "     ${WHITE}droiddesk-gnome start${NC}"
+        if ! pm path com.anland.termux 2>/dev/null | grep -q .; then
+            echo -e "     ${YELLOW}Install the Anland Termux app first.${NC} 'droiddesk-gnome start' shows the link."
+        fi
+        echo ""
+    fi
     echo -e "  ${GREEN}6. Uninstall DroidDesk later:${NC}"
     echo -e "     ${WHITE}bash ~/uninstall-droiddesk.sh${NC}"
     echo ""
@@ -4031,7 +4322,7 @@ main() {
             echo "  -h, --help        Show this help message"
             echo ""
             echo "Environment variables:"
-            echo "  DESKTOP_ENV=xfce4                 Skip the desktop question"
+            echo "  DESKTOP_ENV=xfce4|gnome           Skip the desktop question (gnome: XFCE4 + GNOME, alpha)"
             echo "  XKB_LAYOUT=fr                     Override X11 keyboard layout"
             echo "  XFCE_DPI=144                      Override display DPI"
             echo "  DROIDDESK_SKIP_OVERLAY_PROMPT=1   Skip Android overlay permission prompt"
@@ -4061,6 +4352,7 @@ main() {
     step_launchers
     step_theme
     step_shortcuts
+    step_gnome
 
     run_logged "Cleaning Termux apt package cache..." apt_noninteractive clean || true
 

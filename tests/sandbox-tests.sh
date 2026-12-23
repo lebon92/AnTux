@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run DroidDesk's generated scripts in throwaway folders, without Termux, Ubuntu or a GPU:
-# desktop question, version check, XFCE settings, app menu sync, mali-panvk rollback and Mali-G615 guard, display profile, uninstaller.
+# desktop question, version check, GNOME, XFCE settings, app menu sync, mali-panvk rollback and Mali-G615 guard, display profile, uninstaller.
 # Usage: bash tests/sandbox-tests.sh
 set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -21,10 +21,10 @@ test_desktop() {
     xml="$d/home/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
     # A terminal is needed for the question to appear
     if command -v script >/dev/null 2>&1; then
-        out=$(printf '2\n\n' | HOME="$d/home" LIB="$lib" script -qec 'bash -c ". \"\$LIB\"; select_desktop; echo \"desktop=\$DE_NAME\""' /dev/null 2>&1)
+        out=$(printf '7\n\n' | HOME="$d/home" LIB="$lib" script -qec 'bash -c ". \"\$LIB\"; select_desktop; echo \"desktop=\$DE_NAME gnome=\$WANT_GNOME\""' /dev/null 2>&1)
         has "the desktop question is asked" "Select desktop environment" "$out"
-        has "only XFCE4 is accepted" "Invalid selection '2'" "$out"
-        has "Enter picks XFCE4" "desktop=XFCE4" "$out"
+        has "an unknown choice is refused" "Invalid selection '7'" "$out"
+        has "Enter picks XFCE4" "desktop=XFCE4 gnome=false" "$out"
     fi
     theme() { HOME="$d/home" TMPDIR="$d" bash -c '. "$1"; GPU_DRIVER=mali_virgl; UI_PROFILE=large_tablet; XFCE_DPI=144; DESKTOP_ICON_SIZE=80; step_theme' _ "$lib" >/dev/null 2>&1 || bad "step_theme exit code"; }
     theme
@@ -66,6 +66,37 @@ test_version() {
     touch "$d/usr/bin/termux-panvk"; chmod +x "$d/usr/bin/termux-panvk"
     has "version: earlier alphas are recognised" "1.3.1-lebon92.10-alpha (Alpha)" "$(chk 2.0.0-alpha.3 "" -)"
     has "version: and can be updated" "went-on" "$(chk 2.0.0-alpha.3 "" -)"
+}
+
+# ---- GNOME (alpha): droiddesk-gnome and its place in the setup ----
+test_gnome() {
+    local d="$W/g" root out c; mkdir -p "$d/bin" "$d/tmp" "$d/home/.config" "$d/home/.shortcuts"
+    root="$d/var/lib/proot-distro/containers"; mkdir -p "$root/ubuntu/rootfs/usr/local/lib/droiddesk/mali-panvk" "$root/ubuntu/rootfs/usr/local/bin"
+    embedded DDGNOME | sed "s#/dev/mali0#$d/mali0#g" > "$d/tool.sh"
+    for c in am pkill pactl pulseaudio anland apt-get proot-distro termux-wake-lock termux-wake-unlock sleep; do printf '#!/bin/bash\necho "%s $*" >> "%s/calls"\nexit 0\n' "$c" "$d" > "$d/bin/$c"; done
+    printf '#!/bin/bash\n[ -e "%s/app" ] && echo package:/x\nexit 0\n' "$d" > "$d/bin/pm"
+    printf '#!/bin/bash\n[ -e "%s/run-${@: -1}" ]\n' "$d" > "$d/bin/pgrep"; chmod +x "$d/bin"/*
+    dg() { HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash "$d/tool.sh" "$@" 2>&1; }
+    has "GNOME: refuses without a Mali GPU" "needs an accessible ARM Mali GPU" "$(dg install)"
+    touch "$d/mali0"; has "GNOME: refuses without the GPU driver" "mali-panvk enable" "$(dg install)"
+    has "GNOME: start before install" "not installed" "$(dg start)"
+    touch "$root/ubuntu/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled"
+    mkdir -p "$root/ubuntu-gnome/rootfs/usr/local/bin" "$root/ubuntu-gnome/rootfs/etc"; printf '#!/bin/bash\n' > "$root/ubuntu-gnome/rootfs/usr/local/bin/droiddesk-gnome-session"; chmod +x "$root/ubuntu-gnome/rootfs/usr/local/bin/droiddesk-gnome-session"
+    has "GNOME: the missing app is explained" "AnlandTermux-5.13.5-compatible.apk" "$(TERMUX_APK_RELEASE=F_DROID dg start)"
+    has "GNOME: the app for Termux from GitHub" "AnlandTermux-5.13.5.apk" "$(TERMUX_APK_RELEASE=GITHUB dg start)"
+    touch "$d/app" "$d/run-xfce4-session"; has "GNOME: not together with XFCE4" "XFCE4 desktop is running" "$(dg start)"; rm "$d/run-xfce4-session"
+    has "GNOME: the app doesn't connect" "did not connect" "$(dg start)"
+    printf '#!/bin/bash\necho "consumer connected"\n' > "$d/bin/anland"; echo "fr oss" > "$d/home/.config/droiddesk-gnome-layout"; : > "$d/calls"
+    GNOME_SCALE=1.33 dg start >/dev/null
+    has "GNOME: keyboard and scale are passed on" "login ubuntu-gnome --user ubuntu --shared-tmp -- /usr/local/bin/droiddesk-gnome-session fr oss 1.3333333730697632" "$(cat "$d/calls")"
+    # In the setup: nothing without asking, a clear message on other devices
+    sed '$d' "$SETUP" > "$d/lib.sh"
+    sg() { HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash -c '. "$1"; WANT_GNOME=$2; IS_MEDIATEK=$3; PANVK_ACTIVE=$3; run_logged() { shift; echo "run: $*"; }; step_gnome; echo "ready=$GNOME_READY"' _ "$d/lib.sh" "$@" 2>&1; }
+    out=$(sg false 1); same "GNOME: nothing without asking" "ready=0 no" "$out $([ -e "$d/bin/droiddesk-gnome" ] && echo yes || echo no)"
+    out=$(sg true 1); has "GNOME: installed when asked" "run: droiddesk-gnome install" "$out"; has "GNOME: ready" "ready=1" "$out"
+    same "GNOME: home-screen shortcut" "exec droiddesk-gnome start" "$(tail -1 "$d/home/.shortcuts/Ubuntu GNOME")"
+    rm -rf "$root/ubuntu-gnome"; out=$(sg true 0); has "GNOME: not on other devices" "needs a MediaTek device" "$out"
+    same "GNOME: no command left on other devices" "no" "$([ -e "$d/bin/droiddesk-gnome" ] && echo yes || echo no)"
 }
 
 # ---- proot-menu-sync.sh ----
@@ -235,6 +266,7 @@ E
 
 test_desktop
 test_version
+test_gnome
 test_menu_sync
 test_mali_panvk
 test_termux_panvk

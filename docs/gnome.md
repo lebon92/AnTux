@@ -1,0 +1,61 @@
+# GNOME on Wayland (alpha)
+
+Since `v2.1.0-alpha.1`, the setup can add Ubuntu 26.04's own GNOME 50 desktop next to XFCE4. It is an experiment to
+find out whether GNOME is usable every day. XFCE4 stays the recommended desktop.
+
+## What you need
+
+- A MediaTek device with an ARM Mali GPU and the Mali GPU driver enabled (`mali-panvk status` in Ubuntu). Not Mali-G615.
+- 4 GB of free space during the installation. GNOME uses about 2 GB afterwards.
+- The **Anland Termux** app, from <https://github.com/lfdevs/anland-termux/releases/tag/5.13.5>:
+  - Termux from F-Droid: `AnlandTermux-5.13.5-compatible.apk`
+  - Termux from GitHub: `AnlandTermux-5.13.5.apk`
+- **Appear on top** (*Display over other apps*) allowed for Termux, to start GNOME from a home-screen shortcut.
+
+Anland is an independent project. Its app can ask for the camera, microphone and notifications; GNOME works without
+them. The key that signs it is public, so Android can't tell a fake update from a real one: only install it from the
+page above.
+
+## Use
+
+```bash
+droiddesk-gnome start      # stop XFCE4 first: bash ~/stop-linux.sh
+droiddesk-gnome stop       # or "Shut Down GNOME" in the dock
+droiddesk-gnome status
+droiddesk-gnome shell      # terminal in GNOME's Ubuntu
+droiddesk-gnome remove     # deletes GNOME, its Ubuntu and all files in it
+GNOME_SCALE=1.33 droiddesk-gnome start   # 1, 1.33, 2 (default) or 2.67
+```
+
+GNOME has its own Ubuntu, separate from the one XFCE4 uses. Install apps in it with `sudo apt install <package>`.
+Snap packages don't work without systemd, so Firefox comes from Mozilla's repository.
+
+## How it works
+
+GNOME 50 no longer supports X11, so Termux:X11 can't show it. Anland adds a display backend to GNOME's window manager
+(Mutter): GNOME draws into buffers that belong to the Android app. DroidDesk adds the GPU side for MediaTek: Mutter and
+the apps draw with OpenGL through Zink and `mali-panvk`. It starts GNOME Shell directly, with a private system bus,
+because `gnome-session` expects systemd.
+
+## Results
+
+Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 Hz:
+
+| | Mali GPU | CPU only |
+| --- | --- | --- |
+| Frames per second (overview, app grid, moving a window) | 100-119 | 14-22 (idle) |
+| CPU use of GNOME Shell when idle, 100% = one core | 42% | 262% |
+| Firefox, heavy WebGL 2 shader | 20 FPS | 4 FPS |
+
+Opening the overview or the app grid can pause for up to 0.12 s. Touch, keyboard, sound, `sudo`, Files, Text Editor,
+Terminal, Settings and Firefox work.
+
+## Known limits
+
+- GNOME redraws the whole screen 120 times a second, also when nothing changes. This costs battery, and 3D apps get
+  less of the GPU: glmark2 scores 119, about 259 on XFCE4.
+- X11 apps run through Xwayland without the GPU.
+- No lock screen, log-out, suspend, network, Bluetooth or battery information: these need systemd services.
+- Apps from Termux and from XFCE4's Ubuntu are not in GNOME's menu.
+- If the Anland app shows "Not connected", stop GNOME, close the app and start again.
+- Not tested: long sessions, sleep, external monitors, other devices.

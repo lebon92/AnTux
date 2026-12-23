@@ -12,6 +12,7 @@ This fork enhances upstream [DroidDesk](https://github.com/orailnoor/DroidDesk) 
 |---|---|---|
 | **Stable** | `1.3.1-lebon92.9` | Everyday use. Best choice if you are not sure. |
 | **Beta** | `2.0.0-beta.1` | The next stable version, on XFCE4. On MediaTek devices the whole desktop runs on the Mali GPU. It can still have bugs. |
+| **Alpha** | `2.1.0-alpha.1` | Trying Ubuntu's GNOME desktop next to XFCE4, on MediaTek devices. Expect bugs. See [docs/gnome.md](docs/gnome.md). |
 
 **Stable**, in Termux:
 
@@ -24,6 +25,13 @@ bash setup.sh
 
 ```bash
 curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.0.0-beta.1/termux-linux-setup.sh -o setup.sh
+bash setup.sh
+```
+
+**Alpha**, in Termux (choose 2 for GNOME):
+
+```bash
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.1/termux-linux-setup.sh -o setup.sh
 bash setup.sh
 ```
 
@@ -97,9 +105,9 @@ Download and install the latest **Termux:X11** APK on your Android device:
 
 ### Step 3: Run the Setup Script
 
-Open **Termux** and run the Stable or Beta command from [Which version should I install?](#which-version-should-i-install). The script shows its version first, and asks before an older version replaces a newer one.
+Open **Termux** and run the Stable, Beta or Alpha command from [Which version should I install?](#which-version-should-i-install). The script shows its version first, and asks before an older version replaces a newer one.
 
-At startup, the script asks for the desktop environment (**XFCE4**; press **Enter**, or set `DESKTOP_ENV=xfce4` to skip the question), offers to run `termux-setup-storage` if Android storage access isn't granted yet (so **Android Storage** works in **Files**), and offers to open Android's **Display over other apps** settings for Termux on Android 10+, then automatically:
+At startup, the script asks for the desktop environment (press **Enter** for **XFCE4**, or **2** to add GNOME; `DESKTOP_ENV=xfce4` or `gnome` skips the question), offers to run `termux-setup-storage` if Android storage access isn't granted yet (so **Android Storage** works in **Files**), and offers to open Android's **Display over other apps** settings for Termux on Android 10+, then automatically:
 1. Detects your device form factor, SoC, GPU (Mali vs. Adreno), and keyboard locale
 2. Pins fast IPv4 Cloudflare mirrors, repairs `dpkg`, and enables `x11-repo` & `tur-repo`
 3. Installs the `termux-x11-nightly` CLI package, XFCE4, Mesa, and the matching GPU stack
@@ -246,6 +254,7 @@ Some names and icons in Blender's window can be blank at startup until that part
 |---|---|
 | `bash ~/start-x11.sh` | Start desktop via Termux:X11 (auto-starts Mali VirGL/ANGLE when present) |
 | `termux-panvk status` / `enable` / `disable` / `test` | In Termux: manage the Mali GPU driver of the desktop and Termux apps (MediaTek, enabled automatically) |
+| `droiddesk-gnome start` / `stop` / `status` / `remove` | Alpha: Ubuntu's GNOME desktop, see [docs/gnome.md](docs/gnome.md) |
 | `gpu-run <app>` | Run a Termux or Ubuntu PRoot OpenGL/3D app with Mali VirGL/ANGLE acceleration |
 | `mali-panvk status` / `enable` / `disable` / `test [--full]` | Inside Ubuntu: manage ARM Mali OpenGL 4.6 / Vulkan 1.4 / OpenCL 3.0 driver (auto-enabled on MediaTek) |
 | `bash ~/bin/display-profile.sh tablet\|monitor\|4k\|auto\|--menu` | Switch XFCE4 + Ubuntu DPI/panel scaling between tablet and external USB-C monitors (also in Settings menu) |
@@ -255,7 +264,7 @@ Some names and icons in Blender's window can be blank at startup until that part
 | `bash ~/uninstall-droiddesk.sh` | Interactive uninstaller for DroidDesk (scripts, shortcuts, optional Ubuntu & packages) |
 
 **Useful environment overrides:**
-- `DESKTOP_ENV=xfce4 bash setup.sh` — Skip the desktop question
+- `DESKTOP_ENV=xfce4|gnome bash setup.sh` — Skip the desktop question (`gnome`: XFCE4 + GNOME, alpha)
 - `XKB_LAYOUT=fr bash setup.sh` (or `XKB_LAYOUT=de bash ~/start-x11.sh`) — Override keyboard layout
 - `XFCE_DPI=144 bash setup.sh` — Override display DPI
 - `VIRGL_BACKEND=angle-vulkan|angle-gl|native|off bash ~/start-x11.sh` — Switch Mali VirGL backend

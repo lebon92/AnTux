@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v2.1.0-alpha.1] - 2026-12-23
+
+Alpha pre-release from `alpha/gnome`, on top of `v2.0.0-beta.1`.
+
+### Added
+- **GNOME (alpha, MediaTek Mali):** the setup can add Ubuntu 26.04's own GNOME 50 desktop, on Wayland and drawn by the Mali GPU. Choose 2 in the setup, or run `DESKTOP_ENV=gnome bash setup.sh`. It is shown by the [Anland Termux](https://github.com/lfdevs/anland-termux) app, which you install yourself. See [docs/gnome.md](docs/gnome.md).
+- `droiddesk-gnome install|start|stop|status|shell|remove`, and an `Ubuntu GNOME` home-screen shortcut.
+
+### Unchanged
+- XFCE4 and the `ubuntu` container. GNOME has its own container, `ubuntu-gnome`.
+
+---
+
 ## [v2.0.0-beta.1] - 2026-12-23
 
 First beta of 2.0.0: XFCE4, with the whole desktop on the Mali GPU on MediaTek devices. The stable version stays `v1.3.1-lebon92.9`.
@@ -340,6 +353,7 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v2.1.0-alpha.1]: https://github.com/lebon92/DroidDesk/compare/v2.0.0-beta.1...v2.1.0-alpha.1
 [v2.0.0-beta.1]: https://github.com/lebon92/DroidDesk/compare/v2.0.0-alpha.3...v2.0.0-beta.1
 [v2.0.0-alpha.3]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.10-alpha.2...v2.0.0-alpha.3
 [v1.3.1-lebon92.10-alpha.2]: https://github.com/lebon92/DroidDesk/compare/v1.3.1-lebon92.10-alpha.1...v1.3.1-lebon92.10-alpha.2

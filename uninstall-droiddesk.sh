@@ -191,6 +191,17 @@ if [ -d "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" ] && [ -x "${TERMUX_PREFIX}/
     "${TERMUX_PREFIX}/bin/termux-panvk" remove >/dev/null 2>&1 || true
 fi
 
+# GNOME (alpha) has its own container: it follows the choice made for Ubuntu
+if [ -x "${TERMUX_PREFIX}/bin/droiddesk-gnome" ]; then
+    if [ "$REMOVE_UBUNTU" = "yes" ]; then
+        "${TERMUX_PREFIX}/bin/droiddesk-gnome" remove
+        rm -f "${TERMUX_PREFIX}/bin/droiddesk-gnome"
+    else
+        "${TERMUX_PREFIX}/bin/droiddesk-gnome" stop >/dev/null 2>&1 || true
+        echo "  [*] Kept GNOME and its container. Remove them with: droiddesk-gnome remove"
+    fi
+fi
+
 # Icons that proot-menu-sync.sh copied from Ubuntu (it keeps the list)
 ICONS_DIR="$HOME/.local/share/icons/hicolor"
 if [ -f "$HOME/.local/share/proot-wrappers/.synced-icons" ]; then
@@ -230,6 +241,8 @@ rm -rf \
     "$HOME/Desktop/Shutdown.desktop" \
     "$HOME/.shortcuts/Ubuntu Desktop" \
     "$HOME/.shortcuts/Ubuntu Shell" \
+    "$HOME/.shortcuts/Ubuntu GNOME" \
+    "$HOME/.shortcuts/icons/Ubuntu GNOME.png" \
     "$HOME/.shortcuts/Stop Linux Desktop" \
     "$HOME/.shortcuts/icons/Ubuntu Desktop.png" \
     "$HOME/.shortcuts/icons/Ubuntu Shell.png" \
