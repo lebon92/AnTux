@@ -3,7 +3,11 @@
 Status: working prototype on one device. Nothing here is used by `termux-linux-setup.sh`.
 
 Test device: Galaxy Tab SM-X936B, MediaTek MT6991, Mali-G925-Immortalis MC12, Android 17, Termux 0.118.3,
-Termux Mesa 26.3.3, Termux:X11 at 120 Hz. Tested on 2026-12-23. No other GPU has been tested.
+Termux Mesa 26.3.3, Termux:X11 at 120 Hz. Tested on 2026-12-23. No other Mali GPU has been tested.
+
+This branch contains `v1.3.1-lebon92.9`, and the numbers below include a clean build with that release's
+driver patch. mali-panvk is for ARM Mali only: on a Snapdragon phone (Galaxy Z Fold 7, Adreno 830) `setup`
+refuses, and `run` starts the app on Termux's own Adreno driver.
 
 ## Feasibility
 
@@ -28,7 +32,7 @@ bash scripts/termux-panvk-alpha.sh run glxinfo -B
 bash scripts/termux-panvk-alpha.sh remove
 ```
 
-The driver is written to `~/mali-panvk-termux/dist-termux`. A build from an empty folder took 8 min 42 s on the test tablet.
+The driver is written to `~/mali-panvk-termux/dist-termux`. A build from an empty folder took 3 min 22 s and 8 min 42 s on the test tablet.
 
 ## Results
 
@@ -36,8 +40,8 @@ glmark2, 1280x720 window, 6 scenes of 3 seconds each:
 
 | Path | Score |
 | --- | --- |
-| Native Termux PanVK + Zink | 274, 276, 278 |
-| Ubuntu PRoot PanVK + Zink | 253 |
+| Native Termux PanVK + Zink | 274, 276, 278, 275 (clean build with the v1.3.1-lebon92.9 patch) |
+| Ubuntu PRoot PanVK + Zink | 253 (v1.3.1-lebon92.8); about 259 (v1.3.1-lebon92.9, average of the same scenes) |
 | Termux VirGL / ANGLE | 96 |
 | Termux llvmpipe | 26 |
 
@@ -48,9 +52,10 @@ Other checks on the native driver:
 | `vulkaninfo` | Vulkan 1.4, XCB and Xlib surfaces |
 | vkcube, vkmark | vkcube runs; vkmark scores 1234 |
 | Flicker (screen capture) | 0 one-frame jumps in every scene. A control build without the X11 fence fix showed 120 in 244 frames on `terrain`, so the method does detect the fault. |
+| Memory for indirect geometry draws | 64 draws reserve 112 MB (4 GB with the v1.3.1-lebon92.8 patch), 256 draws 448 MB (16 GB). Every pixel correct. |
 | Driver errors | No `MESA: error` or device-lost message in the glmark2 or Firefox logs |
 | Firefox 162 WebGL 2 test page, default settings | PanVK 82 FPS, VirGL 75, llvmpipe 5 |
-| Firefox page compositing | Software by default. Hardware WebRender works with `gfx.webrender.all=true`: 108-114 FPS on the same page. |
+| Firefox page compositing | Software by default. Hardware WebRender works with `gfx.webrender.all=true`: 108-114 FPS on the same page, also with the clean build. |
 | code-oss | GPU compositing, rasterisation, WebGL and 2D canvas all report enabled. On llvmpipe all four are off or in software. |
 
 The kernel log is not readable without root, so "no GPU faults" means none reported by the driver to apps.
@@ -61,11 +66,11 @@ mpv, 1080p60 clip on the 120 Hz screen, `--video-sync=display-resample`. No run 
 | --- | --- | --- |
 | Native, default profile | 0.244, 0.136, 0.138 | 38, 1, 2 |
 | PRoot, default profile | 0.260, 0.274, 0.267 | 10, 8, 15 |
-| Native, `--profile=fast` | 0.153, 0.181, 0.162 | 3, 2, 2 |
-| PRoot, `--profile=fast` | 0.169, 0.176, 0.170 | 3, 2, 3 |
+| Native, `--profile=fast` | 0.153, 0.181, 0.162; clean build: 0.326, 0.152, 0.143, 0.143 | 3, 2, 2; clean build: 47, 2, 1, 1 |
+| PRoot, `--profile=fast` | 0.169, 0.176, 0.170; v1.3.1-lebon92.9: 0.179, 0.172, 0.166 | 3, 2, 3; v1.3.1-lebon92.9: 0, 0, 2 |
 
 `--profile=fast` clearly helps in PRoot. Native runs were smoother than PRoot with the default profile, apart
-from one run with 38 delayed frames. With `--profile=fast` the two are about equal.
+from single runs with 38 and 47 delayed frames that did not repeat. With `--profile=fast` the two are about equal.
 
 ## Architecture plan
 
@@ -80,10 +85,11 @@ from one run with 38 delayed frames. With `--profile=fast` the two are about equ
 5. **G615 check first.** `setup` reads the GPU name from Android's own driver and refuses G615 before PanVK runs.
    `DROIDDESK_PANVK_ALLOW_G615=1` overrides this.
 6. **Adreno and Ubuntu unchanged.** The launcher needs `/dev/mali0`, and it does not touch the PRoot container.
+   Checked on an Adreno 830 phone.
 
 ## Before integrating
 
-- Test on a second Mali generation, and on an Adreno device to confirm that nothing changes there.
+- Test on a second Mali generation.
 - Publish a prebuilt driver with a pinned checksum, so users do not have to compile it.
 - Pin the Khronos loader version. `setup` currently downloads whichever version Termux offers.
 - Child processes inherit the variables. Check apps that start other programs, such as the code-oss terminal.
