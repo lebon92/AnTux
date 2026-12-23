@@ -20,7 +20,7 @@ jobs:
 
       - name: Verify executable permissions on shell scripts
         run: |
-          for script in termux-linux-setup.sh uninstall-droiddesk.sh scripts/build-mali-panvk.sh scripts/build-mali-panvk-termux.sh tests/sandbox-tests.sh; do
+          for script in termux-linux-setup.sh uninstall-droiddesk.sh scripts/build-mali-panvk.sh scripts/build-mali-panvk-termux.sh scripts/build-gnome-mutter.sh tests/sandbox-tests.sh; do
             test -x "$script" || { echo "Missing +x permission on $script"; exit 1; }
           done
 
@@ -30,6 +30,7 @@ jobs:
           bash -n uninstall-droiddesk.sh
           bash -n scripts/build-mali-panvk.sh
           bash -n scripts/build-mali-panvk-termux.sh
+          bash -n scripts/build-gnome-mutter.sh
           bash -n tests/sandbox-tests.sh
 
           python3 - << 'PYEOF'
@@ -62,7 +63,7 @@ jobs:
       - name: ShellCheck (root & embedded scripts)
         run: |
           shellcheck -s bash -S error termux-linux-setup.sh uninstall-droiddesk.sh
-          shellcheck -s bash -S warning scripts/build-mali-panvk.sh scripts/build-mali-panvk-termux.sh tests/sandbox-tests.sh
+          shellcheck -s bash -S warning scripts/build-mali-panvk.sh scripts/build-mali-panvk-termux.sh scripts/build-gnome-mutter.sh tests/sandbox-tests.sh
           python3 - << 'PYEOF'
           import subprocess
           src = open("termux-linux-setup.sh").read()

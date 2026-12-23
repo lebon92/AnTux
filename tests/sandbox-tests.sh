@@ -109,6 +109,14 @@ test_gnome() {
     mkdir -p "$g/lib/droiddesk/mutter" "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu"; echo stock > "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0"; echo stock | sha256sum > "$g/lib/droiddesk/mutter/for"
     : > "$d/calls"; dg start >/dev/null; has "GNOME: DroidDesk's build for the version it was made from" "mutter/libmutter-18.so.0:/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0" "$(cat "$d/calls")"
     echo newer > "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0"; : > "$d/calls"; dg start >/dev/null; hasnt "GNOME: not after an update of Anland" "libmutter" "$(cat "$d/calls")"
+    # DroidDesk's build of the window manager: a good download, a damaged one, and once only
+    rm -rf "$g/lib/droiddesk/mutter"; mkdir -p "$d/q"; echo lib > "$d/q/libmutter-18.so.0"; echo hash > "$d/q/for"; tar -czf "$d/q.tgz" -C "$d/q" .
+    printf '#!/bin/bash\n[ -e "%s/q.tgz" ] && cp "%s/q.tgz" "${@: -2:1}"\n' "$d" "$d" > "$d/bin/curl"; chmod +x "$d/bin/curl"
+    has "GNOME: a wrong download of the window manager is refused" "could not be downloaded" "$(dg update)"
+    same "GNOME: and nothing of it stays" "no" "$([ -e "$g/lib/droiddesk/mutter" ] || [ -e "$g/lib/droiddesk/mutter.new" ] && echo yes || echo no)"
+    sed -i "s/^QUIET_SHA=.*/QUIET_SHA=$(sha256sum "$d/q.tgz" | cut -d' ' -f1)/" "$d/tool.sh"
+    dg update >/dev/null; same "GNOME: the window manager is installed" "lib hash" "$(cat "$g/lib/droiddesk/mutter/libmutter-18.so.0") $(cat "$g/lib/droiddesk/mutter/for")"
+    rm "$d/q.tgz"; hasnt "GNOME: and not downloaded again" "could not be" "$(dg update)"; rm "$d/bin/curl"; rm -rf "$g/lib/droiddesk/mutter"
     # Shortcuts in GNOME: Files sidebar and dock, added once
     embedded DDGNOME | awk '/bin\/droiddesk-gnome-shell" << .E.$/ { f = 1; next } /^E$/ { f = 0 } f' | sed "s#^termux=.*;#termux=$d/files;#; s#/sdcard#$d/sdcard#; s#^bookmark /system#bookmark $d/none#" > "$d/shell.sh"
     mkdir -p "$d/guest/.config/gtk-3.0" "$d/files/home" "$d/files/usr"; printf "file:///x/containers/ubuntu/rootfs XFCE4 Root (/)\nfile:///mine Mine\n" > "$d/guest/.config/gtk-3.0/bookmarks"

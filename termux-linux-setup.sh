@@ -26,7 +26,7 @@ set -o pipefail
 
 # ============== CONFIGURATION ==============
 # Release tag without the "v": X.Y.Z-alpha.N, then X.Y.Z-beta.N, then X.Y.Z (stable)
-DROIDDESK_VERSION="2.1.0-alpha.2"
+DROIDDESK_VERSION="2.1.0-alpha.3"
 VERSION_FILE="$HOME/.config/droiddesk-version"
 TOTAL_STEPS=12
 CURRENT_STEP=0
@@ -2609,6 +2609,9 @@ MUTTER_ZIP=mutter_anland-5.13-50.1-0ubuntu91.zip
 MUTTER_SHA=49c5491edd99c53785658bd9a8979217851358e35de0b9597f428b2abc18dcec
 XWL_DEB=xwayland_24.1.10-92_arm64.deb
 XWL_SHA=62b6ff60164b46e4eecad5b2e752d89c5fa47f58749570b654924d46e30bcf3d
+# DroidDesk's build of the same Mutter, which rests when nothing changes. Source: scripts/build-gnome-mutter.sh
+QUIET_URL="${DROIDDESK_QUIET_URL:-https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.3/mutter-quiet-50.1-0ubuntu91-arm64.tar.gz}"
+QUIET_SHA=31bd6d1df4f80b5d2c9407a6250d4b68b2e59dee55153eb2a44fc9b76e25cd4b
 
 die() { echo "[-] $*" >&2; exit 1; }
 running() { pgrep -x gnome-shell >/dev/null 2>&1; }
@@ -3207,6 +3210,21 @@ E
         "$ROOT/usr/local/bin/droiddesk-gnome-power" "$ROOT/usr/local/bin/droiddesk-gnome-permissions"
 }
 
+# GNOME also works without it, so a failed download doesn't stop the installation
+install_quiet_build() {
+    local q="$ROOT/usr/local/lib/droiddesk/mutter" f="$TMP/droiddesk-mutter.tar.gz"
+    [ "$(cat "$q/build" 2>/dev/null)" != "$QUIET_SHA" ] || return 0
+    echo "[*] DroidDesk's build of the window manager, which saves battery..."
+    rm -rf "$q.new"; mkdir -p "$q.new"
+    if curl -4 -fsSL --retry 3 -o "$f" "$QUIET_URL" && echo "$QUIET_SHA  $f" | sha256sum -c --status && tar -xzf "$f" -C "$q.new"; then
+        echo "$QUIET_SHA" > "$q.new/build"; rm -rf "$q"; mv "$q.new" "$q"
+    else
+        rm -rf "$q.new"
+        echo "[!] It could not be downloaded. GNOME works, but uses more battery. Try again later with: droiddesk-gnome update"
+    fi
+    rm -f "$f"
+}
+
 do_install() {
     check_gpu
     running && die "GNOME is running. Stop it first: droiddesk-gnome stop"
@@ -3253,6 +3271,7 @@ E
     guest root bash /tmp/droiddesk-gnome-setup/guest.sh "$(getprop persist.sys.timezone 2>/dev/null)" >> "$ILOG" 2>&1 || { tail -5 "$ILOG" >&2; die "The installation in Ubuntu failed. Log: $ILOG"; }
     rm -rf "$w"
     write_guest_files || die "Could not copy the Mali GPU driver."
+    install_quiet_build
     echo "[+] GNOME is installed. Start it with: droiddesk-gnome start"
     app_installed || app_help
 }
@@ -3374,7 +3393,7 @@ case "${1:-status}" in
         esac
         echo "[+] The small Termux window that keeps GNOME on the fast CPU cores is $2 when GNOME starts again." ;;
     update)  # refresh the scripts in GNOME's Ubuntu after a new version of this command
-        [ -d "$ROOT/etc" ] || die "GNOME is not installed."; check_gpu; write_guest_files && echo "[+] Updated. The changes apply when GNOME starts again." ;;
+        [ -d "$ROOT/etc" ] || die "GNOME is not installed."; check_gpu; write_guest_files && install_quiet_build && echo "[+] Updated. The changes apply when GNOME starts again." ;;
     *)
         echo "Usage: droiddesk-gnome install|start|stop|status|shell|software on/off|fast-cores on/off|update"
         echo "Ubuntu's GNOME desktop on the Mali GPU (alpha)."

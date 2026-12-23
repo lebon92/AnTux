@@ -50,7 +50,9 @@ in Termux and a restart of GNOME.
 ## How it works
 
 GNOME 50 no longer supports X11, so Termux:X11 can't show it. Anland adds a display backend to GNOME's window manager
-(Mutter): GNOME draws into buffers that belong to the Android app. DroidDesk adds the GPU side for MediaTek: Mutter and
+(Mutter): GNOME draws into buffers that belong to the Android app. DroidDesk's setup adds its own build of the same Mutter,
+which rests when nothing changes ([patches](gnome-mutter-idle.patch), [build script](../scripts/build-gnome-mutter.sh)). Only
+GNOME's session sees it; Anland's packages stay as they are. DroidDesk adds the GPU side for MediaTek: Mutter and
 the apps draw with OpenGL through Zink and `mali-panvk`. It starts GNOME Shell directly, with a private system bus,
 because `gnome-session` expects systemd.
 
@@ -61,16 +63,17 @@ Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 
 | | Mali GPU | CPU only |
 | --- | --- | --- |
 | Frames per second (overview, app grid, moving a window) | 100-119 | 14-22 (idle) |
-| CPU use of GNOME Shell when idle, 100% = one core | 42% | 262% |
-| Firefox, heavy WebGL 2 shader | 20 FPS | 4 FPS |
-| Firefox, WebGL Aquarium with 500 fish and four other apps open | 21 FPS | not measured |
+| CPU use of GNOME when idle, 100% = one core | 7% | not measured |
+| Firefox, scrolling a long page / WebGL 2 | 68 / 70 FPS | 28 / 33 FPS before `v2.1.0-alpha.3` |
+| Chromium, the same page | 20 / 26 FPS | 24 FPS / no WebGL |
 
 Opening the overview or the app grid can pause for up to 0.12 s. Touch, keyboard, sound, `sudo`, Files, Text Editor,
 Settings and Firefox work.
 
 ### Ubuntu apps in PRoot, GNOME and XFCE4
 
-The same programs in the same Ubuntu container, 1280x720, on the same day. All of them ran on the Mali GPU.
+Measured with `v2.1.0-alpha.1`, before GNOME had the fast CPU cores and the fix for OpenGL windows. The same programs in the
+same Ubuntu container, 1280x720, on the same day.
 
 | | XFCE4 | GNOME |
 | --- | --- | --- |
@@ -87,13 +90,15 @@ swap modes, `mesa_glthread` and full shader precision made no difference.
 
 ## Known limits
 
-- GNOME redraws the whole screen 120 times a second, also when nothing changes. This costs battery.
-- OpenGL apps are slower than on XFCE4 (see below).
+- A small Termux window stays in the bottom-right corner. Without it, Android moves GNOME to the slow CPU cores.
+- Chromium scrolls slowly: without a Linux graphics device it puts its pages together on the CPU. Firefox doesn't have this limit.
 - X11 apps run through Xwayland without the GPU.
 - GNOME's own terminal (Ptyxis) is hidden: it starts its shell through systemd, which PRoot doesn't have.
 - GNOME System Monitor doesn't start, because Android blocks `/proc/cgroups`. `htop` works.
 - GNOME Shell uses 0.5 to 1 GB of memory.
 - No lock screen, log-out, suspend, network, Bluetooth or battery information: these need systemd services.
 - Apps installed in Termux are not in GNOME's app list.
+- Closing Termux in the recent-apps list also ends GNOME, without saving.
 - If the Anland app shows "Not connected", stop GNOME, close the app and start again.
-- Not tested: long sessions, sleep, external monitors, other devices.
+- External monitors were tested with simulated screens only (1080p, 1440p, 4K).
+- Not tested: long sessions, sleep, other devices.

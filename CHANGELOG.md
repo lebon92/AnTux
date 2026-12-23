@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased]
+## [v2.1.0-alpha.3] - 2026-12-23
+
+Alpha pre-release from `alpha`. It can be installed over `v2.1.0-alpha.2` with GNOME.
 
 ### Added
 - GNOME: apps run on the fast CPU cores. Android gives them only to visible apps, so a small Termux window stays in the corner. `droiddesk-gnome fast-cores off` turns that off.
@@ -17,7 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - GNOME: the volume control and the Settings pages for Bluetooth, network, power, sound, printers, color and screen time are gone: Android manages these.
 - GNOME: **Software** is off, because each search started it. `droiddesk-gnome software on` brings it back. Web and Snap search are off too.
-- GNOME: with DroidDesk's build of Anland's window manager ([patches](docs/gnome-mutter-idle.patch)) it rests when nothing changes: 7% of a CPU core instead of 74%. The setup doesn't install that build yet.
+- GNOME: with DroidDesk's build of Anland's window manager ([patches](docs/gnome-mutter-idle.patch)) it rests when nothing changes: 7% of a CPU core instead of 74%. Only GNOME's session uses it, and only with the exact version it was made from. Anland's packages stay as they are.
 - GNOME: the setup leaves out ImageMagick, Node.js, VirGL/ANGLE and the compilers that `pip` recommends. GNOME doesn't use them, and Termux takes about 600 MB less.
 - The "X11 & TUR Repositories" step is now called "Extra Termux Repositories": they are download sources that GNOME needs too, not an X11 display.
 - GNOME: the details of its installation are in `droiddesk-setup.log`.
