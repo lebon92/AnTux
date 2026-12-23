@@ -1,3 +1,4 @@
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.ActivityOptions;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -7,9 +8,35 @@ import android.os.IBinder;
 import java.lang.reflect.Method;
 import java.util.List;
 
-/** DroidDesk: opens Termux as a small window (left top right bottom) or, without numbers, full screen again. */
+/**
+ * DroidDesk: opens Termux as a small window (left top right bottom) or, without numbers, full screen again.
+ * With "keys PACKAGE" it only prints whether the accessibility service of that app is on.
+ */
 public class TermuxWindow {
+    static void keys(String app) throws Exception {
+        IBinder b = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "accessibility");
+        Object service = Class.forName("android.view.accessibility.IAccessibilityManager$Stub").getMethod("asInterface", IBinder.class).invoke(null, b);
+        for (Method m : Class.forName("android.view.accessibility.IAccessibilityManager").getMethods()) {
+            if (!m.getName().equals("getEnabledAccessibilityServiceList"))
+                continue;
+            Object list = m.invoke(service, -1, 0);
+            if (!(list instanceof List))
+                list = list.getClass().getMethod("getList").invoke(list);
+            for (Object i : (List<?>) list)
+                if (((AccessibilityServiceInfo) i).getId().startsWith(app + "/")) {
+                    System.out.println("keys on");
+                    return;
+                }
+            System.out.println("keys off");
+            return;
+        }
+    }
+
     public static void main(String[] a) throws Exception {
+        if (a.length == 2 && a[0].equals("keys")) {
+            keys(a[1]);
+            return;
+        }
         ActivityOptions o = ActivityOptions.makeBasic();
         ActivityOptions.class.getMethod("setLaunchWindowingMode", int.class).invoke(o, a.length == 4 ? 5 : 1);
         if (a.length == 4)

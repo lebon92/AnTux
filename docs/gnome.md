@@ -24,7 +24,10 @@ page above.
 ```bash
 droiddesk-gnome start
 droiddesk-gnome stop       # or Power Off in the top-right menu
+droiddesk-gnome restart
 droiddesk-gnome status
+droiddesk-gnome doctor     # checks GPU, idle CPU use, sound, fast CPU cores and keys; changes nothing
+droiddesk-gnome sound      # no sound any more: starts the sound server again, GNOME stays open
 droiddesk-gnome shell      # terminal in GNOME's Ubuntu
 GNOME_SCALE=1.33 droiddesk-gnome start   # 1, 1.33, 2 or 2.67; remembered for this screen size
 droiddesk-gnome fast-cores off           # no small Termux window; GNOME runs at half the speed
@@ -56,6 +59,21 @@ GNOME's session sees it; Anland's packages stay as they are. DroidDesk adds the 
 the apps draw with OpenGL through Zink and `mali-panvk`. It starts GNOME Shell directly, with a private system bus,
 because `gnome-session` expects systemd.
 
+Three small helpers are inside the setup, and [a script](../scripts/build-gnome-helpers.sh) builds them again from their sources:
+[gldirect](gnome-gldirect.c) lets OpenGL apps show their pictures, [gbmheap](gnome-gbmheap.c) gives Chromium the buffers that it
+expects from a Linux graphics device, and [TermuxWindow](TermuxWindow.java) opens the small window for the fast CPU cores.
+
+## If Android ends GNOME
+
+In every case so far, Termux or Anland was closed in the recent-apps list. Two Android limits can also do it. From a PC with adb:
+
+```bash
+adb shell settings get global settings_enable_monitor_phantom_procs   # false is right
+adb shell settings put global settings_enable_monitor_phantom_procs false
+adb shell dumpsys deviceidle whitelist +com.termux
+adb shell dumpsys deviceidle whitelist +com.anland.termux             # with - instead of + to undo
+```
+
 ## Results
 
 Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 Hz:
@@ -65,7 +83,11 @@ Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 
 | Frames per second (overview, app grid, moving a window) | 100-119 | 14-22 (idle) |
 | CPU use of GNOME when idle, 100% = one core | 7% | not measured |
 | Firefox, scrolling a long page / WebGL 2 | 68 / 70 FPS | 28 / 33 FPS before `v2.1.0-alpha.3` |
-| Chromium, the same page | 20 / 26 FPS | 24 FPS / no WebGL |
+| Chromium, the same page | 94 / 107 FPS | 20 / 26 FPS before its GPU helper |
+
+**Video in mpv** (1080p at 60 FPS): by default, mpv times pictures by the sound, and 8 to 47% of them stay on the screen for one
+refresh too long or too short. That depends on chance, not on GNOME. For smooth motion, put this line into
+`~/.config/mpv/mpv.conf`: `video-sync=display-resample`. Then it is about 1%.
 
 Opening the overview or the app grid can pause for up to 0.12 s. Touch, keyboard, sound, `sudo`, Files, Text Editor,
 Settings and Firefox work.
@@ -91,7 +113,8 @@ swap modes, `mesa_glthread` and full shader precision made no difference.
 ## Known limits
 
 - A small Termux window stays in the bottom-right corner. Without it, Android moves GNOME to the slow CPU cores.
-- Chromium scrolls slowly: without a Linux graphics device it puts its pages together on the CPU. Firefox doesn't have this limit.
+- Videos are decoded on the CPU, which this chip does 40 times faster than needed for 1080p. Hardware decoding through Termux:VA 0.1.0 is not useful here: H.264 stops after 3 pictures, VP9 reaches 15 FPS.
+- LibreOffice runs on Wayland and draws on the CPU, as its GTK version does on every PC.
 - X11 apps run through Xwayland without the GPU.
 - GNOME's own terminal (Ptyxis) is hidden: it starts its shell through systemd, which PRoot doesn't have.
 - GNOME System Monitor doesn't start, because Android blocks `/proc/cgroups`. `htop` works.

@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- GNOME: Chromium puts its pages together on the GPU: 94 instead of 19 frames per second when scrolling, 107 instead of 25 in WebGL. A small library ([source](docs/gnome-gbmheap.c)) stands in for the Linux graphics device that Android doesn't have. `DROIDDESK_CHROMIUM_GPU=0 chromium` starts without it.
+- GNOME: `droiddesk-gnome doctor` checks the GPU, idle CPU use, sound, fast CPU cores, the held packages and Anland's accessibility service. It changes nothing.
+- GNOME: `droiddesk-gnome restart`, `droiddesk-gnome sound` (starts the sound server again, GNOME stays open) and `droiddesk-gnome fast-cores now`.
+- GNOME: Firefox plays H.264 and AAC, and programs that use ALSA have sound. New installs get the package for it; on an existing one: `sudo apt install libasound2-plugins`, then `droiddesk-gnome update`.
+- `scripts/build-gnome-helpers.sh` builds the libraries and the window helper inside the setup from their sources and compares them.
+
+### Changed
+- GNOME: sound goes to Android's current output (AAudio, 48 kHz) instead of the old one (OpenSL ES, 44.1 kHz). Termux's own PulseAudio settings are not used and not changed.
+
+### Fixed
+- GNOME: apps that draw at the full 120 FPS lost a quarter of their pictures, because the Vulkan driver gave each one a display time that Anland can't meet exactly. mpv with `--video-sync=display-resample` now shows 119 instead of 88 pictures per second, and 1% instead of 34% stay on the screen for the wrong time.
+- GNOME: `droiddesk-gnome stop` waits until the start in another terminal has tidied up.
+
+---
+
 ## [v2.1.0-alpha.3] - 2026-12-23
 
 Alpha pre-release from `alpha`. It can be installed over `v2.1.0-alpha.2` with GNOME.

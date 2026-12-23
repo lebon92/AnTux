@@ -101,6 +101,11 @@ test_gnome() {
     # Files for GNOME's Ubuntu
     mkdir -p "$root/ubuntu/rootfs/etc"; dg update >/dev/null; local g="$root/ubuntu/rootfs/usr/local" x="$root/ubuntu/rootfs/etc/chromium.d/droiddesk-gnome"
     same "GNOME: the helpers are complete" "7f454c46 6465780a" "$(head -c 4 "$g/lib/droiddesk/gldirect.so" | od -An -tx1 | tr -d ' \n') $(head -c 4 "$g/share/droiddesk/window.dex" | od -An -tx1 | tr -d ' \n')"
+    same "GNOME: Chromium's GPU helper is complete" "7f454c46" "$(head -c 4 "$g/lib/droiddesk/gbmheap.so" | od -An -tx1 | tr -d ' \n')"
+    same "GNOME: ALSA stays as it is without its PulseAudio plugin" "no" "$([ -e "$root/ubuntu/rootfs/etc/asound.conf" ] && echo yes || echo no)"
+    mkdir -p "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/alsa-lib"; touch "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_pulse.so"
+    dg update >/dev/null; has "GNOME: ALSA programs get the sound server" "type pulse" "$(cat "$root/ubuntu/rootfs/etc/asound.conf")"
+    echo "# mine" > "$root/ubuntu/rootfs/etc/asound.conf"; dg update >/dev/null; same "GNOME: but not over the user's file" "# mine" "$(cat "$root/ubuntu/rootfs/etc/asound.conf")"
     same "GNOME: Settings keeps the pages it can't start without" "sound" "$(for c in wifi wwan sharing wacom sound; do [ ! -e "$g/share/applications/gnome-$c-panel.desktop" ] || printf %s "$c"; done)"
     same "GNOME: Chromium's flags are for GNOME only" "|--no-sandbox" "$(CHROMIUM_FLAGS='' bash -c '. "$1"; printf %s "$CHROMIUM_FLAGS|"; DROIDDESK_GNOME=1; . "$1"; set -- $CHROMIUM_FLAGS; printf %s "$1"' _ "$x")"
     has "GNOME: Software is off" "NoDisplay=true" "$(cat "$g/share/applications/org.gnome.Software.desktop")"
@@ -117,6 +122,20 @@ test_gnome() {
     sed -i "s/^QUIET_SHA=.*/QUIET_SHA=$(sha256sum "$d/q.tgz" | cut -d' ' -f1)/" "$d/tool.sh"
     dg update >/dev/null; same "GNOME: the window manager is installed" "lib hash" "$(cat "$g/lib/droiddesk/mutter/libmutter-18.so.0") $(cat "$g/lib/droiddesk/mutter/for")"
     rm "$d/q.tgz"; hasnt "GNOME: and not downloaded again" "could not be" "$(dg update)"; rm "$d/bin/curl"; rm -rf "$g/lib/droiddesk/mutter"
+    # Sound: GNOME's own settings with Android's current output, never Termux's default.pa
+    printf '#!/bin/bash\n[ -z "${PULSE_SERVER:-}" ] || exit 1\nfor a in "$@"; do case "$a" in --file=*) cp "${a#--file=}" "%s/pa" ;; esac; done\necho "pulseaudio $*" >> "%s/calls"\n' "$d" "$d" > "$d/bin/pulseaudio"
+    : > "$d/calls"; PULSE_SERVER=127.0.0.1 dg sound >/dev/null; has "GNOME: sound without Termux's defaults" "pulseaudio --start --exit-idle-time=-1 -n --file=" "$(cat "$d/calls")"
+    has "GNOME: sound goes to Android's current output" "module-aaudio-sink" "$(cat "$d/pa")"; hasnt "GNOME: and not to the old one" "sles" "$(cat "$d/pa")"
+    has "GNOME: sound is for this device only" "listen=127.0.0.1 auth-ip-acl=127.0.0.1" "$(cat "$d/pa")"
+    printf '#!/bin/bash\nexit 1\n' > "$d/bin/pactl"; has "GNOME: no sound server is said" "Sound is not available" "$(dg sound)"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/pactl"
+    # A restart waits until the first start has tidied up, and doctor changes nothing
+    /bin/sleep 60 & c=$!; echo "$c" > "$d/tmp/droiddesk-gnome.pid"; ( /bin/sleep 1; kill "$c" ) &
+    printf '#!/bin/bash\n/bin/sleep "$@"\n' > "$d/bin/sleep"; dg stop >/dev/null; same "GNOME: stop waits for the other terminal" "gone" "$(kill -0 "$c" 2>/dev/null && echo there || echo gone)"
+    printf '#!/bin/bash\nexit 0\n' > "$d/bin/sleep"
+    mkdir -p "$root/ubuntu/rootfs/var/lib/dpkg"; printf 'Package: libmutter-18-0\nStatus: hold ok installed\nVersion: 50.1\n\n' > "$root/ubuntu/rootfs/var/lib/dpkg/status"
+    out=$(find "$root" "$d/home" -type f -exec sha256sum {} + | sort); c=$(dg doctor)
+    same "GNOME: doctor changes nothing" "$out" "$(find "$root" "$d/home" -type f -exec sha256sum {} + | sort)"
+    has "GNOME: doctor sees the held packages" "[+] Anland's window manager: 50.1" "$c"; has "GNOME: doctor counts problems" "problem(s) found" "$c"
     # Shortcuts in GNOME: Files sidebar and dock, added once
     embedded DDGNOME | awk '/bin\/droiddesk-gnome-shell" << .E.$/ { f = 1; next } /^E$/ { f = 0 } f' | sed "s#^termux=.*;#termux=$d/files;#; s#/sdcard#$d/sdcard#; s#^bookmark /system#bookmark $d/none#" > "$d/shell.sh"
     mkdir -p "$d/guest/.config/gtk-3.0" "$d/files/home" "$d/files/usr"; printf "file:///x/containers/ubuntu/rootfs XFCE4 Root (/)\nfile:///mine Mine\n" > "$d/guest/.config/gtk-3.0/bookmarks"

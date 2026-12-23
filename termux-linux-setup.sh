@@ -2604,6 +2604,7 @@ LOG="$TMP/droiddesk-gnome.log"
 ILOG="$TMP/droiddesk-gnome-install.log"  # the setup copies it into its own log
 DLOG="$TMP/droiddesk-gnome-display.log"
 REQ="$TMP/droiddesk-gnome.request"
+PIDF="$TMP/droiddesk-gnome.pid"
 ANLAND_URL="https://github.com/lfdevs/anland-termux/releases/download/5.13.4"
 MUTTER_ZIP=mutter_anland-5.13-50.1-0ubuntu91.zip
 MUTTER_SHA=49c5491edd99c53785658bd9a8979217851358e35de0b9597f428b2abc18dcec
@@ -2634,56 +2635,69 @@ QUIET=()
 # Android lets apps use the fast CPU cores only while they are visible. GNOME belongs to Termux, so behind the Anland app it
 # would run on the slow cores alone, at half the speed. A small Termux window in the corner of the screen prevents that.
 # The helper's source is docs/TermuxWindow.java. Without numbers it opens Termux full screen again.
-termux_window() {
+window_helper() {
     local dex="$ROOT/usr/local/share/droiddesk/window.dex"
-    [ -s "$dex" ] && [ ! -e "${dex%/*}/fast-cores-off" ] || return 1
-    ( unset LD_LIBRARY_PATH LD_PRELOAD; CLASSPATH="$dex" timeout 10 /system/bin/app_process / TermuxWindow "$@" ) </dev/null 2>/dev/null | grep -q '^result [0-9]'
+    [ -s "$dex" ] || return 1
+    ( unset LD_LIBRARY_PATH LD_PRELOAD; CLASSPATH="$dex" timeout 10 /system/bin/app_process / TermuxWindow "$@" ) </dev/null 2>/dev/null
 }
+termux_window() {
+    [ ! -e "$ROOT/usr/local/share/droiddesk/fast-cores-off" ] && window_helper "$@" | grep -q '^result [0-9]'
+}
+fast_window() { ( termux_window 2955 1843 3335 2183 && sleep 0.3 && am start --user 0 -n "$APP/.MainActivity" ) >/dev/null 2>&1; }
 write_termux_window() {
     local dex="$ROOT/usr/local/share/droiddesk/window.dex"
     mkdir -p "${dex%/*}"; rm -f "$dex"
     base64 -d > "$dex" << 'B'
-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
-HAsQADO6BwA5CAUATQYEBwEo2AcHASjEYg0CACIAEQAaAkkAcCATACAAbjAaABkEDAFuIBQAEABuEBUAAAAMAG4gCgANAA4AcRAWAAMADgALAA4ADQEADksB
-Ig9LASEPARYPSwETEGkBJA8BGg8BFBA8pfFLWzzS0pa0xAEYEQABAAAAEAAAAAEAAAAGAAAAAQAAAAAAAAABAAAABAAAAAEAAAAYAAAAAgAAAA8AGgABAAAA
-DwAAAAIAAAAQABkABAAAAAAAAAAAAAAAAQAAAAEAAAACAAAAEAAQAAEAAAAbAAY8aW5pdD4AAUkAAklMAAFKAAFMAAJMSQACTEwAA0xMTAAOTFRlcm11eFdp
-bmRvdzsAAkxaAB1MYW5kcm9pZC9hcHAvQWN0aXZpdHlPcHRpb25zOwAfTGFuZHJvaWQvY29udGVudC9Db21wb25lbnROYW1lOwAYTGFuZHJvaWQvY29udGVu
-dC9JbnRlbnQ7ABdMYW5kcm9pZC9ncmFwaGljcy9SZWN0OwATTGFuZHJvaWQvb3MvQnVuZGxlOwAUTGFuZHJvaWQvb3MvSUJpbmRlcjsAGkxkYWx2aWsvYW5u
-b3RhdGlvbi9UaHJvd3M7ABVMamF2YS9pby9QcmludFN0cmVhbTsAE0xqYXZhL2xhbmcvQm9vbGVhbjsAEUxqYXZhL2xhbmcvQ2xhc3M7ABVMamF2YS9sYW5n
-L0V4Y2VwdGlvbjsAE0xqYXZhL2xhbmcvSW50ZWdlcjsAEkxqYXZhL2xhbmcvT2JqZWN0OwASTGphdmEvbGFuZy9TdHJpbmc7ABlMamF2YS9sYW5nL1N0cmlu
-Z0J1aWxkZXI7ABJMamF2YS9sYW5nL1N5c3RlbTsAEkxqYXZhL2xhbmcvVGhyZWFkOwAaTGphdmEvbGFuZy9yZWZsZWN0L01ldGhvZDsAFExqYXZhL3V0aWwv
-SXRlcmF0b3I7ABBMamF2YS91dGlsL0xpc3Q7AARUWVBFABFUZXJtdXhXaW5kb3cuamF2YQABVgACVkkABVZJSUlJAAJWSgACVkwAA1ZMTAABWgACWkwAEltM
-amF2YS9sYW5nL0NsYXNzOwATW0xqYXZhL2xhbmcvT2JqZWN0OwATW0xqYXZhL2xhbmcvU3RyaW5nOwAbW0xqYXZhL2xhbmcvcmVmbGVjdC9NZXRob2Q7AAhh
-ZGRGbGFncwAfYW5kcm9pZC5hcHAuQWN0aXZpdHlUYXNrTWFuYWdlcgAgYW5kcm9pZC5hcHAuSUFjdGl2aXR5VGFza01hbmFnZXIAFGFuZHJvaWQuYXBwLklB
-cHBUYXNrABlhbmRyb2lkLmFwcC5JQXBwVGFzayRTdHViABphbmRyb2lkLmludGVudC5hY3Rpb24uTUFJTgAGYXBwZW5kAAthc0ludGVyZmFjZQAKY29tLnRl
-cm11eAAdY29tLnRlcm11eC5hcHAuVGVybXV4QWN0aXZpdHkABmVxdWFscwAEZXhpdAATZmluaXNoQW5kUmVtb3ZlVGFzawAHZm9yTmFtZQALZ2V0QXBwVGFz
-a3MACWdldE1ldGhvZAAKZ2V0TWV0aG9kcwAHZ2V0TmFtZQARZ2V0UGFyYW1ldGVyVHlwZXMACmdldFNlcnZpY2UAB2hhc05leHQABmludm9rZQAIaXRlcmF0
-b3IABG1haW4ACW1ha2VCYXNpYwAEbmV4dAADb3V0AAhwYXJzZUludAAHcHJpbnRsbgAHcmVzdWx0IAAMc2V0Q29tcG9uZW50AA9zZXRMYXVuY2hCb3VuZHMA
-FnNldExhdW5jaFdpbmRvd2luZ01vZGUABXNsZWVwAA1zdGFydEFjdGl2aXR5AAh0b0J1bmRsZQAIdG9TdHJpbmcABXZhbHVlAAd2YWx1ZU9mAJ4Bfn5EOHsi
-YmFja2VuZCI6ImRleCIsImNvbXBpbGF0aW9uLW1vZGUiOiJyZWxlYXNlIiwiaGFzLWNoZWNrc3VtcyI6ZmFsc2UsIm1pbi1hcGkiOjI4LCJzaGEtMSI6Ijc1
-MGEyMWI0ZjQyODFiMWY0NTNiNjQ5ZTBiODRmMWJhOWMwNGY0ZmMiLCJ2ZXJzaW9uIjoiOS4wLjMtZGV2In0AAgkBURwBGA0AAAIAAIGABJQJAQmsCQABAAAA
-QQ0AAAAAAAAAAAAAAQAAAAAAAAABAAAAWA0AABAAAAAAAAAAAQAAAAAAAAABAAAAVAAAAHAAAAACAAAAHQAAAMABAAADAAAAGgAAADQCAAAEAAAAAwAAAGwD
-AAAFAAAAHgAAAIQDAAAGAAAAAQAAAHQEAAABIAAAAgAAAJQEAAADIAAAAgAAAFgHAAABEAAADAAAAIgHAAACIAAAVAAAAOoHAAAEIAAAAQAAAEENAAAAIAAA
-AQAAAEkNAAADEAAAAQAAAFgNAAAGIAAAAQAAAGANAAAAEAAAAQAAAHgNAAA=
+ZGV4CjAzOQAdOMp9Fr0SoGx3qi0NPBh2j4vWD+fhUB3UEQAAcAAAAHhWNBIAAAAAAAAAABARAABiAAAAcAAAAB4AAAD4AQAAHQAAAHACAAADAAAAzAMAACQAAADk
+AwAAAQAAAAQFAACwDAAAJAUAAEIKAABFCgAATQoAAFAKAABUCgAAVwoAAFoKAABeCgAAYgoAAGcKAAB3CgAAewoAALQKAADTCgAA9AoAAA4LAAAnCwAAPAsAAFIL
+AABuCwAAhQsAAJoLAACtCwAAxAsAANkLAADtCwAAAQwAABwMAAAwDAAARAwAAGAMAAB2DAAAiAwAAI4MAAChDAAApAwAAKgMAACvDAAAswwAALcMAAC8DAAAvwwA
+AMMMAADXDAAA7AwAAAENAAAeDQAALQ0AADcNAABYDQAAeg0AAJANAACrDQAAxw0AAOINAAAUDgAASw4AAFMOAABgDgAAbA4AAIsOAACTDgAAmQ4AAK4OAAC3DgAA
+xA4AAM4OAADyDgAA+Q4AAAIPAAANDwAAGQ8AACIPAAA1DwAAQQ8AAEoPAABSDwAAXA8AAGIPAABsDwAAdQ8AAHsPAACGDwAAjA8AAJEPAACbDwAApA8AAK0PAAC7
+DwAAzA8AAOQPAADrDwAA+g8AAAYQAAAQEAAAGhAAACEQAAAqEAAAAgAAAAQAAAAJAAAACwAAAAwAAAANAAAADgAAAA8AAAAQAAAAEQAAABIAAAATAAAAFAAAABUA
+AAAWAAAAFwAAABgAAAAZAAAAGgAAABsAAAAcAAAAHQAAAB4AAAAfAAAAIgAAACgAAAAqAAAAKwAAACwAAAAtAAAAAwAAAAAAAADgCQAABQAAAAQAAAAAAAAABwAA
+AAQAAADoCQAABgAAAAYAAADwCQAABwAAAAYAAAD4CQAABQAAAAgAAAAAAAAACgAAAAwAAAAACgAABQAAAA0AAAAAAAAABwAAAA0AAADgCQAABgAAAA8AAADwCQAA
+BQAAABAAAAAAAAAACAAAABAAAAAICgAABQAAABEAAAAAAAAABwAAABIAAAAQCgAABwAAABIAAADgCQAACAAAABUAAAAYCgAABQAAABYAAAAAAAAAIgAAABgAAAAA
+AAAAIwAAABgAAADwCQAAJAAAABgAAAAgCgAAJQAAABgAAAAsCgAAJgAAABgAAADgCQAAJwAAABgAAAA0CgAAJgAAABgAAAA8CgAAKAAAABkAAAAAAAAAKQAAABkA
+AAAQCgAAKQAAABkAAADgCQAABQAAABoAAAAAAAAABQAAAB0AAAAAAAAADAANACAAAAAPAA0AIAAAABMACwBTAAAAAgARAAEAAAACABUATQAAAAIAFwBQAAAAAwAM
+AEMAAAAEAAEAUQAAAAQAAgBYAAAABAAFAF0AAAAFABYAAQAAAAYAFQABAAAABgADAC8AAAAGAAQAVwAAAAcAEwABAAAACwAVAFUAAAAMAAYAYAAAAA0ACAA/AAAA
+DQAPAEUAAAANABwARgAAAA8AAABUAAAADwAJAGAAAAAQABEAAQAAABAABwBBAAAAEQAZADwAAAARABoAXAAAABIAEQABAAAAEgAVAAEAAAASAA0AOAAAABIADgA4
+AAAAEgAMAF4AAAATABIAPQAAABQAFABaAAAAFQAMAEcAAAAVABsASAAAABUACwBLAAAAFgAYAEoAAAAWAAoAUgAAABcAEABMAAAAAgAAAAEAAAAQAAAAAAAAACEA
+AADwEAAA0xAAAAAAAAABAAEAAQAAAJYJAAAEAAAAcBATAAAADgAKAAEAAwAAAJoJAAC8AAAAGgA1AHEQDgAAAAwAEhEjEhoAHAMRABIETQMCBBoDSQBuMA8AMAIM
+ABoCLgAkEBsAAgAMAhIDbjAgADACDAAfAAkAGgI3AHEQDgACAAwCIxEaABwFCQBNBQEEGgU5AG4wDwBSAQwBJBAbAAAADABuMCAAMQAMABoBNgBxEA4AAQAMAW4Q
+EAABAAwBIRIBRTUldABGBgEFbhAeAAYADAcaCEIAbiAVAIcACgc5BwUA2AUFASjuEvFxEBIAAQAMAXEQEgAEAAwCJCAbACEADAFuMCAABgEMACABFwA5ARIAbhAU
+AAAADAEjQhoAGgJEAG4wDwAhAwwBbjAgAAEDDAAfABcAchAjAAAADAByECEAAAAKATgBKwByECIAAAAMAR8BAwBuEAMAAQAMASICEgBwEBcAAgBuIBoAkgAaAwAA
+biAaADIAbhAbAAIADAJuIBYAIQAKATgB2/9iCQIAGgBPAG4gDAAJAA4AYgkCABoATgBuIAwACQAOAA4AAQAFAAAAsQkAAGEBAAAh0BIREgISIzMwEgBGAA0CGgRN
+AG4gFQBAAAoAOAAIAEYNDQFxEAEADQAOAHEABAAAAAwAHAQEACMVGgBiBgEATQYFAhoGWQBuMA8AZAUMBCHVEkYzZQQAElUoAgEVcRASAAUADAUkEBsABQAMBW4w
+IAAEBSHUM2QjACIEBwBGBQ0CcRARAAUACgVGBg0BcRARAAYACgZGBw0DcRARAAcACgcSOEYNDQhxEBEADQAKDXBdCwBUdm4gBQBAACINBgAaBDQAcCAIAE0AFQQA
+EG4gCQBNAAwNIgQFABoFOwAaBjoAcDAHAGQFbiAKAE0ADA0aBDAAcRAOAAQADAQjJRoAGgVJABIHbjAPAFQHDARuMCAAdAcMBBoFMQBxEA4ABQAMBSMYGgAcCREA
+TQkIAhoJQABuMA8AlQgMCCQQGwAGAAwJbjAgAEgJDAgfCBcAchAjAAgADAhyECEACAAKCTgJMgByECIACAAMCRoKMwBxEA4ACgAMCiMbGgAcDAkATQwLAhoMOQBu
+MA8AygsMCiQQGwAJAAwJbjAgAHoJDAkaCjIAcRAOAAoADAojKxoAGgs+AG4wDwC6BwwKbjAgAJoHKMsWBywBcSAdAIcAbhAQAAUADAUhVwEoNXhxAEYJBQhuEB4A
+CQAMChoLWwBuIBUAugAKCjkKBQDYCAgBKO5uEB8ACQAMAyE1I1UbAAEnAXghOjWnPABGCgMHYgsBADO6CQBxEBIAAgAMCk0KBQcoK0YKAwdiCwAAM7oJAHEQDQAC
+AAwKTQoFBygeRgoDBxwLBgAzugUATQ0FBygVHAsIADO6CQBuEAYAAAAMCk0KBQcoChwLEQAzugcAOQgFAE0GBQcBGNgHBwEoxGINAgAiABIAGgFWAHAgGAAQAG4w
+IABJBQwBbiAZABAAbhAbAAAADABuIAwADQAOAHEQHAADAA4ADwAOABEBAA4BIQ8BGg//ARAQ/0v//wEdD4kAJAEADv9rSwEgDzwBIQ8BFg9LARMQaQEkDwEaDwEU
+EDyl8UtbPNLSlrTEARgRAAABAAAAEQAAAAEAAAAHAAAAAQAAAAAAAAABAAAABQAAAAEAAAAZAAAAAgAAABAAGwABAAAAEAAAAAIAAAARABoABAAAAAAAAAAAAAAA
+AQAAAAEAAAACAAAAEQARAAEAAAAcAAEvAAY8aW5pdD4AAUkAAklMAAFKAAFMAAJMSQACTEwAA0xMTAAOTFRlcm11eFdpbmRvdzsAAkxaADdMYW5kcm9pZC9hY2Nl
+c3NpYmlsaXR5c2VydmljZS9BY2Nlc3NpYmlsaXR5U2VydmljZUluZm87AB1MYW5kcm9pZC9hcHAvQWN0aXZpdHlPcHRpb25zOwAfTGFuZHJvaWQvY29udGVudC9D
+b21wb25lbnROYW1lOwAYTGFuZHJvaWQvY29udGVudC9JbnRlbnQ7ABdMYW5kcm9pZC9ncmFwaGljcy9SZWN0OwATTGFuZHJvaWQvb3MvQnVuZGxlOwAUTGFuZHJv
+aWQvb3MvSUJpbmRlcjsAGkxkYWx2aWsvYW5ub3RhdGlvbi9UaHJvd3M7ABVMamF2YS9pby9QcmludFN0cmVhbTsAE0xqYXZhL2xhbmcvQm9vbGVhbjsAEUxqYXZh
+L2xhbmcvQ2xhc3M7ABVMamF2YS9sYW5nL0V4Y2VwdGlvbjsAE0xqYXZhL2xhbmcvSW50ZWdlcjsAEkxqYXZhL2xhbmcvT2JqZWN0OwASTGphdmEvbGFuZy9TdHJp
+bmc7ABlMamF2YS9sYW5nL1N0cmluZ0J1aWxkZXI7ABJMamF2YS9sYW5nL1N5c3RlbTsAEkxqYXZhL2xhbmcvVGhyZWFkOwAaTGphdmEvbGFuZy9yZWZsZWN0L01l
+dGhvZDsAFExqYXZhL3V0aWwvSXRlcmF0b3I7ABBMamF2YS91dGlsL0xpc3Q7AARUWVBFABFUZXJtdXhXaW5kb3cuamF2YQABVgACVkkABVZJSUlJAAJWSgACVkwA
+A1ZMTAABWgACWkwAEltMamF2YS9sYW5nL0NsYXNzOwATW0xqYXZhL2xhbmcvT2JqZWN0OwATW0xqYXZhL2xhbmcvU3RyaW5nOwAbW0xqYXZhL2xhbmcvcmVmbGVj
+dC9NZXRob2Q7AA1hY2Nlc3NpYmlsaXR5AAhhZGRGbGFncwAfYW5kcm9pZC5hcHAuQWN0aXZpdHlUYXNrTWFuYWdlcgAgYW5kcm9pZC5hcHAuSUFjdGl2aXR5VGFz
+a01hbmFnZXIAFGFuZHJvaWQuYXBwLklBcHBUYXNrABlhbmRyb2lkLmFwcC5JQXBwVGFzayRTdHViABphbmRyb2lkLmludGVudC5hY3Rpb24uTUFJTgAZYW5kcm9p
+ZC5vcy5TZXJ2aWNlTWFuYWdlcgAwYW5kcm9pZC52aWV3LmFjY2Vzc2liaWxpdHkuSUFjY2Vzc2liaWxpdHlNYW5hZ2VyADVhbmRyb2lkLnZpZXcuYWNjZXNzaWJp
+bGl0eS5JQWNjZXNzaWJpbGl0eU1hbmFnZXIkU3R1YgAGYXBwZW5kAAthc0ludGVyZmFjZQAKY29tLnRlcm11eAAdY29tLnRlcm11eC5hcHAuVGVybXV4QWN0aXZp
+dHkABmVxdWFscwAEZXhpdAATZmluaXNoQW5kUmVtb3ZlVGFzawAHZm9yTmFtZQALZ2V0QXBwVGFza3MACGdldENsYXNzACJnZXRFbmFibGVkQWNjZXNzaWJpbGl0
+eVNlcnZpY2VMaXN0AAVnZXRJZAAHZ2V0TGlzdAAJZ2V0TWV0aG9kAApnZXRNZXRob2RzAAdnZXROYW1lABFnZXRQYXJhbWV0ZXJUeXBlcwAKZ2V0U2VydmljZQAH
+aGFzTmV4dAAGaW52b2tlAAhpdGVyYXRvcgAEa2V5cwAIa2V5cyBvZmYAB2tleXMgb24ABG1haW4ACW1ha2VCYXNpYwAEbmV4dAADb3V0AAhwYXJzZUludAAHcHJp
+bnRsbgAHcmVzdWx0IAAMc2V0Q29tcG9uZW50AA9zZXRMYXVuY2hCb3VuZHMAFnNldExhdW5jaFdpbmRvd2luZ01vZGUABXNsZWVwAA1zdGFydEFjdGl2aXR5AApz
+dGFydHNXaXRoAAh0b0J1bmRsZQAIdG9TdHJpbmcABXZhbHVlAAd2YWx1ZU9mAJ4Bfn5EOHsiYmFja2VuZCI6ImRleCIsImNvbXBpbGF0aW9uLW1vZGUiOiJyZWxl
+YXNlIiwiaGFzLWNoZWNrc3VtcyI6ZmFsc2UsIm1pbi1hcGkiOjI4LCJzaGEtMSI6Ijc1MGEyMWI0ZjQyODFiMWY0NTNiNjQ5ZTBiODRmMWJhOWMwNGY0ZmMiLCJ2
+ZXJzaW9uIjoiOS4wLjMtZGV2In0AAgoBXxwBGA4AAAMAAIGABKQKAQi8CgEJxA0AAAABAAAAyxAAAAAAAAAAAAAAAgAAAAAAAAABAAAA6BAAAAIAAADoEAAAEAAA
+AAAAAAABAAAAAAAAAAEAAABiAAAAcAAAAAIAAAAeAAAA+AEAAAMAAAAdAAAAcAIAAAQAAAADAAAAzAMAAAUAAAAkAAAA5AMAAAYAAAABAAAABAUAAAEgAAADAAAA
+JAUAAAMgAAADAAAAlgkAAAEQAAAMAAAA4AkAAAIgAABiAAAAQgoAAAQgAAABAAAAyxAAAAAgAAABAAAA0xAAAAMQAAABAAAA6BAAAAYgAAABAAAA8BAAAAAQAAAB
+AAAAEBEAAA==
 B
     chmod 400 "$dex"  # Android refuses code that can be changed
 }
@@ -2702,6 +2716,10 @@ check_gpu() {
         die "GNOME needs the Mali GPU driver. Enable it in Ubuntu (bash ~/start-proot.sh) with: mali-panvk enable"
 }
 
+write_helper() {  # the packed library comes from the standard input
+    local f="$ROOT/usr/local/lib/droiddesk/$1"
+    base64 -d | gzip -dc > "$f.new" && mv -f "$f.new" "$f"
+}
 write_guest_files() {
     write_termux_window
     mkdir -p "$ROOT/usr/local/lib" "$ROOT/usr/local/bin" "$ROOT/usr/lib/firefox/defaults/pref"
@@ -2715,7 +2733,17 @@ write_guest_files() {
     printf 'pref("webgl.force-enabled", true);\npref("gfx.webrender.all", true);\n' > "$ROOT/usr/lib/firefox/defaults/pref/droiddesk.js"
     mkdir -p "$ROOT/usr/local/share/droiddesk" "$ROOT/etc/chromium.d"; : > "$ROOT/usr/local/share/droiddesk/pci-devices"
     # Chromium's sandbox needs kernel features that Android keeps from apps. Only in GNOME: XFCE4 starts it its own way.
-    printf '# DroidDesk, GNOME only\n[ "${DROIDDESK_GNOME:-}" != 1 ] || CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --ozone-platform=wayland"\n' > "$ROOT/etc/chromium.d/droiddesk-gnome"
+    # gbmheap.so stands in for the Linux graphics device that Chromium needs to draw on the GPU. DROIDDESK_CHROMIUM_GPU=0 leaves it out.
+    cat > "$ROOT/etc/chromium.d/droiddesk-gnome" << 'E'
+# DroidDesk, GNOME only
+if [ "${DROIDDESK_GNOME:-}" = 1 ]; then
+    CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --ozone-platform=wayland"
+    if [ "${DROIDDESK_CHROMIUM_GPU:-1}" = 1 ] && [ -s /usr/local/lib/droiddesk/gbmheap.so ] && [ -r /dev/dma_heap/system ] && [ -w /dev/mali0 ]; then
+        CHROMIUM_FLAGS="$CHROMIUM_FLAGS --render-node-override=/dev/mali0"
+        export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/usr/local/lib/droiddesk/gbmheap.so"
+    fi
+fi
+E
     mkdir -p "$ROOT/usr/share/applications"
     rm -f "$ROOT/usr/share/applications/droiddesk-stop-gnome.desktop"  # earlier builds; Power Off in the top-right menu replaces it
     # GNOME's own terminal doesn't work here: hide it (/usr/local comes before /usr/share)
@@ -3038,7 +3066,7 @@ export default class DroidDesk {
 E
     # Lets OpenGL apps, Firefox too, show pictures made by the GPU. Source: docs/gnome-gldirect.c
     mkdir -p "$ROOT/usr/local/lib/droiddesk"
-    base64 -d << 'B' | gzip -dc > "$ROOT/usr/local/lib/droiddesk/gldirect.so.new" && mv -f "$ROOT/usr/local/lib/droiddesk/gldirect.so.new" "$ROOT/usr/local/lib/droiddesk/gldirect.so"
+    write_helper gldirect.so << 'B'
 H4sIAAAAAAACA+2Yb3BU1RXA73tvk2z+GIIBEiWSDVBLRdYAQVGYYTd/CNRQMQkVB6ZvXzab7MpmN+xuLBhb1tYZp+UL2/CvghodP7CZdsrYpIWOlRX6wVY7
 QwmJUdFuUnXswEwTQyxP2bye+959yds32dIPtdMP5wdvz55z77l/zz3vbg7UNWzmOY7oCOS3ZFYjxMHkcUMdB1lPsuHzDlKq1s0imXEVp0vCWqef2fAkUpo1
 keLS5Gles7/Fp/vxzG+E+Y2w+rq8yIapSyvz3v5JpNUC0jJf081yN0mXFiYfBb9s8p9TxGQj6y/T/BxsXrrUV5eqJYb1sbBNKGHlv3I9p9xqDALM+kbOXPYF
@@ -3079,6 +3107,78 @@ ZVmOKY+Y/CWTv/5e0WXpLcbfzvzXMH1nUbqMm+pbTXEUZN/1/bHMT5e7b9H/D0z+rvnpcqYgw/l5jr5r
 gun9McL8L3Lp71WrKQ5Osfnr5afYe/eUws7/Lfr/pclff29/xvyjt/D/jclff3942Q5nmr/O68ym+3cy/07mX3oL/zdZ/5Umu+5/N5k7f+nyT1rfnea8fJzV
 WH6L+DPOPX1emv/75N/nz38B+Vs9INgHAQA=
 B
+    # Lets Chromium put its pages together on the GPU. Source: docs/gnome-gbmheap.c
+    write_helper gbmheap.so << 'B'
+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
+B
+    # Programs that use ALSA: Ubuntu sends them to PipeWire, which doesn't run in PRoot. Not over a file of the user.
+    if [ -e "$ROOT/usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_pulse.so" ] && { [ ! -e "$ROOT/etc/asound.conf" ] || grep -q DroidDesk "$ROOT/etc/asound.conf"; }; then
+        printf '# DroidDesk, GNOME: play through the sound server in Termux\npcm.!default { type pulse }\nctl.!default { type pulse }\n' > "$ROOT/etc/asound.conf"
+    fi
     # Settings pages for hardware that Android manages or that PRoot can't reach. Hidden=true in /usr/local wins over /usr/share.
     local page
     for page in bluetooth network power sound printers color wellbeing; do  # not wifi, wwan, sharing, wacom: Settings crashes without them
@@ -3111,6 +3211,9 @@ export DROIDDESK_GNOME=1
 export GIO_USE_VOLUME_MONITOR=unix  # no helpers for cameras, phones and USB disks: PRoot can't reach any
 export ANLAND=1 ANLAND_NO_DRM_DEVICE=1 ANLAND_SOCKET=/tmp/anland/display_daemon.sock EGL_PLATFORM=surfaceless
 export MESA_LOG=null  # the driver would report a harmless message for every frame
+# The Vulkan driver asks GNOME to show each picture not before a certain time. Anland knows the time of the next refresh only
+# roughly, so a quarter of the pictures of a 120 FPS app came one refresh too late. Without the time stamps they don't.
+export MESA_VK_WSI_DEBUG="${MESA_VK_WSI_DEBUG:-nowlts}"
 mkdir -p "$HOME/Desktop"; command -v xdg-user-dirs-update >/dev/null && xdg-user-dirs-update
 
 # PRoot has no system bus, and GNOME Shell doesn't start without one
@@ -3258,7 +3361,7 @@ apt-get "${O[@]}" install -y --no-install-recommends \
     sudo procps dbus dbus-x11 tzdata xdg-user-dirs mesa-utils libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libgles2 libvulkan1 mesa-vulkan-drivers \
     gnome-shell gnome-shell-ubuntu-extensions gir1.2-dbusmenu-glib-0.4 gir1.2-dbusmenu-gtk3-0.4 gnome-session ubuntu-settings gnome-settings-daemon gnome-control-center \
     yaru-theme-gnome-shell yaru-theme-gtk yaru-theme-icon yaru-theme-sound ubuntu-wallpapers fonts-ubuntu fonts-noto-color-emoji \
-    nautilus gnome-text-editor ptyxis htop firefox pulseaudio-utils gnome-software gnome-software-plugin-deb
+    nautilus gnome-text-editor ptyxis htop firefox pulseaudio-utils libasound2-plugins gnome-software gnome-software-plugin-deb  # libasound2-plugins also brings H.264 and AAC for Firefox
 cd "$(dirname "$0")"
 apt-get "${O[@]}" install -y --allow-downgrades ./libmutter-18-0_*.deb ./mutter-common_*.deb ./mutter-common-bin_*.deb ./gir1.2-mutter-18_*.deb ./xwayland.deb
 apt-mark hold libmutter-18-0 mutter-common mutter-common-bin gir1.2-mutter-18 xwayland
@@ -3276,18 +3379,26 @@ E
     app_installed || app_help
 }
 
-# The sound server sometimes freezes in its Android output. It then ignores a normal stop and every program that asks it
+# GNOME starts the sound server with settings of its own: Termux's defaults (default.pa) also load an older Android output
+# (OpenSL ES, 44.1 kHz), and that one would play everything. No default.pa is changed: XFCE4 and other uses keep theirs.
+# The server sometimes freezes in its Android output. It then ignores a normal stop and every program that asks it
 # something waits, so each start is checked and the last try goes without that output.
 stop_audio() { pkill -9 -x pulseaudio 2>/dev/null; }
 
 start_audio() {
-    local output
-    for output in aaudio aaudio none; do
+    local output pa="$TMP/droiddesk-gnome.pa"
+    unset PULSE_SERVER  # with it, as in GNOME's Termux Terminal, the server refuses to start
+    for output in aaudio aaudio sles none; do
         stop_audio
-        if [ "$output" = none ]; then timeout 8 pulseaudio --start --exit-idle-time=-1
-        else timeout 8 pulseaudio --start --exit-idle-time=-1 --load=module-aaudio-sink; fi
-        timeout 3 pactl load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1
-        timeout 3 pactl info && return 0
+        {
+            [ "$output" = none ] || echo "load-module module-$output-sink"
+            echo "load-module module-always-sink"
+            echo "load-module module-suspend-on-idle"  # the Android output rests when nothing plays
+            echo "load-module module-native-protocol-unix"
+            echo "load-module module-native-protocol-tcp listen=127.0.0.1 auth-ip-acl=127.0.0.1 auth-anonymous=1"
+        } > "$pa"
+        timeout 8 pulseaudio --start --exit-idle-time=-1 -n --file="$pa"
+        timeout 3 pactl info && { [ "$output" = none ] && break; return 0; }
     done >/dev/null 2>&1
     echo "[*] Sound is not available: the sound server doesn't answer."
 }
@@ -3332,6 +3443,7 @@ do_start() {
     if [ -n "${XKB_LAYOUT:-}" ]; then layout="$XKB_LAYOUT"; variant="${XKB_VARIANT:-}"; fi
     command -v termux-wake-lock >/dev/null && termux-wake-lock >/dev/null 2>&1
     trap 'do_cleanup' EXIT; trap 'exit 130' INT TERM
+    echo $$ > "$PIDF"
     start_audio
     # The app connects once, when it opens. A new daemon therefore needs a newly opened app.
     pkill -x anland 2>/dev/null; pkill -f '^anland-bridge' 2>/dev/null; sleep 0.3
@@ -3342,7 +3454,7 @@ do_start() {
     for _ in $(seq 60); do grep -q "consumer connected" "$DLOG" && break; sleep 0.5; done
     grep -q "consumer connected" "$DLOG" || die "The Anland Termux app did not connect. Allow Termux to 'Appear on top' in Android's settings, close the Anland app and try again."
     # Only now: before, the app's old window behind Termux could take the connection and leave the new one black
-    ( termux_window 2955 1843 3335 2183 && sleep 0.3 && am start --user 0 -n "$APP/.MainActivity" ) >/dev/null 2>&1 &
+    fast_window &
     [ -r /sdcard ] || echo "[*] Android Storage is not shared with Termux. To see it in Files: termux-setup-storage, then start GNOME again."
     serve_requests &
     REQ_PID=$!
@@ -3356,22 +3468,85 @@ do_start() {
 
 do_cleanup() {
     trap - EXIT
+    [ "$(cat "$PIDF" 2>/dev/null)" != $$ ] || rm -f "$PIDF"
     [ -z "${REQ_PID:-}" ] || kill "$REQ_PID" 2>/dev/null
     rm -f "$REQ"
     pkill -TERM -x gnome-shell 2>/dev/null
     for _ in $(seq 20); do running || break; sleep 0.2; done
     pkill -9 -f "^([^ ]*/)?proot .*containers/$NAME/" 2>/dev/null
     pkill -x anland 2>/dev/null; pkill -f '^anland-bridge' 2>/dev/null
-    rm -rf "$TMP/droiddesk-gnome"
+    rm -rf "$TMP/droiddesk-gnome" "$TMP/droiddesk-gnome.pa"
     pgrep -x xfce4-session >/dev/null || { stop_audio; command -v termux-wake-unlock >/dev/null && termux-wake-unlock; } >/dev/null 2>&1
     termux_window || am start --user 0 -n com.termux/.app.TermuxActivity >/dev/null 2>&1
     return 0
 }
 
+# The 'start' that runs in another terminal tidies up too when GNOME ends. A new start must not come in between.
+do_stop() {
+    local p; p=$(cat "$PIDF" 2>/dev/null)
+    do_cleanup
+    [ -n "$p" ] || return 0
+    for _ in $(seq 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
+    rm -f "$PIDF"
+}
+
+# Reads only, and changes nothing. What Android hides from apps is shown as a command for a PC with adb.
+do_doctor() {
+    local bad=0 v p q t
+    ok() { echo "[+] $1: $2"; }
+    no() { bad=$((bad + 1)); echo "[!] $1: $2"; }
+    info() { echo "[*] $1: $2"; }
+    [ -d "$ROOT/etc" ] || die "GNOME is not installed."
+    p=$(pgrep -x gnome-shell | head -1)
+    if [ -n "$p" ]; then ok "GNOME" "running"; else info "GNOME" "not running. Start it for the complete check"; fi
+    if app_installed; then ok "Anland Termux app" "installed"; else no "Anland Termux app" "missing"; fi
+
+    v=$(guest ubuntu bash -c '. /usr/local/lib/droiddesk/gpu-env.sh; EGL_PLATFORM=surfaceless eglinfo -B 2>/dev/null' | sed -n 's/.*OpenGL.* renderer[^:]*: //p' | head -1)
+    case "$v" in *PanVK*) ok "GPU" "$v" ;; *) no "GPU" "${v:-no answer}. GNOME needs the Mali driver: mali-panvk status in Ubuntu" ;; esac
+
+    v=$(sed -n '/^Package: libmutter-18-0$/,/^$/{s/^Status: //p;s/^Version: //p;}' "$ROOT/var/lib/dpkg/status" | tr '\n' ' ')
+    case "$v" in hold*) ok "Anland's window manager" "${v#* * * }" ;; *) no "Anland's window manager" "not held back from updates ($v). Fix: droiddesk-gnome install" ;; esac
+    if [ "$(cat "$ROOT/usr/local/lib/droiddesk/mutter/for" 2>/dev/null)" != "$(sha256sum < "$ROOT/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0")" ]; then no "Rest when idle" "off, GNOME uses more battery. Fix: droiddesk-gnome update"
+    elif [ -n "$p" ] && ! grep -q droiddesk/mutter "/proc/$p/maps"; then no "Rest when idle" "installed, but this session runs without it. Fix: droiddesk-gnome restart"
+    else ok "Rest when idle" "DroidDesk's build is in place"; fi
+    if [ -s "$ROOT/usr/local/lib/droiddesk/gldirect.so" ]; then ok "OpenGL apps" "fix is in place"; else no "OpenGL apps" "the fix is missing. Fix: droiddesk-gnome update"; fi
+
+    if [ -n "$p" ]; then
+        q=$(awk '/^TracerPid/ {print $2}' "/proc/$p/status")
+        ticks() { cat "/proc/$p/stat" "/proc/$q/stat" 2>/dev/null | sed 's/.*) //' | awk '{s += $12 + $13} END {print s + 0}'; }
+        t=$(ticks); sleep 5; v=$(( ($(ticks) - t) / 5 ))  # 100 ticks per second: percent of one core
+        if [ "$v" -le 10 ]; then ok "GNOME's CPU use now" "$v% of one core"; else info "GNOME's CPU use now" "$v% of one core. More than 10% is normal only while something moves on the screen"; fi
+        v=$(awk '/^Cpus_allowed_list/ {print $2}' "/proc/$p/status")
+        if grep -q moderate "/proc/$p/cpuset" 2>/dev/null; then
+            if [ -e "$ROOT/usr/local/share/droiddesk/fast-cores-off" ]; then info "Fast CPU cores" "off, as you chose (CPU $v)"; else no "Fast CPU cores" "not used (CPU $v). Is the small Termux window gone? Fix: droiddesk-gnome fast-cores now"; fi
+        else ok "Fast CPU cores" "in use (CPU $v)"; fi
+        v=$(guest ubuntu env PULSE_SERVER=127.0.0.1 timeout 4 pactl info 2>/dev/null | sed -n 's/^Default Sink: //p')
+        case "$v" in
+            AAudio*) ok "Sound" "Ubuntu reaches Android's output ($v)" ;;
+            "") no "Sound" "the sound server doesn't answer. Fix: droiddesk-gnome sound" ;;
+            *) no "Sound" "the output is $v instead of AAudio. Fix: droiddesk-gnome sound" ;;
+        esac
+    fi
+
+    case "$(window_helper keys "$APP")" in
+        *"keys on"*) ok "Super and Alt+Tab" "go to GNOME (Anland's accessibility service is on)" ;;
+        *"keys off"*) info "Super and Alt+Tab" "go to Android. To change that: long-press Anland Termux > app settings > accessibility service" ;;
+        *) info "Super and Alt+Tab" "unknown. Check from a PC: adb shell settings get secure enabled_accessibility_services" ;;
+    esac
+    if [ "$(getprop persist.sys.fflag.override.settings_enable_monitor_phantom_procs 2>/dev/null)" = false ]; then ok "Android's limit for child processes" "off"
+    else no "Android's limit for child processes" "on, it can end GNOME. Fix: Developer options > Disable child process restrictions"; fi
+    info "Battery limits" "apps can't read them. Check from a PC: adb shell dumpsys deviceidle whitelist (com.termux and $APP should be there)"
+    if [ "$bad" = 0 ]; then echo "[+] No problems found."; else echo "[!] $bad problem(s) found."; fi
+    return "$((bad > 0))"
+}
+
 case "${1:-status}" in
     install) do_install ;;
     start)   do_start ;;
-    stop)    do_cleanup; echo "[+] GNOME is stopped." ;;
+    stop)    do_stop; echo "[+] GNOME is stopped." ;;
+    restart) trap '' HUP; do_stop; do_start ;;  # HUP: a terminal inside GNOME closes with it
+    doctor)  do_doctor; exit $? ;;
+    sound)   start_audio; timeout 3 pactl info 2>/dev/null | grep "^Default Sink" ;;  # after a freeze, without a restart of GNOME
     status)
         if [ -d "$ROOT/etc" ]; then echo "GNOME: installed ($(du -sh "$ROOT" 2>/dev/null | cut -f1))"; else echo "GNOME: not installed"; fi
         if app_installed; then echo "Anland Termux app: installed"; else echo "Anland Termux app: missing"; fi
@@ -3389,13 +3564,14 @@ case "${1:-status}" in
         case "${2:-}" in
             on)  rm -f "$ROOT/usr/local/share/droiddesk/fast-cores-off" ;;
             off) mkdir -p "$ROOT/usr/local/share/droiddesk"; touch "$ROOT/usr/local/share/droiddesk/fast-cores-off" ;;
-            *)   die "Use: droiddesk-gnome fast-cores on|off" ;;
+            now) fast_window && echo "[+] The small Termux window is open again."; exit $? ;;
+            *)   die "Use: droiddesk-gnome fast-cores on|off|now" ;;
         esac
         echo "[+] The small Termux window that keeps GNOME on the fast CPU cores is $2 when GNOME starts again." ;;
     update)  # refresh the scripts in GNOME's Ubuntu after a new version of this command
         [ -d "$ROOT/etc" ] || die "GNOME is not installed."; check_gpu; write_guest_files && install_quiet_build && echo "[+] Updated. The changes apply when GNOME starts again." ;;
     *)
-        echo "Usage: droiddesk-gnome install|start|stop|status|shell|software on/off|fast-cores on/off|update"
+        echo "Usage: droiddesk-gnome install|start|stop|restart|status|doctor|sound|shell|software on/off|fast-cores on/off/now|update"
         echo "Ubuntu's GNOME desktop on the Mali GPU (alpha)."
         echo "GNOME_SCALE=1|1.33|2|2.67 droiddesk-gnome start   display scale (remembered for each screen size)"
         [ "${1:-}" = "--help" ] || exit 1 ;;
