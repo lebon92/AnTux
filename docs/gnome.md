@@ -30,8 +30,8 @@ GNOME_SCALE=1.33 droiddesk-gnome start   # 1, 1.33, 2 (default) or 2.67
 GNOME has its own Ubuntu, separate from the one XFCE4 uses. Install apps in it with `sudo apt install <package>`.
 Snap packages don't work without systemd, so Firefox comes from Mozilla's repository.
 
-The dock has three terminals: **Terminal** (GNOME's Ubuntu), **Termux Terminal** (Termux itself) and **Linux Container
-(Ubuntu)** (the Ubuntu that XFCE4 uses). **Files** has shortcuts to Android's storage and system folder, Termux, and the
+The dock has two terminals: **Termux Terminal** (Termux itself) and **Linux Container (Ubuntu)** (the Ubuntu that XFCE4
+uses). For GNOME's own Ubuntu, run `droiddesk-gnome shell` in Termux Terminal. **Files** has shortcuts to Android's storage and system folder, Termux, and the
 folders of both Ubuntus. A shortcut you remove is not added again. Android Storage appears after `termux-setup-storage`
 in Termux and a restart of GNOME.
 
@@ -54,7 +54,7 @@ Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 
 | Firefox, WebGL Aquarium with 500 fish and four other apps open | 21 FPS | not measured |
 
 Opening the overview or the app grid can pause for up to 0.12 s. Touch, keyboard, sound, `sudo`, Files, Text Editor,
-Terminal, Settings and Firefox work.
+Settings and Firefox work.
 
 ### Ubuntu apps in PRoot, GNOME and XFCE4
 
@@ -78,6 +78,7 @@ swap modes, `mesa_glthread` and full shader precision made no difference.
 - GNOME redraws the whole screen 120 times a second, also when nothing changes. This costs battery.
 - OpenGL apps are slower than on XFCE4 (see below).
 - X11 apps run through Xwayland without the GPU.
+- GNOME's own terminal (Ptyxis) is hidden: it starts its shell through systemd, which PRoot doesn't have.
 - GNOME System Monitor doesn't start, because Android blocks `/proc/cgroups`. `htop` works.
 - GNOME Shell uses 0.5 to 1 GB of memory.
 - No lock screen, log-out, suspend, network, Bluetooth or battery information: these need systemd services.

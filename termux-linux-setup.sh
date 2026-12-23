@@ -2582,6 +2582,9 @@ Comment=Close GNOME and go back to Termux
 Exec=pkill -x gnome-shell
 Icon=system-shutdown
 E
+    # GNOME's own terminal doesn't work here: hide it (/usr/local comes before /usr/share)
+    mkdir -p "$ROOT/usr/local/share/applications"
+    printf '[Desktop Entry]\nType=Application\nName=Terminal\nExec=ptyxis\nNoDisplay=true\n' > "$ROOT/usr/local/share/applications/org.gnome.Ptyxis.desktop"
     cat > "$ROOT/usr/share/applications/droiddesk-termux.desktop" << 'E'
 [Desktop Entry]
 Type=Application
@@ -2641,7 +2644,7 @@ E
 layout="${1:-us}"; variant="${2:-}"; scale="${3:-2}"; mark="$HOME/.config/droiddesk-gnome-first-run"
 if [ ! -e "$mark" ]; then
     gsettings set org.gnome.desktop.input-sources sources "[('xkb', '$layout${variant:++$variant}')]"
-    gsettings set org.gnome.shell favorite-apps "['org.gnome.Nautilus.desktop', 'firefox.desktop', 'org.gnome.Ptyxis.desktop', 'org.gnome.TextEditor.desktop', 'org.gnome.Settings.desktop', 'droiddesk-stop-gnome.desktop']"
+    gsettings set org.gnome.shell favorite-apps "['org.gnome.Nautilus.desktop', 'firefox.desktop', 'org.gnome.TextEditor.desktop', 'org.gnome.Settings.desktop', 'droiddesk-stop-gnome.desktop']"
     gsettings set org.gnome.desktop.session idle-delay 0
     gsettings set org.gnome.desktop.lockdown disable-lock-screen true
     gsettings set org.freedesktop.Tracker3.Miner.Files index-recursive-directories "[]" 2>/dev/null
@@ -2667,11 +2670,18 @@ bookmark "$xfce_ubuntu/root" "XFCE4 Home"
 bookmark "$xfce_ubuntu" "XFCE4 Root (/)"
 if once "dock terminals"; then
     dock=$(gsettings get org.gnome.shell favorite-apps)
-    term="'org.gnome.Ptyxis.desktop'"; new="'droiddesk-termux.desktop', 'droiddesk-ubuntu.desktop'"
+    term="'firefox.desktop'"; new="'droiddesk-termux.desktop', 'droiddesk-ubuntu.desktop'"
     case "$dock" in
         *droiddesk-termux*) ;;
         *"$term"*) gsettings set org.gnome.shell favorite-apps "${dock%%"$term"*}$term, $new${dock#*"$term"}" ;;
         *"']") gsettings set org.gnome.shell favorite-apps "${dock%]}, $new]" ;;
+    esac
+fi
+if once "dock without ptyxis"; then  # it doesn't work in PRoot; droiddesk-gnome also hides it in the app list
+    dock=$(gsettings get org.gnome.shell favorite-apps); p="'org.gnome.Ptyxis.desktop'"
+    case "$dock" in
+        *"$p, "*) gsettings set org.gnome.shell favorite-apps "${dock%%"$p, "*}${dock#*"$p, "}" ;;
+        *", $p"*) gsettings set org.gnome.shell favorite-apps "${dock%%", $p"*}${dock#*", $p"}" ;;
     esac
 fi
 
