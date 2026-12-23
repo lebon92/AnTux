@@ -39,7 +39,7 @@ BUILD_DEPS=(
     build-essential git ca-certificates pkg-config meson ninja-build bison flex zip binutils
     "clang-$LLVM_VERSION" "llvm-$LLVM_VERSION-dev" "libclang-$LLVM_VERSION-dev"
     "libclang-cpp$LLVM_VERSION-dev" "libclc-$LLVM_VERSION-dev" "libllvmspirvlib-$LLVM_VERSION-dev"
-    spirv-tools spirv-headers glslang-tools
+    spirv-tools spirv-tools-dev spirv-headers glslang-tools
     python3-mako python3-yaml python3-ply python3-packaging
     libelf-dev libxml2-dev libzstd-dev libdrm-dev libexpat1-dev zlib1g-dev
     libx11-dev libx11-xcb-dev libxext-dev libxcb1-dev libxcb-dri3-dev libxcb-present-dev
