@@ -5,7 +5,7 @@ DroidDesk: [docs/changelog-before-antux.md](docs/changelog-before-antux.md).
 
 ---
 
-## [v2.1.1] - unreleased
+## [v2.1.1] - 2026-12-24
 
 The first version with the name **AnTux**, and the new stable version. (2.1.0 was only the change of the name and was never published.)
 
