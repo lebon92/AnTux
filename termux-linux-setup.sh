@@ -2216,6 +2216,7 @@ fi
 
 SYNCED=0
 REMOVED=0
+MENU_BEFORE=$(cat "$BRIDGE_DIR"/*.desktop 2>/dev/null | cksum)
 # Icons copied from Ubuntu, relative to ~/.local/share/icons/hicolor, for the uninstaller
 ICON_LIST="$WRAPPER_DIR/.synced-icons"
 : > "$ICON_LIST.new"
@@ -2552,6 +2553,8 @@ echo "[+] Bridge: $SYNCED synced, $REMOVED removed."
 echo "    Rootfs: $PROOT_ROOTFS"
 echo "    Logs  : $TERMUX_TMP/proot-<appname>.log"
 
+# Restarting the panel makes it disappear for a moment: only if the menu is different now
+[ "$MENU_BEFORE" != "$(cat "$BRIDGE_DIR"/*.desktop 2>/dev/null | cksum)" ] || exit 0
 if pgrep -x "xfce4-panel" >/dev/null 2>&1; then
     xfce4-panel --restart >/dev/null 2>&1 &
 fi
@@ -3852,6 +3855,259 @@ GPUEOF
     echo -e "  ${GREEN}[+]${NC} Created gpu-run command (runs one app on the GPU)"
 }
 
+# XFCE4's own command, sound fix and settings for Termux's Chromium. GNOME has files of its own and never uses these.
+write_xfce_tool() {
+    local lib="$HOME/.local/share/droiddesk-xfce4"
+    mkdir -p "$lib" "${TERMUX_PREFIX}/etc/chromium"
+    cat > "${TERMUX_PREFIX}/bin/droiddesk-xfce4" << 'DDXFCE'
+#!/data/data/com.termux/files/usr/bin/bash
+# DroidDesk: the XFCE4 desktop in Termux:X11. Start, stop, sound, fast CPU cores and a check of everything.
+# Only XFCE4 uses this command and its files; GNOME has its own (droiddesk-gnome).
+set -u
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+TMP="${TMPDIR:-$PREFIX/tmp}"
+LIB="$HOME/.local/share/droiddesk-xfce4"
+
+die() { echo "[-] $*" >&2; exit 1; }
+running() { pgrep -x xfce4-session >/dev/null 2>&1; }
+stop_audio() { pkill -9 -x pulseaudio 2>/dev/null; }
+
+# The sound server gets settings of its own: Termux's defaults (default.pa) also load an older Android output (OpenSL ES,
+# 44.1 kHz), and that one would play everything. The server could also freeze when it closes its Android output after a
+# pause: aaudio-close.so prevents that (docs/gnome-aaudio-close.c). Each start is checked; the last try has no output.
+start_audio() {
+    local output pa="$TMP/droiddesk-xfce4.pa" fix="$LIB/aaudio-close.so"
+    unset PULSE_SERVER  # with it, the server refuses to start
+    for output in aaudio aaudio sles none; do
+        stop_audio
+        {
+            [ "$output" = none ] || echo "load-module module-$output-sink"
+            echo "load-module module-always-sink"
+            echo "load-module module-suspend-on-idle"  # the Android output rests when nothing plays
+            echo "load-module module-native-protocol-unix"
+            echo "load-module module-native-protocol-tcp listen=127.0.0.1 auth-ip-acl=127.0.0.1 auth-anonymous=1"
+        } > "$pa"
+        (   [ ! -s "$fix" ] || export LD_PRELOAD="$fix${LD_PRELOAD:+:$LD_PRELOAD}"
+            exec timeout 8 pulseaudio --start --exit-idle-time=-1 -n --file="$pa" )
+        timeout 3 pactl info && { [ "$output" = none ] && break; return 0; }
+    done >/dev/null 2>&1
+    echo "[!] Sound is not available: the sound server doesn't answer."
+    return 1
+}
+
+# Android lets apps use the fast CPU cores only while they are visible. XFCE4 belongs to Termux, so behind the Termux:X11 app
+# it runs on the slow cores. The GPU does the drawing, so scrolling is just as fast; programs take about twice as long to
+# open. A small Termux window in the corner prevents that, for those who ask for it. Its source is docs/TermuxWindow.java.
+# Without numbers the helper opens Termux full screen again.
+window_helper() {
+    [ -s "$LIB/window.dex" ] || return 1
+    ( unset LD_LIBRARY_PATH LD_PRELOAD; CLASSPATH="$LIB/window.dex" timeout 10 /system/bin/app_process / TermuxWindow "$@" ) </dev/null 2>/dev/null
+}
+slow_cores() { grep -q moderate "/proc/$(pgrep -x xfwm4 | head -1)/cpuset" 2>/dev/null; }
+fast_window() {
+    window_helper 2955 1843 3335 2183 | grep -q '^result [0-9]' || return 1
+    sleep 0.5; am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1
+    for _ in 1 2 3 4 5 6 7 8; do slow_cores || return 0; sleep 0.5; done
+    return 1
+}
+
+x11_set() { timeout 10 termux-x11-preference "$@" </dev/null >/dev/null 2>&1 || die "Termux:X11 did not take the setting. Is its app open?"; }
+
+# Settings of the running desktop, as its programs see them
+session_env() {
+    local p; p=$(pgrep -x xfce4-session | head -1); [ -n "$p" ] || return 1
+    tr '\0' '\n' < "/proc/$p/environ" | sed -n "s/^$1=//p" | head -1
+}
+in_session() { env DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS="$(tr '\0' '\n' < "/proc/$(pgrep -x xfwm4 | head -1)/environ" | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p' | head -1)" timeout 5 "$@" 2>/dev/null; }
+
+# Reads only, and changes nothing
+do_doctor() {
+    local bad=0 v p t a
+    ok() { echo "[+] $1: $2"; }
+    no() { bad=$((bad + 1)); echo "[!] $1: $2"; }
+    info() { echo "[*] $1: $2"; }
+    if ! running; then
+        info "XFCE4" "not running. Start it for the complete check: droiddesk-xfce4 start"
+        v=$(pgrep -f '^([^ ]*/)?(termux-x11|xfwm4|xfdesktop|xfce4-panel|xfconfd|xfsettingsd)( |$)' | wc -l)
+        if [ "$v" = 0 ]; then ok "Processes of an earlier session" "none"; else no "Processes of an earlier session" "$v. Fix: droiddesk-xfce4 stop"; fi
+    else
+        ok "XFCE4" "running"
+        for p in xfwm4 xfce4-panel xfdesktop xfsettingsd; do pgrep -x "$p" >/dev/null || no "$p" "not running. Fix: droiddesk-xfce4 restart"; done
+        if [ -S "$TMP/.X11-unix/X0" ]; then ok "Termux:X11" "answers ($(in_session xrandr | awk '/\*/ {print $1 " at " $2 + 0 " Hz"; exit}'))"; else no "Termux:X11" "no display. Fix: droiddesk-xfce4 restart"; fi
+
+        v=$( [ -r "$HOME/.config/linux-gpu.sh" ] && { set +u; . "$HOME/.config/linux-gpu.sh"; }; DISPLAY=:0 timeout 15 glxinfo -B 2>/dev/null | sed -n 's/^OpenGL renderer string: //p')
+        case "$v" in
+            "") no "GPU" "no answer from OpenGL" ;;
+            *llvmpipe*|*softpipe*) if [ "$(session_env DROIDDESK_GPU_ACTIVE)" = software ]; then info "GPU" "software rendering ($v)"; else no "GPU" "software rendering ($v)"; fi ;;
+            *) ok "GPU" "$v" ;;
+        esac
+        if [ "$(session_env DROIDDESK_GPU_ACTIVE)" = panvk ]; then
+            case ",$(session_env ZINK_DEBUG)," in
+                *,sync,*) ok "Browser pictures" "fix is in place" ;;
+                *) no "Browser pictures" "this session started without the fix: Firefox can miss text, Chromium can stay blank. Fix: droiddesk-xfce4 restart" ;;
+            esac
+            v=$(in_session xfconf-query -c xfwm4 -p /general/use_compositing); t=$(in_session xfconf-query -c xfwm4 -p /general/vblank_mode)
+            if [ "$v" = false ]; then ok "Window manager" "compositor off, the fastest setting on this GPU"
+            else info "Window manager" "compositor on (vblank $t). Off is faster: Settings > Window Manager Tweaks > Compositor"; fi
+        fi
+
+        ticks() { cat /proc/[0-9]*/stat 2>/dev/null | sed 's/.*) //' | awk '{s += $12 + $13} END {print s + 0}'; }
+        t=$(ticks); sleep 5; v=$(( ($(ticks) - t) / 5 ))  # 100 ticks per second: percent of one core
+        if [ "$v" -le 15 ]; then ok "CPU use of the desktop now" "$v% of one core"; else info "CPU use of the desktop now" "$v% of one core. More than 15% is normal only while a program works"; fi
+        if ! slow_cores; then ok "Fast CPU cores" "in use"
+        elif [ -e "$LIB/fast-cores-on" ]; then no "Fast CPU cores" "not used. Is the small Termux window gone? Fix: droiddesk-xfce4 fast-cores now"
+        else info "Fast CPU cores" "not used, the normal setting. Programs open faster with a small Termux window: droiddesk-xfce4 fast-cores on"; fi
+
+        v=$(PULSE_SERVER=127.0.0.1 timeout 4 pactl info 2>/dev/null | sed -n 's/^Default Sink: //p')
+        case "$v" in
+            AAudio*) ok "Sound" "Android's output ($v)" ;;
+            "") no "Sound" "the sound server doesn't answer. Fix: droiddesk-xfce4 sound" ;;
+            *) no "Sound" "the output is $v instead of AAudio. Fix: droiddesk-xfce4 sound" ;;
+        esac
+        if [ "$(session_env PULSE_SERVER)" = 127.0.0.1 ]; then ok "Sound for programs" "PULSE_SERVER is set"; else no "Sound for programs" "PULSE_SERVER is not set. Fix: droiddesk-xfce4 restart"; fi
+        a=$(DISPLAY=:0 setxkbmap -query 2>/dev/null | awk '/^layout/ {print $2}'); ok "Keyboard layout" "${a:-unknown}"
+        case "$(termux-x11-preference list 2>/dev/null </dev/null)" in
+            *'"clipboardEnable"="true"'*) ok "Clipboard" "shared with Android" ;;
+            *'"clipboardEnable"="false"'*) info "Clipboard" "not shared with Android. Turn it on in Termux:X11's preferences" ;;
+        esac
+    fi
+    if [ "$(getprop persist.sys.fflag.override.settings_enable_monitor_phantom_procs 2>/dev/null)" = false ]; then ok "Android's limit for child processes" "off"
+    else no "Android's limit for child processes" "on, it can end XFCE4. Fix: Developer options > Disable child process restrictions"; fi
+    info "Super and Alt+Tab" "if they go to Android: Termux:X11's preferences, accessibility service"
+    if [ "$bad" = 0 ]; then echo "[+] No problems found."; else echo "[!] $bad problem(s) found."; fi
+    return "$((bad > 0))"
+}
+
+case "${1:-status}" in
+    start)   [ -f "$HOME/start-x11.sh" ] || die "XFCE4 is not installed."
+             if running; then am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1; echo "[*] XFCE4 is already running."; exit 0; fi
+             exec bash "$HOME/start-x11.sh" ;;
+    stop)    [ -f "$HOME/start-x11.sh" ] || die "XFCE4 is not installed."; bash "$HOME/stop-linux.sh" ;;
+    restart) [ -f "$HOME/start-x11.sh" ] || die "XFCE4 is not installed."; trap '' HUP  # a terminal in XFCE4 closes with it
+             bash "$HOME/stop-linux.sh"; for _ in $(seq 30); do pgrep -f 'start-x11\.sh' >/dev/null || break; sleep 0.2; done
+             exec bash "$HOME/start-x11.sh" ;;
+    status)  if running; then echo "XFCE4: running"; else echo "XFCE4: not running"; fi ;;
+    doctor)  do_doctor; exit $? ;;
+    sound)   start_audio || exit 1; timeout 3 pactl info 2>/dev/null | grep "^Default Sink" ;;  # after a freeze, without a restart of XFCE4
+    fast-cores)
+        case "${2:-}" in
+            on)  mkdir -p "$LIB"; touch "$LIB/fast-cores-on"; echo "[+] The small Termux window opens when XFCE4 starts again. Now: droiddesk-xfce4 fast-cores now" ;;
+            off) rm -f "$LIB/fast-cores-on"; echo "[+] The small Termux window no longer opens when XFCE4 starts. Close it if it is still there." ;;
+            now) running || die "XFCE4 is not running."
+                 fast_window || die "The window could not be opened. Allow Termux to 'Appear on top' in Android's settings and try again."
+                 echo "[+] The small Termux window is open: XFCE4 uses the fast CPU cores." ;;
+            auto) [ -e "$LIB/fast-cores-on" ] && fast_window ;;  # used by start-x11.sh
+            *)   die "Use: droiddesk-xfce4 fast-cores on|off|now" ;;
+        esac ;;
+    # Termux:X11 copies each picture with the CPU. At 2960x1848 that is too slow for a 60 FPS video on the whole screen
+    # (43 pictures per second); with two thirds of the pixels in each direction it is smooth, but less sharp.
+    screen)
+        case "${2:-}" in
+            smooth) x11_set displayResolutionMode:scaled displayScale:150; [ ! -x "$HOME/bin/display-profile.sh" ] || bash "$HOME/bin/display-profile.sh" monitor >/dev/null ;;
+            sharp)  x11_set displayResolutionMode:native displayScale:100; [ ! -x "$HOME/bin/display-profile.sh" ] || bash "$HOME/bin/display-profile.sh" tablet >/dev/null ;;
+            *)      die "Use: droiddesk-xfce4 screen sharp|smooth" ;;
+        esac
+        echo "[+] The tablet's screen is set to '$2'. Open programs take the new text size when they start again." ;;
+    full-screen)  # without Android's bar and Termux:X11's extra keys, for a real keyboard
+        case "${2:-}" in
+            on)  x11_set fullscreen:true showAdditionalKbd:false ;;
+            off) x11_set fullscreen:false showAdditionalKbd:true ;;
+            *)   die "Use: droiddesk-xfce4 full-screen on|off" ;;
+        esac
+        echo "[+] Full screen is $2." ;;
+    *)
+        echo "Usage: droiddesk-xfce4 start|stop|restart|status|doctor|sound|fast-cores on/off/now|screen sharp/smooth|full-screen on/off"
+        [ "${1:-}" = "--help" ] || exit 1 ;;
+esac
+DDXFCE
+    chmod +x "${TERMUX_PREFIX}/bin/droiddesk-xfce4"
+    # The same two helpers as GNOME's (docs/gnome-aaudio-close.c and docs/TermuxWindow.java), as copies for XFCE4
+    base64 -d << 'XB' | gzip -dc > "$lib/aaudio-close.so"
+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
+XB
+    rm -f "$lib/window.dex"
+    base64 -d > "$lib/window.dex" << 'XB'
+ZGV4CjAzOQAdOMp9Fr0SoGx3qi0NPBh2j4vWD+fhUB3UEQAAcAAAAHhWNBIAAAAAAAAAABARAABiAAAAcAAAAB4AAAD4AQAAHQAAAHACAAADAAAAzAMAACQAAADk
+AwAAAQAAAAQFAACwDAAAJAUAAEIKAABFCgAATQoAAFAKAABUCgAAVwoAAFoKAABeCgAAYgoAAGcKAAB3CgAAewoAALQKAADTCgAA9AoAAA4LAAAnCwAAPAsAAFIL
+AABuCwAAhQsAAJoLAACtCwAAxAsAANkLAADtCwAAAQwAABwMAAAwDAAARAwAAGAMAAB2DAAAiAwAAI4MAAChDAAApAwAAKgMAACvDAAAswwAALcMAAC8DAAAvwwA
+AMMMAADXDAAA7AwAAAENAAAeDQAALQ0AADcNAABYDQAAeg0AAJANAACrDQAAxw0AAOINAAAUDgAASw4AAFMOAABgDgAAbA4AAIsOAACTDgAAmQ4AAK4OAAC3DgAA
+xA4AAM4OAADyDgAA+Q4AAAIPAAANDwAAGQ8AACIPAAA1DwAAQQ8AAEoPAABSDwAAXA8AAGIPAABsDwAAdQ8AAHsPAACGDwAAjA8AAJEPAACbDwAApA8AAK0PAAC7
+DwAAzA8AAOQPAADrDwAA+g8AAAYQAAAQEAAAGhAAACEQAAAqEAAAAgAAAAQAAAAJAAAACwAAAAwAAAANAAAADgAAAA8AAAAQAAAAEQAAABIAAAATAAAAFAAAABUA
+AAAWAAAAFwAAABgAAAAZAAAAGgAAABsAAAAcAAAAHQAAAB4AAAAfAAAAIgAAACgAAAAqAAAAKwAAACwAAAAtAAAAAwAAAAAAAADgCQAABQAAAAQAAAAAAAAABwAA
+AAQAAADoCQAABgAAAAYAAADwCQAABwAAAAYAAAD4CQAABQAAAAgAAAAAAAAACgAAAAwAAAAACgAABQAAAA0AAAAAAAAABwAAAA0AAADgCQAABgAAAA8AAADwCQAA
+BQAAABAAAAAAAAAACAAAABAAAAAICgAABQAAABEAAAAAAAAABwAAABIAAAAQCgAABwAAABIAAADgCQAACAAAABUAAAAYCgAABQAAABYAAAAAAAAAIgAAABgAAAAA
+AAAAIwAAABgAAADwCQAAJAAAABgAAAAgCgAAJQAAABgAAAAsCgAAJgAAABgAAADgCQAAJwAAABgAAAA0CgAAJgAAABgAAAA8CgAAKAAAABkAAAAAAAAAKQAAABkA
+AAAQCgAAKQAAABkAAADgCQAABQAAABoAAAAAAAAABQAAAB0AAAAAAAAADAANACAAAAAPAA0AIAAAABMACwBTAAAAAgARAAEAAAACABUATQAAAAIAFwBQAAAAAwAM
+AEMAAAAEAAEAUQAAAAQAAgBYAAAABAAFAF0AAAAFABYAAQAAAAYAFQABAAAABgADAC8AAAAGAAQAVwAAAAcAEwABAAAACwAVAFUAAAAMAAYAYAAAAA0ACAA/AAAA
+DQAPAEUAAAANABwARgAAAA8AAABUAAAADwAJAGAAAAAQABEAAQAAABAABwBBAAAAEQAZADwAAAARABoAXAAAABIAEQABAAAAEgAVAAEAAAASAA0AOAAAABIADgA4
+AAAAEgAMAF4AAAATABIAPQAAABQAFABaAAAAFQAMAEcAAAAVABsASAAAABUACwBLAAAAFgAYAEoAAAAWAAoAUgAAABcAEABMAAAAAgAAAAEAAAAQAAAAAAAAACEA
+AADwEAAA0xAAAAAAAAABAAEAAQAAAJYJAAAEAAAAcBATAAAADgAKAAEAAwAAAJoJAAC8AAAAGgA1AHEQDgAAAAwAEhEjEhoAHAMRABIETQMCBBoDSQBuMA8AMAIM
+ABoCLgAkEBsAAgAMAhIDbjAgADACDAAfAAkAGgI3AHEQDgACAAwCIxEaABwFCQBNBQEEGgU5AG4wDwBSAQwBJBAbAAAADABuMCAAMQAMABoBNgBxEA4AAQAMAW4Q
+EAABAAwBIRIBRTUldABGBgEFbhAeAAYADAcaCEIAbiAVAIcACgc5BwUA2AUFASjuEvFxEBIAAQAMAXEQEgAEAAwCJCAbACEADAFuMCAABgEMACABFwA5ARIAbhAU
+AAAADAEjQhoAGgJEAG4wDwAhAwwBbjAgAAEDDAAfABcAchAjAAAADAByECEAAAAKATgBKwByECIAAAAMAR8BAwBuEAMAAQAMASICEgBwEBcAAgBuIBoAkgAaAwAA
+biAaADIAbhAbAAIADAJuIBYAIQAKATgB2/9iCQIAGgBPAG4gDAAJAA4AYgkCABoATgBuIAwACQAOAA4AAQAFAAAAsQkAAGEBAAAh0BIREgISIzMwEgBGAA0CGgRN
+AG4gFQBAAAoAOAAIAEYNDQFxEAEADQAOAHEABAAAAAwAHAQEACMVGgBiBgEATQYFAhoGWQBuMA8AZAUMBCHVEkYzZQQAElUoAgEVcRASAAUADAUkEBsABQAMBW4w
+IAAEBSHUM2QjACIEBwBGBQ0CcRARAAUACgVGBg0BcRARAAYACgZGBw0DcRARAAcACgcSOEYNDQhxEBEADQAKDXBdCwBUdm4gBQBAACINBgAaBDQAcCAIAE0AFQQA
+EG4gCQBNAAwNIgQFABoFOwAaBjoAcDAHAGQFbiAKAE0ADA0aBDAAcRAOAAQADAQjJRoAGgVJABIHbjAPAFQHDARuMCAAdAcMBBoFMQBxEA4ABQAMBSMYGgAcCREA
+TQkIAhoJQABuMA8AlQgMCCQQGwAGAAwJbjAgAEgJDAgfCBcAchAjAAgADAhyECEACAAKCTgJMgByECIACAAMCRoKMwBxEA4ACgAMCiMbGgAcDAkATQwLAhoMOQBu
+MA8AygsMCiQQGwAJAAwJbjAgAHoJDAkaCjIAcRAOAAoADAojKxoAGgs+AG4wDwC6BwwKbjAgAJoHKMsWBywBcSAdAIcAbhAQAAUADAUhVwEoNXhxAEYJBQhuEB4A
+CQAMChoLWwBuIBUAugAKCjkKBQDYCAgBKO5uEB8ACQAMAyE1I1UbAAEnAXghOjWnPABGCgMHYgsBADO6CQBxEBIAAgAMCk0KBQcoK0YKAwdiCwAAM7oJAHEQDQAC
+AAwKTQoFBygeRgoDBxwLBgAzugUATQ0FBygVHAsIADO6CQBuEAYAAAAMCk0KBQcoChwLEQAzugcAOQgFAE0GBQcBGNgHBwEoxGINAgAiABIAGgFWAHAgGAAQAG4w
+IABJBQwBbiAZABAAbhAbAAAADABuIAwADQAOAHEQHAADAA4ADwAOABEBAA4BIQ8BGg//ARAQ/0v//wEdD4kAJAEADv9rSwEgDzwBIQ8BFg9LARMQaQEkDwEaDwEU
+EDyl8UtbPNLSlrTEARgRAAABAAAAEQAAAAEAAAAHAAAAAQAAAAAAAAABAAAABQAAAAEAAAAZAAAAAgAAABAAGwABAAAAEAAAAAIAAAARABoABAAAAAAAAAAAAAAA
+AQAAAAEAAAACAAAAEQARAAEAAAAcAAEvAAY8aW5pdD4AAUkAAklMAAFKAAFMAAJMSQACTEwAA0xMTAAOTFRlcm11eFdpbmRvdzsAAkxaADdMYW5kcm9pZC9hY2Nl
+c3NpYmlsaXR5c2VydmljZS9BY2Nlc3NpYmlsaXR5U2VydmljZUluZm87AB1MYW5kcm9pZC9hcHAvQWN0aXZpdHlPcHRpb25zOwAfTGFuZHJvaWQvY29udGVudC9D
+b21wb25lbnROYW1lOwAYTGFuZHJvaWQvY29udGVudC9JbnRlbnQ7ABdMYW5kcm9pZC9ncmFwaGljcy9SZWN0OwATTGFuZHJvaWQvb3MvQnVuZGxlOwAUTGFuZHJv
+aWQvb3MvSUJpbmRlcjsAGkxkYWx2aWsvYW5ub3RhdGlvbi9UaHJvd3M7ABVMamF2YS9pby9QcmludFN0cmVhbTsAE0xqYXZhL2xhbmcvQm9vbGVhbjsAEUxqYXZh
+L2xhbmcvQ2xhc3M7ABVMamF2YS9sYW5nL0V4Y2VwdGlvbjsAE0xqYXZhL2xhbmcvSW50ZWdlcjsAEkxqYXZhL2xhbmcvT2JqZWN0OwASTGphdmEvbGFuZy9TdHJp
+bmc7ABlMamF2YS9sYW5nL1N0cmluZ0J1aWxkZXI7ABJMamF2YS9sYW5nL1N5c3RlbTsAEkxqYXZhL2xhbmcvVGhyZWFkOwAaTGphdmEvbGFuZy9yZWZsZWN0L01l
+dGhvZDsAFExqYXZhL3V0aWwvSXRlcmF0b3I7ABBMamF2YS91dGlsL0xpc3Q7AARUWVBFABFUZXJtdXhXaW5kb3cuamF2YQABVgACVkkABVZJSUlJAAJWSgACVkwA
+A1ZMTAABWgACWkwAEltMamF2YS9sYW5nL0NsYXNzOwATW0xqYXZhL2xhbmcvT2JqZWN0OwATW0xqYXZhL2xhbmcvU3RyaW5nOwAbW0xqYXZhL2xhbmcvcmVmbGVj
+dC9NZXRob2Q7AA1hY2Nlc3NpYmlsaXR5AAhhZGRGbGFncwAfYW5kcm9pZC5hcHAuQWN0aXZpdHlUYXNrTWFuYWdlcgAgYW5kcm9pZC5hcHAuSUFjdGl2aXR5VGFz
+a01hbmFnZXIAFGFuZHJvaWQuYXBwLklBcHBUYXNrABlhbmRyb2lkLmFwcC5JQXBwVGFzayRTdHViABphbmRyb2lkLmludGVudC5hY3Rpb24uTUFJTgAZYW5kcm9p
+ZC5vcy5TZXJ2aWNlTWFuYWdlcgAwYW5kcm9pZC52aWV3LmFjY2Vzc2liaWxpdHkuSUFjY2Vzc2liaWxpdHlNYW5hZ2VyADVhbmRyb2lkLnZpZXcuYWNjZXNzaWJp
+bGl0eS5JQWNjZXNzaWJpbGl0eU1hbmFnZXIkU3R1YgAGYXBwZW5kAAthc0ludGVyZmFjZQAKY29tLnRlcm11eAAdY29tLnRlcm11eC5hcHAuVGVybXV4QWN0aXZp
+dHkABmVxdWFscwAEZXhpdAATZmluaXNoQW5kUmVtb3ZlVGFzawAHZm9yTmFtZQALZ2V0QXBwVGFza3MACGdldENsYXNzACJnZXRFbmFibGVkQWNjZXNzaWJpbGl0
+eVNlcnZpY2VMaXN0AAVnZXRJZAAHZ2V0TGlzdAAJZ2V0TWV0aG9kAApnZXRNZXRob2RzAAdnZXROYW1lABFnZXRQYXJhbWV0ZXJUeXBlcwAKZ2V0U2VydmljZQAH
+aGFzTmV4dAAGaW52b2tlAAhpdGVyYXRvcgAEa2V5cwAIa2V5cyBvZmYAB2tleXMgb24ABG1haW4ACW1ha2VCYXNpYwAEbmV4dAADb3V0AAhwYXJzZUludAAHcHJp
+bnRsbgAHcmVzdWx0IAAMc2V0Q29tcG9uZW50AA9zZXRMYXVuY2hCb3VuZHMAFnNldExhdW5jaFdpbmRvd2luZ01vZGUABXNsZWVwAA1zdGFydEFjdGl2aXR5AApz
+dGFydHNXaXRoAAh0b0J1bmRsZQAIdG9TdHJpbmcABXZhbHVlAAd2YWx1ZU9mAJ4Bfn5EOHsiYmFja2VuZCI6ImRleCIsImNvbXBpbGF0aW9uLW1vZGUiOiJyZWxl
+YXNlIiwiaGFzLWNoZWNrc3VtcyI6ZmFsc2UsIm1pbi1hcGkiOjI4LCJzaGEtMSI6Ijc1MGEyMWI0ZjQyODFiMWY0NTNiNjQ5ZTBiODRmMWJhOWMwNGY0ZmMiLCJ2
+ZXJzaW9uIjoiOS4wLjMtZGV2In0AAgoBXxwBGA4AAAMAAIGABKQKAQi8CgEJxA0AAAABAAAAyxAAAAAAAAAAAAAAAgAAAAAAAAABAAAA6BAAAAIAAADoEAAAEAAA
+AAAAAAABAAAAAAAAAAEAAABiAAAAcAAAAAIAAAAeAAAA+AEAAAMAAAAdAAAAcAIAAAQAAAADAAAAzAMAAAUAAAAkAAAA5AMAAAYAAAABAAAABAUAAAEgAAADAAAA
+JAUAAAMgAAADAAAAlgkAAAEQAAAMAAAA4AkAAAIgAABiAAAAQgoAAAQgAAABAAAAyxAAAAAgAAABAAAA0xAAAAMQAAABAAAA6BAAAAYgAAABAAAA8BAAAAAQAAAB
+AAAAEBEAAA==
+XB
+    chmod 400 "$lib/window.dex"  # Android refuses code that can be changed
+    cat > "${TERMUX_PREFIX}/etc/chromium/droiddesk-xfce4.conf" << 'E'
+# DroidDesk, XFCE4: settings for Termux's Chromium (pkg install chromium)
+# Without this, the first start waits for a password for a new "keyring" and shows no page until it gets one.
+CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic"
+# Vulkan is the fastest way on the Mali GPU, but only without the window manager's compositor: with it, Chromium wants a
+# transparent window, which the driver doesn't offer. It then uses OpenGL, as by default.
+if [ "${DROIDDESK_GPU_ACTIVE:-}" = panvk ] && [ "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null)" = false ]; then
+    CHROMIUM_FLAGS="$CHROMIUM_FLAGS --use-angle=vulkan"
+fi
+E
+    echo -e "  ${GREEN}[+]${NC} Created droiddesk-xfce4 command (start, stop, doctor, sound...)"
+}
+
 # ============== STEP 10: LAUNCHERS & GPU HELPERS ==============
 step_launchers() {
     update_progress
@@ -3859,6 +4115,7 @@ step_launchers() {
     echo ""
 
     write_gpu_settings
+    write_xfce_tool
 
     EXEC_CMD="dbus-launch --exit-with-session xfce4-session"
     KILL_CMD="pkill -9 xfce4-session 2>/dev/null; pkill -9 xfwm4 2>/dev/null; pkill -9 xfdesktop 2>/dev/null"
@@ -3887,12 +4144,15 @@ if command -v termux-panvk >/dev/null 2>&1; then
     GPU_NOTE="\$(termux-panvk session-begin \$\$ 2>/dev/null)" || DROIDDESK_GPU=software
 fi
 source ~/.config/linux-gpu.sh 2>/dev/null || true
-unset DROIDDESK_GPU DBUS_SESSION_BUS_ADDRESS
+unset DROIDDESK_GPU DBUS_SESSION_BUS_ADDRESS SESSION_MANAGER  # the last two: a restart from a terminal in XFCE4
 if [ -n "\$GPU_NOTE" ]; then
     echo "[!] \$GPU_NOTE"
     echo "    This start uses software rendering. The next one tries the GPU again."
 elif [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ]; then
     echo "[*] Desktop and apps: Mali GPU (mali-panvk + Zink). Turn off: termux-panvk disable"
+    # Zink leaves out steps that browsers need: Firefox missed text and buttons, Chromium stayed blank. norp and sync turn
+    # these shortcuts off. Cost: 5% in glmark2, nothing measurable in Firefox.
+    export ZINK_DEBUG="\${ZINK_DEBUG:-norp,sync}"
 fi
 
 export USER="${SETUP_USERNAME}"
@@ -3910,23 +4170,17 @@ pkill -9 -f "^([^ ]*/)?dbus-daemon( |\$)" 2>/dev/null || true
 rm -f "\$TERMUX_TMP"/.xfsm-ICE-* "\$TERMUX_TMP/.virgl_test" 2>/dev/null || true
 
 # ---- Start PulseAudio (AAudio on modern Android, OpenSL ES fallback) ----
-limit_cmd() {
-    if command -v timeout >/dev/null 2>&1; then timeout "\$@"; else shift; "\$@"; fi
-}
-unset PULSE_SERVER
-pkill -9 -f "^([^ ]*/)?pulseaudio( |\$)" 2>/dev/null || true
-sleep 0.3
 echo "[*] Starting PulseAudio..."
-limit_cmd 10 pulseaudio --start --exit-idle-time=-1 --load="module-aaudio-sink" >/dev/null 2>&1 || true
-if ! limit_cmd 2 pactl list short sinks 2>/dev/null | grep -qiE "aaudio|sles"; then
-    pkill -9 -f "^([^ ]*/)?pulseaudio( |\$)" 2>/dev/null || true
-    limit_cmd 10 pulseaudio --start --exit-idle-time=-1 >/dev/null 2>&1 || true
-fi
-limit_cmd 3 pactl load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1 >/dev/null 2>&1 || true
+droiddesk-xfce4 sound | grep "^\[!\]"
 export PULSE_SERVER=127.0.0.1
 
 # ---- Start VirGL + ANGLE server for Mali GPU acceleration ----
 # Override backend if desired: VIRGL_BACKEND=angle-vulkan|angle-gl|native|off bash ~/start-x11.sh
+# Not needed when mali-panvk drives both the desktop and Ubuntu's apps.
+if [ -z "\${VIRGL_BACKEND:-}" ] && [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ] && \\
+   [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled" ]; then
+    VIRGL_BACKEND=off
+fi
 if [ "\$GPU_DRIVER" = "mali_virgl" ] && command -v virgl_test_server_android >/dev/null 2>&1; then
     VIRGL_LOG="\$TERMUX_TMP/virgl.log"
     VIRGL_CHOICE="\${VIRGL_BACKEND:-auto}"
@@ -4016,6 +4270,8 @@ fi
 
 # Bring Termux:X11 app to foreground if available
 am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
+# Only after 'droiddesk-xfce4 fast-cores on': a small Termux window, which gives XFCE4 the fast CPU cores
+(sleep 3; droiddesk-xfce4 fast-cores auto) >/dev/null 2>&1 &
 
 # Sync proot apps into desktop menu (background, non-blocking)
 [ -f ~/proot-menu-sync.sh ] && (bash ~/proot-menu-sync.sh >/dev/null 2>&1 &)
@@ -4408,6 +4664,8 @@ rm -rf \
     "$HOME/.config/xfce-first-run.sh" \
     "$HOME/.config/autostart/xfce-first-run.desktop" \
     "$HOME/.config/autostart/xfce4-power-manager.desktop" \
+    "$TERMUX_PREFIX/bin/droiddesk-xfce4" \
+    "$TERMUX_PREFIX/etc/chromium/droiddesk-xfce4.conf" \
     "$HOME/.config/fontconfig/conf.d/60-droiddesk-monospace.conf" \
     2>/dev/null || true
 
@@ -4440,8 +4698,13 @@ if [ -f "$HOME/.config/mimeapps.list" ]; then
     fi
 fi
 
+# XFCE4's helpers, hidden menu entries and dark setting
+rm -rf "$HOME/.local/share/droiddesk-xfce4" 2>/dev/null || true
+grep -lsx "X-DroidDesk=hidden" "$HOME/.local/share/applications"/*.desktop 2>/dev/null | while IFS= read -r f; do rm -f "$f"; done
+[ "$(head -1 "$HOME/.config/gtk-3.0/settings.ini" 2>/dev/null)" != "# DroidDesk: dark apps" ] || rm -f "$HOME/.config/gtk-3.0/settings.ini"
+
 # Logs and runtime folders in Termux's temporary folder
-rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/droiddesk-gnome*.log "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
+rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/droiddesk-gnome*.log "$TERMUX_TMP/droiddesk-xfce4.pa" "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
 rm -rf "$TERMUX_TMP"/runtime-[0-9]* 2>/dev/null || true
 
 # Remove DroidDesk-added file manager bookmarks while preserving user bookmarks
@@ -4463,7 +4726,7 @@ if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
 fi
 
 # Folders that are empty now
-rmdir "$TERMUX_TMP/proot-sys-empty" "$HOME/.config/gtk-3.0" "$HOME/.config/autostart" \
+rmdir "$TERMUX_TMP/proot-sys-empty" "$TERMUX_PREFIX/etc/chromium" "$HOME/.config/gtk-3.0" "$HOME/.config/autostart" \
       "$HOME/.config/fontconfig/conf.d" "$HOME/.config/fontconfig" "$HOME/.local/share/themes" \
       "$HOME/.ssh/agent" 2>/dev/null || true
 
@@ -4635,7 +4898,7 @@ UIEOF
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xsettings" version="1.0">
   <property name="Net" type="empty">
-    <property name="ThemeName" type="string" value="Adwaita-dark"/>
+    <property name="ThemeName" type="string" value="Adwaita"/>
     <property name="IconThemeName" type="string" value="Adwaita"/>
     <property name="CursorSize" type="int" value="${CURSOR_SIZE:-24}"/>
   </property>
@@ -4658,8 +4921,10 @@ UIEOF
 XSEOF
 
     # ---- Window manager (xfwm4.xml) ----
+    # Mali: without the compositor, windows move with less CPU use, browsers are faster, and Chromium can use Vulkan.
+    # Every vblank mode but "off" makes window movement uneven (glx: 56 instead of 112 pictures per second).
     local use_comp="false"
-    { [ "$GPU_DRIVER" = "freedreno" ] || [ -e "$TERMUX_PANVK_DIR/enabled" ]; } && use_comp="true"
+    [ "$GPU_DRIVER" = "freedreno" ] && use_comp="true"
 
     cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml << XWEOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -4668,6 +4933,7 @@ XSEOF
     <property name="theme" type="string" value="Default-xhdpi"/>
     <property name="title_font" type="string" value="Sans Bold 11"/>
     <property name="use_compositing" type="bool" value="${use_comp}"/>
+    <property name="vblank_mode" type="string" value="off"/>
     <property name="frame_opacity" type="int" value="100"/>
     <property name="inactive_opacity" type="int" value="95"/>
     <property name="popup_opacity" type="int" value="100"/>
@@ -4681,6 +4947,35 @@ XSEOF
   </property>
 </channel>
 XWEOF
+
+    # Termux has no separate "Adwaita-dark" theme: apps that ask for it turn light. Adwaita with this setting is dark.
+    local gtk3="$HOME/.config/gtk-3.0/settings.ini"
+    [ -f "$gtk3" ] || printf '# DroidDesk: dark apps\n[Settings]\ngtk-application-prefer-dark-theme=1\n' > "$gtk3"
+
+    # Android locks, suspends and switches users, not XFCE4: its log-out window shows only what works
+    cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml << 'SSEOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-session" version="1.0">
+  <property name="general" type="empty">
+    <property name="SaveOnExit" type="bool" value="false"/>
+  </property>
+  <property name="shutdown" type="empty">
+    <property name="LockScreen" type="bool" value="false"/>
+    <property name="ShowSuspend" type="bool" value="false"/>
+    <property name="ShowHibernate" type="bool" value="false"/>
+    <property name="ShowHybridSleep" type="bool" value="false"/>
+    <property name="ShowSwitchUser" type="bool" value="false"/>
+  </property>
+</channel>
+SSEOF
+
+    # Menu entries that do nothing here, or only show test pictures. Delete a file to see its entry again.
+    local entry
+    mkdir -p ~/.local/share/applications
+    for entry in xfce4-power-manager-settings xfce4-mail-reader org.kde.kwalletmanager org.gnome.Vte.App.Gtk3 org.gnome.Vte.App.Gtk4 vkcube vkcubepp; do
+        [ -e ~/.local/share/applications/$entry.desktop ] || \
+            printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\nX-DroidDesk=hidden\n' "$entry" > ~/.local/share/applications/$entry.desktop
+    done
 
     # ---- Keyboard layout (matches detected physical keyboard locale) ----
     cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/keyboard-layout.xml << KBLEOF
@@ -4828,7 +5123,7 @@ if [ "$UI_USER_OVERRIDDEN" != "true" ] && [ -n "$MAX_DIM" ]; then
     fi
 fi
 
-xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s "Adwaita-dark" 2>/dev/null || true
+xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s "Adwaita" 2>/dev/null || true
 xfconf-query -c xfwm4 -p /general/theme -n -t string -s "Default-xhdpi" 2>/dev/null || true
 xfconf-query -c keyboard-layout -p /Default/XkbDisable -n -t bool -s false 2>/dev/null || true
 xfconf-query -c keyboard-layout -p /Default/XkbModel -n -t string -s "pc105" 2>/dev/null || true
@@ -4850,6 +5145,15 @@ xfconf-query -c xfce4-panel -p /panels/panel-1/length -n -t double -s 100.0 2>/d
 xfconf-query -c xfce4-panel -p /panels/panel-1/position-locked -n -t bool -s true 2>/dev/null || true
 xfconf-query -c xfce4-panel -p /panels/panel-1/background-style -n -t uint -s 0 2>/dev/null || true
 
+# XFCE's second panel covers the close button of maximized windows. While both panels are as XFCE made them, its three
+# starters (terminal, files, browser) move to the first one, next to the menu. A layout of your own is never touched.
+ids() { xfconf-query -c xfce4-panel -p "/panels/panel-$1/plugin-ids" 2>/dev/null | awk '/^[0-9]+$/' | tr '\n' ' '; }
+if [ "$(ids 1)|$(ids 2)" = "1 2 3 4 5 6 7 8 9 10 |11 12 13 14 15 16 17 18 " ]; then
+    order=(); for id in 1 13 14 15 2 3 4 5 6 7 8 9 10; do order+=(-t int -s "$id"); done
+    xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -a "${order[@]}" 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels -a -t int -s 1 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p /panels/panel-2 -r -R 2>/dev/null || true
+fi
 if xfconf-query -c xfce4-panel -p /panels/panel-2/plugin-ids >/dev/null 2>&1; then
     xfconf-query -c xfce4-panel -p /panels/panel-2/position -n -t string -s "p=2;x=${SCREEN_W:-1920};y=0" 2>/dev/null || true
     xfconf-query -c xfce4-panel -p /panels/panel-2/size -n -t uint -s "$PANEL2_SIZE" 2>/dev/null || true
@@ -4858,7 +5162,32 @@ if xfconf-query -c xfce4-panel -p /panels/panel-2/plugin-ids >/dev/null 2>&1; th
     xfconf-query -c xfce4-panel -p /panels/panel-2/background-style -n -t uint -s 0 2>/dev/null || true
     xfconf-query -c xfce4-panel -p /panels/panel-2/autohide-behavior -n -t uint -s 1 2>/dev/null || true
 fi
+# The button at the end of the panel: log out only, without a menu of things that Android does
+for id in $(xfconf-query -c xfce4-panel -lv 2>/dev/null | awk '$2 == "actions" { sub(".*plugin-", "", $1); print $1 }'); do
+    xfconf-query -c xfce4-panel -p "/plugins/plugin-$id/appearance" -n -t uint -s 0 2>/dev/null || true
+    xfconf-query -c xfce4-panel -p "/plugins/plugin-$id/items" -n -a -t string -s "+logout" 2>/dev/null || true
+done
 xfce4-panel -r >/dev/null 2>&1 &
+
+# XFCE fills its list of shortcuts at the first start and drops the ones from a file, so they are set here
+key() {
+    local old
+    if [ "$1" = xfwm4 ]; then  # the window manager knows only one key for each action, and could keep the other one
+        for old in $(xfconf-query -c xfce4-keyboard-shortcuts -lv 2>/dev/null | awk -v a="$3" '$1 ~ "^/xfwm4/custom/" && $NF == a { print $1 }'); do
+            xfconf-query -c xfce4-keyboard-shortcuts -p "$old" -r 2>/dev/null || true
+        done
+    fi
+    xfconf-query -c xfce4-keyboard-shortcuts -p "/$1/custom/$2" -n -t string -s "$3" 2>/dev/null || true
+}
+key commands "<Super>t" "xfce4-terminal"
+key commands "<Super>e" "thunar"
+key commands "<Super>r" "xfce4-appfinder --collapsed"
+key commands "<Primary><Alt>t" "xfce4-terminal"
+key xfwm4 "<Super>d" "show_desktop_key"
+key xfwm4 "<Super>Left" "tile_left_key"
+key xfwm4 "<Super>Right" "tile_right_key"
+key xfwm4 "<Super>Up" "maximize_window_key"
+xfconf-query -c xfce4-keyboard-shortcuts -p "/commands/custom/<Primary><Alt>l" -r 2>/dev/null || true  # there is no lock screen
 
 xfconf-query -c xfce4-desktop -p /desktop-icons/icon-size -n -t uint -s "$DESKTOP_ICON_SIZE" 2>/dev/null || true
 xfconf-query -c xfce4-desktop -p /desktop-icons/tooltip-size -n -t double -s "$DESKTOP_ICON_SIZE" 2>/dev/null || true
@@ -4890,7 +5219,7 @@ OnlyShowIn=XFCE;
 Hidden=true
 PMEOF
 
-    echo -e "  ${GREEN}[+]${NC} XFCE4 dark theme configured (DPI=${XFCE_DPI}, Adwaita-dark + Dracula terminal)"
+    echo -e "  ${GREEN}[+]${NC} XFCE4 dark theme configured (DPI=${XFCE_DPI}, Adwaita dark + Dracula terminal)"
 }
 
 write_widget_shortcuts() {
@@ -4984,7 +5313,7 @@ EOF
 [Desktop Entry]
 Name=Terminal
 Exec=xfce4-terminal
-Icon=utilities-terminal
+Icon=org.xfce.terminalemulator
 Type=Application
 EOF
 
@@ -5183,6 +5512,9 @@ EOF
     chmod +x ~/Desktop/*.desktop 2>/dev/null || true
 
     write_widget_shortcuts
+    # The icon theme has these two only as dark outlines, which can't be seen on the wallpaper
+    [ ! -s "$HOME/.shortcuts/icons/Ubuntu Shell.png" ] || sed -i "s|^Icon=.*|Icon=$HOME/.shortcuts/icons/Ubuntu Shell.png|" ~/Desktop/Proot.desktop
+    [ ! -s "$HOME/.shortcuts/icons/Stop Linux Desktop.png" ] || sed -i "s|^Icon=.*|Icon=$HOME/.shortcuts/icons/Stop Linux Desktop.png|" ~/Desktop/Shutdown.desktop
 
     # ---- File manager sidebar bookmarks (Thunar & GTK file dialogs) ----
     local ubuntu_rootfs="${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs"
@@ -5281,6 +5613,7 @@ COMPLETE
     echo ""
     echo -e "  ${GREEN}5. Stop all sessions:${NC}"
     echo -e "     ${WHITE}bash ~/stop-linux.sh${NC}"
+    echo -e "     ${GRAY}Check of GPU, sound and speed: droiddesk-xfce4 doctor${NC}"
     echo ""
     echo -e "  ${GREEN}6. Uninstall DroidDesk later:${NC}"
     echo -e "     ${WHITE}bash ~/uninstall-droiddesk.sh${NC}"

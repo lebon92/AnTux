@@ -39,6 +39,40 @@ test_desktop() {
     HOME="$d/home" PATH="$d/bin:$PATH" bash "$d/home/.config/xfce-first-run.sh" || bad "first-run script exit code"
     has "first start sets the panel" "/panels/panel-1/size" "$(cat "$d/calls")"
     hasnt "first start leaves the wallpaper alone" "backdrop" "$(cat "$d/calls")"
+    has "first start sets Super+D" "/xfwm4/custom/<Super>d -n -t string -s show_desktop_key" "$(cat "$d/calls")"
+    hasnt "a panel layout of one's own is kept" "/panels -a" "$(cat "$d/calls")"
+    has "Mali: no compositor" 'name="use_compositing" type="bool" value="false"' "$(cat "${xml%/*}/xfwm4.xml")"
+    has "windows move evenly" 'name="vblank_mode" type="string" value="off"' "$(cat "${xml%/*}/xfwm4.xml")"
+    has "the log-out window has no suspend" 'name="ShowSuspend" type="bool" value="false"' "$(cat "${xml%/*}/xfce4-session.xml")"
+    has "useless menu entries are hidden" "NoDisplay=true" "$(cat "$d/home/.local/share/applications/vkcube.desktop")"
+    has "apps are dark" "prefer-dark-theme=1" "$(cat "$d/home/.config/gtk-3.0/settings.ini")"
+    echo "[Settings] mine" > "$d/home/.config/gtk-3.0/settings.ini"; theme; same "own GTK settings are kept" "[Settings] mine" "$(cat "$d/home/.config/gtk-3.0/settings.ini")"
+}
+
+# ---- droiddesk-xfce4: files of its own, sound, and nothing of GNOME ----
+test_xfce_tool() {
+    local d="$W/x" lib="$W/x/lib.sh" out c l; mkdir -p "$d/usr/bin" "$d/usr/tmp" "$d/home" "$d/bin"; sed '$d' "$SETUP" > "$lib"
+    HOME="$d/home" TMPDIR="$d/usr/tmp" bash -c '. "$1"; TERMUX_PREFIX="$2"; write_xfce_tool' _ "$lib" "$d/usr" >/dev/null 2>&1 || bad "write_xfce_tool exit code"
+    l="$d/home/.local/share/droiddesk-xfce4"
+    # XFCE4 has copies of two helpers that are inside GNOME's part: they must stay the same
+    gnome_helper() { embedded DDGNOME | awk -v w="$1" '!f && index($0, w) && /<< .B./ { f = 1; next } f && /^B$/ { exit } f' | base64 -d; }
+    same "the sound fix is the same as GNOME's" "$(gnome_helper "write_helper aaudio-close.so" | gzip -dc | sha256sum)" "$(sha256sum < "$l/aaudio-close.so")"
+    same "the window helper is the same as GNOME's" "$(gnome_helper 'base64 -d > "$dex"' | sha256sum)" "$(sha256sum < "$l/window.dex")"
+    hasnt "XFCE4's command never uses GNOME's files" "rootfs" "$(cat "$d/usr/bin/droiddesk-xfce4")"
+    for c in am pkill sleep timeout termux-x11-preference getprop setxkbmap; do printf '#!/bin/bash\necho "%s $*" >> "%s/calls"\nexit 0\n' "$c" "$d" > "$d/bin/$c"; done
+    printf '#!/bin/bash\nshift; "$@"\n' > "$d/bin/timeout"; printf '#!/bin/bash\nexit 1\n' > "$d/bin/pgrep"; printf '#!/bin/bash\necho "Default Sink: AAudio_sink"\n' > "$d/bin/pactl"
+    printf '#!/bin/bash\n[ -z "${PULSE_SERVER:-}" ] || exit 1\nfor a in "$@"; do case "$a" in --file=*) cp "${a#--file=}" "%s/pa" ;; esac; done\necho "pulseaudio $*" >> "%s/calls"\n' "$d" "$d" > "$d/bin/pulseaudio"; chmod +x "$d/bin"/*
+    dx() { HOME="$d/home" PREFIX="$d/usr" TMPDIR="$d/usr/tmp" PATH="$d/bin:$PATH" bash "$d/usr/bin/droiddesk-xfce4" "$@" 2>&1; }
+    PULSE_SERVER=127.0.0.1 dx sound >/dev/null; has "XFCE4: sound without Termux's defaults" "--start --exit-idle-time=-1 -n --file=" "$(cat "$d/calls")"
+    has "XFCE4: sound goes to Android's current output" "module-aaudio-sink" "$(cat "$d/pa")"; hasnt "XFCE4: and not to the old one" "sles" "$(cat "$d/pa")"
+    has "XFCE4: sound is for this device only" "listen=127.0.0.1 auth-ip-acl=127.0.0.1" "$(cat "$d/pa")"
+    has "XFCE4: start before install" "not installed" "$(dx start)"; has "XFCE4: status" "not running" "$(dx status)"
+    : > "$d/calls"; dx fast-cores auto; hasnt "XFCE4: no small window without asking" "am start" "$(cat "$d/calls")"
+    dx screen smooth >/dev/null; has "XFCE4: smooth screen" "displayResolutionMode:scaled displayScale:150" "$(cat "$d/calls")"
+    out=$(find "$d/home" "$d/usr" -type f -exec sha256sum {} + | sort); dx doctor >/dev/null; same "XFCE4: doctor changes nothing" "$out" "$(find "$d/home" "$d/usr" -type f -exec sha256sum {} + | sort)"
+    # Chromium: Vulkan only without the compositor
+    cr() { printf '#!/bin/bash\necho %s\n' "$1" > "$d/bin/xfconf-query"; chmod +x "$d/bin/xfconf-query"; DROIDDESK_GPU_ACTIVE="$2" PATH="$d/bin:$PATH" sh -c '. "$1"; echo "$CHROMIUM_FLAGS"' _ "$d/usr/etc/chromium/droiddesk-xfce4.conf"; }
+    has "Chromium uses Vulkan" "--use-angle=vulkan" "$(cr false panvk)"; hasnt "but not with the compositor" "vulkan" "$(cr true panvk)"; hasnt "and not on other GPUs" "vulkan" "$(cr false software)"
 }
 
 # ---- version shown by the setup, and the question before an older one replaces a newer one ----
@@ -305,6 +339,10 @@ Xft.dpi: 144" "$(cat "$x")"
     printf '48x48/apps/synced.png\n48x48/apps/../../../../../../../keep.txt\n' > "$home/.local/share/proot-wrappers/.synced-icons"
     printf '[Default Applications]\napplication/x-ica=proot-wfica.desktop\ntext/plain=mousepad.desktop\n' > "$home/.config/mimeapps.list"
     echo 2.0.0 > "$home/.config/droiddesk-version"
+    mkdir -p "$home/.local/share/droiddesk-xfce4" "$home/.local/share/applications" "$prefix/etc/chromium"
+    touch "$home/.local/share/droiddesk-xfce4/window.dex" "$prefix/bin/droiddesk-xfce4" "$prefix/etc/chromium/droiddesk-xfce4.conf" "$prefix/tmp/droiddesk-xfce4.pa"
+    printf '[Desktop Entry]\nNoDisplay=true\nX-DroidDesk=hidden\n' > "$home/.local/share/applications/vkcube.desktop"
+    printf '# DroidDesk: dark apps\n[Settings]\n' > "$home/.config/gtk-3.0/settings.ini"
     touch "$prefix/tmp/proot-mpv.log" "$prefix/tmp/virgl.log" "$prefix/tmp/other.log"
     run "$REPO/uninstall-droiddesk.sh" --yes
     same "uninstaller leaves only the user's files" "home/.Xresources
@@ -363,6 +401,7 @@ E
 }
 
 test_desktop
+test_xfce_tool
 test_version
 test_gnome
 test_menu_sync

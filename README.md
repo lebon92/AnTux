@@ -271,6 +271,7 @@ Some names and icons in Blender's window can be blank at startup until that part
 | `droiddesk-gnome start` / `stop` / `restart` / `status` / `doctor` / `shell` | Alpha: Ubuntu's GNOME desktop, see [docs/gnome.md](docs/gnome.md) |
 | `gpu-run <app>` | Run a Termux or Ubuntu PRoot OpenGL/3D app with Mali VirGL/ANGLE acceleration |
 | `mali-panvk status` / `enable` / `disable` / `test [--full]` | Inside Ubuntu: manage ARM Mali OpenGL 4.6 / Vulkan 1.4 / OpenCL 3.0 driver (auto-enabled on MediaTek) |
+| `droiddesk-xfce4 doctor\|restart\|sound\|full-screen on\|screen smooth` | XFCE4: check everything, restart, repair the sound, real full screen, smooth video. See [docs/xfce4.md](docs/xfce4.md) |
 | `bash ~/bin/display-profile.sh tablet\|monitor\|4k\|auto\|--menu` | Switch XFCE4 + Ubuntu DPI/panel scaling between tablet and external USB-C monitors (also in Settings menu) |
 | `bash ~/start-proot.sh` | Enter the Ubuntu PRoot shell (`--shared-tmp`, audio, and `gpu-run` configured) |
 | `bash ~/proot-menu-sync.sh` | Sync installed Ubuntu PRoot GUI apps into your desktop menu |

@@ -254,6 +254,8 @@ rm -rf \
     "$HOME/.config/xfce-first-run.sh" \
     "$HOME/.config/autostart/xfce-first-run.desktop" \
     "$HOME/.config/autostart/xfce4-power-manager.desktop" \
+    "$TERMUX_PREFIX/bin/droiddesk-xfce4" \
+    "$TERMUX_PREFIX/etc/chromium/droiddesk-xfce4.conf" \
     "$HOME/.config/fontconfig/conf.d/60-droiddesk-monospace.conf" \
     2>/dev/null || true
 
@@ -286,8 +288,13 @@ if [ -f "$HOME/.config/mimeapps.list" ]; then
     fi
 fi
 
+# XFCE4's helpers, hidden menu entries and dark setting
+rm -rf "$HOME/.local/share/droiddesk-xfce4" 2>/dev/null || true
+grep -lsx "X-DroidDesk=hidden" "$HOME/.local/share/applications"/*.desktop 2>/dev/null | while IFS= read -r f; do rm -f "$f"; done
+[ "$(head -1 "$HOME/.config/gtk-3.0/settings.ini" 2>/dev/null)" != "# DroidDesk: dark apps" ] || rm -f "$HOME/.config/gtk-3.0/settings.ini"
+
 # Logs and runtime folders in Termux's temporary folder
-rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/droiddesk-gnome*.log "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
+rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/droiddesk-gnome*.log "$TERMUX_TMP/droiddesk-xfce4.pa" "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
 rm -rf "$TERMUX_TMP"/runtime-[0-9]* 2>/dev/null || true
 
 # Remove DroidDesk-added file manager bookmarks while preserving user bookmarks
@@ -309,7 +316,7 @@ if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
 fi
 
 # Folders that are empty now
-rmdir "$TERMUX_TMP/proot-sys-empty" "$HOME/.config/gtk-3.0" "$HOME/.config/autostart" \
+rmdir "$TERMUX_TMP/proot-sys-empty" "$TERMUX_PREFIX/etc/chromium" "$HOME/.config/gtk-3.0" "$HOME/.config/autostart" \
       "$HOME/.config/fontconfig/conf.d" "$HOME/.config/fontconfig" "$HOME/.local/share/themes" \
       "$HOME/.ssh/agent" 2>/dev/null || true
 
