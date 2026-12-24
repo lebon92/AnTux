@@ -67,9 +67,10 @@ the apps draw with OpenGL through Zink and `mali-panvk`. On Qualcomm Adreno, Mes
 OpenGL and Turnip for Vulkan. They are in `/usr/local/lib/aarch64-linux-gnu`, and Ubuntu's Mesa packages stay as they are. It starts GNOME Shell directly, with a private system bus,
 because `gnome-session` expects systemd.
 
-Four small helpers are inside the setup, and [a script](../scripts/build-gnome-helpers.sh) builds them again from their sources:
+Five small helpers are inside the setup, and [a script](../scripts/build-gnome-helpers.sh) builds them again from their sources:
 [gldirect](gnome-gldirect.c) lets OpenGL apps show their pictures, [gbmheap](gnome-gbmheap.c) gives Chromium the buffers that it
-expects from a Linux graphics device, [aaudio-close](gnome-aaudio-close.c) keeps the sound server from freezing, and [TermuxWindow](TermuxWindow.java) opens the optional small window for the fast CPU cores.
+expects from a Linux graphics device, [aaudio-close](gnome-aaudio-close.c) keeps the sound server from freezing, [steady-refresh](gnome-steady-refresh.c) lets GNOME rest on Adreno phones whose
+screen changes its refresh rate, and [TermuxWindow](TermuxWindow.java) opens the optional small window for the fast CPU cores.
 
 ## If Android ends GNOME
 
@@ -96,6 +97,24 @@ Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 
 **Video in mpv** (1080p at 60 FPS): by default, mpv times pictures by the sound, and 8 to 47% of them stay on the screen for one
 refresh too long or too short. That depends on chance, not on GNOME. For smooth motion, put this line into
 `~/.config/mpv/mpv.conf`: `video-sync=display-resample`. Then it is about 1%.
+
+### Qualcomm Adreno
+
+Galaxy Z Fold 7 (Snapdragon 8 Elite, Adreno 830), Android 17, inner screen 1968x2184 at 120 Hz:
+
+| | Normal | with `fast-cores on` |
+| --- | --- | --- |
+| Start | 4.1 s | |
+| CPU use of GNOME when idle, 100% = one core | 3-4% | |
+| Firefox, scrolling a long page / WebGL 2 | 100 / 114 FPS | 118 / 118 FPS |
+| Chromium, the same page | 120 / 119 FPS | |
+| mpv, 1080p60 full screen, `display-resample`, 60 s | 6 dropped, 31 delayed, 7 mistimed | |
+
+Folding and unfolding while GNOME runs works; each screen keeps its own scale. Folding shows Android's lock screen first.
+Termux:VA 0.1.0 is not used here either. It saves CPU time with VP9 and HEVC (4K60 VP9 in Chromium: 187% instead of 321% of a
+core), but H.264 with B-frames, as in most videos, runs at 2 to 3 pictures per second. Firefox and mpv didn't use it.
+
+### Both
 
 Opening the overview or the app grid can pause for up to 0.12 s. Touch, keyboard, sound, `sudo`, Files, Text Editor,
 Settings and Firefox work.

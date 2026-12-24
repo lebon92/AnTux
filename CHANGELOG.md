@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- GNOME runs on **Qualcomm Adreno** too (tested on Adreno 830). The setup downloads [Mesa for Android containers](https://github.com/lfdevs/mesa-for-android-container), checks it, and stops if it doesn't answer on the GPU: Freedreno draws OpenGL and Turnip draws Vulkan, without Zink. Ubuntu's own packages stay as they are. Devices with a Mali GPU get none of it.
+- GNOME: the screens of phones and foldables have fitting scales, and GNOME follows folding and unfolding.
+- GNOME on Adreno: Chromium puts its pages together on the GPU: 120 instead of 13 frames per second when scrolling, 119 instead of 17 in WebGL.
+
+### Fixed
+- GNOME on phones with a variable refresh rate: each change of the rate made GNOME lay out everything again, so it never rested (33% of a CPU core instead of 5%). A small library ([source](docs/gnome-steady-refresh.c)) prevents it. Adreno only.
+
+---
+
 ## [v2.1.0-alpha.5] - 2026-12-24
 
 Alpha pre-release from `alpha`. It can be installed over `v2.1.0-alpha.4` with GNOME.
