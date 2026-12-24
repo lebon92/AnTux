@@ -2826,6 +2826,9 @@ if [ "${DROIDDESK_GNOME:-}" = 1 ]; then
     if [ "${DROIDDESK_CHROMIUM_GPU:-1}" = 1 ] && [ -s /usr/local/lib/droiddesk/gbmheap.so ] && [ -r /dev/dma_heap/system ] && [ -w /dev/mali0 ]; then
         CHROMIUM_FLAGS="$CHROMIUM_FLAGS --render-node-override=/dev/mali0"
         export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/usr/local/lib/droiddesk/gbmheap.so"
+    elif [ "${DROIDDESK_CHROMIUM_GPU:-1}" = 1 ] && [ "${DROIDDESK_GPU_ACTIVE:-}" = adreno ] && [ -s /usr/local/lib/droiddesk/gbmheap.so ] && [ -r /dev/dma_heap/system ] && [ -w /dev/kgsl-3d0 ]; then
+        CHROMIUM_FLAGS="$CHROMIUM_FLAGS --render-node-override=/dev/kgsl-3d0"
+        export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/usr/local/lib/droiddesk/gbmheap.so"
     fi
 fi
 E
