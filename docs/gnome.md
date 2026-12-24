@@ -30,7 +30,7 @@ droiddesk-gnome doctor     # checks GPU, idle CPU use, sound, fast CPU cores and
 droiddesk-gnome sound      # no sound any more: starts the sound server again, GNOME stays open
 droiddesk-gnome shell      # terminal in GNOME's Ubuntu
 GNOME_SCALE=1.33 droiddesk-gnome start   # 1, 1.33, 2 or 2.67; remembered for this screen size
-droiddesk-gnome fast-cores off           # no small Termux window; GNOME runs at half the speed
+droiddesk-gnome fast-cores on            # faster Firefox and program starts, with a small Termux window in the corner
 droiddesk-gnome software on              # show Software again
 ```
 
@@ -61,7 +61,7 @@ because `gnome-session` expects systemd.
 
 Four small helpers are inside the setup, and [a script](../scripts/build-gnome-helpers.sh) builds them again from their sources:
 [gldirect](gnome-gldirect.c) lets OpenGL apps show their pictures, [gbmheap](gnome-gbmheap.c) gives Chromium the buffers that it
-expects from a Linux graphics device, [aaudio-close](gnome-aaudio-close.c) keeps the sound server from freezing, and [TermuxWindow](TermuxWindow.java) opens the small window for the fast CPU cores.
+expects from a Linux graphics device, [aaudio-close](gnome-aaudio-close.c) keeps the sound server from freezing, and [TermuxWindow](TermuxWindow.java) opens the optional small window for the fast CPU cores.
 
 ## If Android ends GNOME
 
@@ -82,8 +82,8 @@ Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 
 | --- | --- | --- |
 | Frames per second (overview, app grid, moving a window) | 100-119 | 14-22 (idle) |
 | CPU use of GNOME when idle, 100% = one core | 4% | not measured |
-| Firefox, scrolling a long page / WebGL 2 | 68 / 70 FPS | 28 / 33 FPS before `v2.1.0-alpha.3` |
-| Chromium, the same page | 94 / 107 FPS | 20 / 26 FPS before `v2.1.0-alpha.4` |
+| Firefox, scrolling a long page / WebGL 2 | 31 / 69 FPS; 65 / 67 FPS with `fast-cores on` | 28 / 33 FPS before `v2.1.0-alpha.3` |
+| Chromium, the same page | 114 / 110 FPS | 20 / 26 FPS before `v2.1.0-alpha.4` |
 
 **Video in mpv** (1080p at 60 FPS): by default, mpv times pictures by the sound, and 8 to 47% of them stay on the screen for one
 refresh too long or too short. That depends on chance, not on GNOME. For smooth motion, put this line into
@@ -112,7 +112,8 @@ swap modes, `mesa_glthread` and full shader precision made no difference.
 
 ## Known limits
 
-- A small Termux window stays in the bottom-right corner. Without it, Android moves GNOME to the slow CPU cores.
+- Android gives GNOME only the four slow CPU cores, because Termux itself is not visible. Chromium and WebGL run on the GPU and are as fast as before. Firefox scrolls at about half the speed, and programs take longer to start. `droiddesk-gnome fast-cores on` changes that with a small Termux window, which must stay open.
+- Firefox runs without two shortcuts of the graphics driver (`ZINK_DEBUG=norp,sync`): with them, text was missing and coloured blocks flashed. That costs up to a fifth of its scrolling speed on the slow CPU cores, and nothing on the fast ones.
 - Videos are decoded on the CPU, which this chip does 40 times faster than needed for 1080p. Hardware decoding through Termux:VA 0.1.0 is not useful here: H.264 stops after 3 pictures, VP9 reaches 15 FPS.
 - LibreOffice runs on Wayland and draws on the CPU, as its GTK version does on every PC.
 - X11 apps run through Xwayland without the GPU.

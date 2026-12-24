@@ -2633,7 +2633,8 @@ QUIET=()
 # with one change that lets it rest (https://github.com/lfdevs/mutter/pull/5). Only GNOME's own session sees these files:
 # the installed packages stay as they are, and after an update of them this build is no longer used.
 # Android lets apps use the fast CPU cores only while they are visible. GNOME belongs to Termux, so behind the Anland app it
-# would run on the slow cores alone, at half the speed. A small Termux window in the corner of the screen prevents that.
+# runs on the slow cores alone. The GPU does most of the drawing, so that is fine for many things; Firefox scrolls at about half
+# the speed. A small Termux window in the corner prevents that, but only for those who ask for it: droiddesk-gnome fast-cores on
 # The helper's source is docs/TermuxWindow.java. Without numbers it opens Termux full screen again.
 window_helper() {
     local dex="$ROOT/usr/local/share/droiddesk/window.dex"
@@ -2641,7 +2642,7 @@ window_helper() {
     ( unset LD_LIBRARY_PATH LD_PRELOAD; CLASSPATH="$dex" timeout 10 /system/bin/app_process / TermuxWindow "$@" ) </dev/null 2>/dev/null
 }
 termux_window() {
-    [ ! -e "$ROOT/usr/local/share/droiddesk/fast-cores-off" ] && window_helper "$@" | grep -q '^result [0-9]'
+    [ -e "$ROOT/usr/local/share/droiddesk/fast-cores-on" ] && window_helper "$@" | grep -q '^result [0-9]'
 }
 fast_window() { ( termux_window 2955 1843 3335 2183 && sleep 0.3 && am start --user 0 -n "$APP/.MainActivity" ) >/dev/null 2>&1; }
 write_termux_window() {
@@ -2731,6 +2732,14 @@ write_guest_files() {
     rm -f "$ROOT/usr/local/bin/xdg-open"  # that one opens links in XFCE4's Firefox; GNOME has its own
     # Firefox doesn't recognise this GPU by itself
     printf 'pref("webgl.force-enabled", true);\npref("gfx.webrender.all", true);\n' > "$ROOT/usr/lib/firefox/defaults/pref/droiddesk.js"
+    # Zink (OpenGL on the Vulkan driver) leaves out steps that Firefox's pictures need: text was missing in parts of a page, and
+    # white and coloured blocks flashed when tabs opened. norp and sync turn these shortcuts off. Chromium doesn't need it.
+    cat > "$ROOT/usr/local/bin/firefox" << 'E'
+#!/bin/sh
+[ -z "${DROIDDESK_GNOME:-}" ] || export ZINK_DEBUG="${ZINK_DEBUG:-norp,sync}"
+exec /usr/bin/firefox "$@"
+E
+    chmod 755 "$ROOT/usr/local/bin/firefox"
     mkdir -p "$ROOT/usr/local/share/droiddesk" "$ROOT/etc/chromium.d"; : > "$ROOT/usr/local/share/droiddesk/pci-devices"
     # Chromium's sandbox needs kernel features that Android keeps from apps. Only in GNOME: XFCE4 starts it its own way.
     # gbmheap.so stands in for the Linux graphics device that Chromium needs to draw on the GPU. DROIDDESK_CHROMIUM_GPU=0 leaves it out.
@@ -3547,7 +3556,7 @@ do_doctor() {
         if [ "$v" -le 10 ]; then ok "GNOME's CPU use now" "$v% of one core"; else info "GNOME's CPU use now" "$v% of one core. More than 10% is normal only while something moves on the screen"; fi
         v=$(awk '/^Cpus_allowed_list/ {print $2}' "/proc/$p/status")
         if grep -q moderate "/proc/$p/cpuset" 2>/dev/null; then
-            if [ -e "$ROOT/usr/local/share/droiddesk/fast-cores-off" ]; then info "Fast CPU cores" "off, as you chose (CPU $v)"; else no "Fast CPU cores" "not used (CPU $v). Is the small Termux window gone? Fix: droiddesk-gnome fast-cores now"; fi
+            if [ -e "$ROOT/usr/local/share/droiddesk/fast-cores-on" ]; then no "Fast CPU cores" "not used (CPU $v). Is the small Termux window gone? Fix: droiddesk-gnome fast-cores now"; else info "Fast CPU cores" "not used (CPU $v), the normal setting. For more speed, with a small Termux window: droiddesk-gnome fast-cores on"; fi
         else ok "Fast CPU cores" "in use (CPU $v)"; fi
         v=$(guest ubuntu env PULSE_SERVER=127.0.0.1 timeout 4 pactl info 2>/dev/null | sed -n 's/^Default Sink: //p')
         case "$v" in
@@ -3591,9 +3600,9 @@ case "${1:-status}" in
         check_gpu; write_guest_files && echo "[+] Software is $2 when GNOME starts again." ;;
     fast-cores)
         case "${2:-}" in
-            on)  rm -f "$ROOT/usr/local/share/droiddesk/fast-cores-off" ;;
-            off) mkdir -p "$ROOT/usr/local/share/droiddesk"; touch "$ROOT/usr/local/share/droiddesk/fast-cores-off" ;;
-            now) fast_window || die "The window could not be opened. Is it turned off? droiddesk-gnome fast-cores on"
+            on)  mkdir -p "$ROOT/usr/local/share/droiddesk"; touch "$ROOT/usr/local/share/droiddesk/fast-cores-on" ;;
+            off) rm -f "$ROOT/usr/local/share/droiddesk/fast-cores-on" ;;
+            now) fast_window || die "The window could not be opened. Turn it on first: droiddesk-gnome fast-cores on"
                  echo "[+] The small Termux window is open again."; exit 0 ;;
             *)   die "Use: droiddesk-gnome fast-cores on|off|now" ;;
         esac

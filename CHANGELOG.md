@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+- GNOME: the small Termux window no longer opens. Android then uses only the slow CPU cores: Chromium is as fast as before, but Firefox scrolls at about half the speed. `droiddesk-gnome fast-cores on` brings the window back for more speed.
+
+### Fixed
+- GNOME: Firefox flickered. Text was missing in parts of a page, and white and coloured blocks flashed around the tabs and the address bar. Two shortcuts of the graphics driver caused it; Firefox now runs without them.
+
+---
+
 ## [v2.1.0-alpha.4] - 2026-12-24
 
 Alpha pre-release from `alpha`. It can be installed over `v2.1.0-alpha.3` with GNOME.

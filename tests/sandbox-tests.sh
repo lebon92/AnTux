@@ -110,6 +110,10 @@ test_gnome() {
     echo "# mine" > "$root/ubuntu/rootfs/etc/asound.conf"; dg update >/dev/null; same "GNOME: but not over the user's file" "# mine" "$(cat "$root/ubuntu/rootfs/etc/asound.conf")"
     same "GNOME: Settings keeps the pages it can't start without" "sound" "$(for c in wifi wwan sharing wacom sound; do [ ! -e "$g/share/applications/gnome-$c-panel.desktop" ] || printf %s "$c"; done)"
     same "GNOME: Chromium's flags are for GNOME only" "|--no-sandbox" "$(CHROMIUM_FLAGS='' bash -c '. "$1"; printf %s "$CHROMIUM_FLAGS|"; DROIDDESK_GNOME=1; . "$1"; set -- $CHROMIUM_FLAGS; printf %s "$1"' _ "$x")"
+    mkdir -p "$d/ffbin"; printf '#!/bin/sh\necho "${ZINK_DEBUG:-none} $1"\n' > "$d/ffbin/firefox"; chmod +x "$d/ffbin/firefox"; sed "s#/usr/bin/firefox#$d/ffbin/firefox#" "$g/bin/firefox" > "$d/ffbin/start"
+    same "GNOME: Firefox draws without flicker, in GNOME only" "norp,sync a b|none a b|mine a b" "$(DROIDDESK_GNOME=1 sh "$d/ffbin/start" "a b")|$(env -u DROIDDESK_GNOME sh "$d/ffbin/start" "a b")|$(DROIDDESK_GNOME=1 ZINK_DEBUG=mine sh "$d/ffbin/start" "a b")"
+    same "GNOME: the small window is off" "no" "$([ -e "$g/share/droiddesk/fast-cores-on" ] && echo yes || echo no)"
+    dg fast-cores on >/dev/null; same "GNOME: and there for those who want it" "yes" "$([ -e "$g/share/droiddesk/fast-cores-on" ] && echo yes || echo no)"; dg fast-cores off >/dev/null
     has "GNOME: Software is off" "NoDisplay=true" "$(cat "$g/share/applications/org.gnome.Software.desktop")"
     dg software on >/dev/null; same "GNOME: Software on" "no" "$([ -e "$g/share/applications/org.gnome.Software.desktop" ] && echo yes || echo no)"; dg software off >/dev/null
     : > "$d/calls"; dg start >/dev/null; has "GNOME: apps get an empty list of PCI cards" "pci-devices:/proc/bus/pci/devices" "$(cat "$d/calls")"; hasnt "GNOME: Anland's window manager as it is without DroidDesk's build" "libmutter" "$(cat "$d/calls")"
