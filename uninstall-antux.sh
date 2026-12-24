@@ -297,6 +297,7 @@ grep -lsx "X-AnTux=hidden" "$HOME/.local/share/applications"/*.desktop 2>/dev/nu
 # Logs and runtime folders in Termux's temporary folder
 rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/antux-gnome*.log "$TERMUX_TMP/antux-xfce4.pa" "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
 rm -rf "$TERMUX_TMP"/runtime-[0-9]* 2>/dev/null || true
+rm -rf "${TERMUX_TMP:?}/anland" "${TERMUX_TMP:?}/antux-gnome" 2>/dev/null || true
 
 # Remove AnTux-added file manager bookmarks while preserving user bookmarks
 if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
