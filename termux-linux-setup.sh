@@ -26,7 +26,7 @@ set -o pipefail
 
 # ============== CONFIGURATION ==============
 # Release tag without the "v": X.Y.Z-alpha.N, then X.Y.Z-beta.N, then X.Y.Z (stable)
-DROIDDESK_VERSION="2.1.0-alpha.4"
+DROIDDESK_VERSION="2.1.0-alpha.5"
 VERSION_FILE="$HOME/.config/droiddesk-version"
 TOTAL_STEPS=12
 CURRENT_STEP=0
@@ -3262,7 +3262,7 @@ E
 layout="${1:-us}"; variant="${2:-}"; export DROIDDESK_SCALE="${3:-0}"; mark="$HOME/.config/droiddesk-gnome-first-run"
 if [ ! -e "$mark" ]; then
     gsettings set org.gnome.desktop.input-sources sources "[('xkb', '$layout${variant:++$variant}')]"
-    gsettings set org.gnome.shell favorite-apps "['org.gnome.Nautilus.desktop', 'firefox.desktop', 'org.gnome.TextEditor.desktop', 'org.gnome.Settings.desktop']"
+    gsettings set org.gnome.shell favorite-apps "['org.gnome.Nautilus.desktop', 'chromium.desktop', 'firefox.desktop', 'org.gnome.TextEditor.desktop', 'org.gnome.Settings.desktop']"
     gsettings set org.gnome.desktop.session idle-delay 0
     gsettings set org.gnome.desktop.lockdown disable-lock-screen true
     gsettings set org.freedesktop.Tracker3.Miner.Files index-recursive-directories "[]" 2>/dev/null
@@ -3394,14 +3394,26 @@ apt-get "${O[@]}" install -y --no-install-recommends \
 cd "$(dirname "$0")"
 apt-get "${O[@]}" install -y --allow-downgrades ./libmutter-18-0_*.deb ./mutter-common_*.deb ./mutter-common-bin_*.deb ./gir1.2-mutter-18_*.deb ./xwayland.deb
 apt-mark hold libmutter-18-0 mutter-common mutter-common-bin gir1.2-mutter-18 xwayland
+# Ubuntu has Chromium only as a Snap. xtradeb, an unofficial source, has a normal package; the pins keep everything else of
+# that source out. GNOME works without Chromium, so a problem with that source doesn't stop the installation.
+chromium_source() {
+    local key=5301FA4FD93244FBC6F6149982BB6851C64F6880 ring=/etc/apt/keyrings/xtradeb.asc
+    curl -4 -fsSL --retry 3 "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x$key" -o "$ring.new" &&
+        GNUPGHOME=$(mktemp -d) gpg --show-keys --with-colons "$ring.new" | grep -q ":$key:" && mv -f "$ring.new" "$ring" || return 1
+    printf 'Package: *\nPin: release o=LP-PPA-xtradeb-apps\nPin-Priority: -1\n\nPackage: chromium chromium-common chromium-l10n chromium-sandbox\nPin: release o=LP-PPA-xtradeb-apps\nPin-Priority: 700\n' > /etc/apt/preferences.d/xtradeb
+    echo "deb [signed-by=$ring] https://ppa.launchpadcontent.net/xtradeb/apps/ubuntu resolute main" > /etc/apt/sources.list.d/xtradeb.list
+}
+{ chromium_source && apt-get "${O[@]}" update && apt-get "${O[@]}" install -y --no-install-recommends chromium fonts-liberation; } || echo "Chromium was not installed"
+rm -f /etc/apt/keyrings/xtradeb.asc.new
 id ubuntu >/dev/null 2>&1 || useradd -m -s /bin/bash ubuntu
 echo 'ubuntu ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/droiddesk; chmod 0440 /etc/sudoers.d/droiddesk
 ln -sf "/usr/share/zoneinfo/${1:-UTC}" /etc/localtime
 apt-get clean
 E
-    echo "[*] GNOME, Firefox and Ubuntu's look (about 5 minutes)..."
+    echo "[*] GNOME, Firefox, Chromium and Ubuntu's look (about 6 minutes)..."
     guest root bash /tmp/droiddesk-gnome-setup/guest.sh "$(getprop persist.sys.timezone 2>/dev/null)" >> "$ILOG" 2>&1 || { tail -5 "$ILOG" >&2; die "The installation in Ubuntu failed. Log: $ILOG"; }
     rm -rf "$w"
+    [ -e "$ROOT/usr/bin/chromium" ] || echo "[!] Chromium could not be installed. GNOME works without it. Try again later with: droiddesk-gnome install"
     write_guest_files || die "Could not copy the Mali GPU driver."
     install_quiet_build
     echo "[+] GNOME is installed. Start it with: droiddesk-gnome start"

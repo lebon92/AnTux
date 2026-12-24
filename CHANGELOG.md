@@ -6,7 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased]
+## [v2.1.0-alpha.5] - 2026-12-24
+
+Alpha pre-release from `alpha`. It can be installed over `v2.1.0-alpha.4` with GNOME.
+
+### Added
+- GNOME: Chromium is installed too, and in the dock of new installs, with the GPU for its pages and WebGL. Ubuntu has it only as a Snap, which can't run in PRoot, so it comes from [xtradeb](https://launchpad.net/~xtradeb/+archive/ubuntu/apps), an unofficial source. The setup checks its key and takes nothing but Chromium from it.
 
 ### Changed
 - GNOME: the small Termux window no longer opens. Android then uses only the slow CPU cores: Chromium is as fast as before, but Firefox scrolls at about half the speed. `droiddesk-gnome fast-cores on` brings the window back for more speed.
@@ -430,6 +435,7 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v2.1.0-alpha.5]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.4...v2.1.0-alpha.5
 [v2.1.0-alpha.4]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.3...v2.1.0-alpha.4
 [v2.1.0-alpha.3]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.2...v2.1.0-alpha.3
 [v2.1.0-alpha.2]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.1...v2.1.0-alpha.2

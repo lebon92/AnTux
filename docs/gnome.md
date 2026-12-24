@@ -6,10 +6,13 @@ GNOME is usable every day. XFCE4 stays the recommended desktop.
 An install has one desktop and one Ubuntu. To change from one to the other, run `bash ~/uninstall-droiddesk.sh`, then the
 setup again. (`v2.1.0-alpha.1` installed both, with a second Ubuntu for GNOME.)
 
+GNOME is a full Ubuntu desktop: it runs inside Ubuntu, in PRoot, and all its apps come from `apt`. XFCE4 runs directly in
+Termux. [The README](../README.md#xfce4-or-gnome-where-do-the-apps-come-from) compares the two.
+
 ## What you need
 
 - A MediaTek device with an ARM Mali GPU and the Mali GPU driver enabled (`mali-panvk status` in Ubuntu). Not Mali-G615.
-- 4 GB of free space during the installation. GNOME uses about 2 GB afterwards.
+- 4 GB of free space during the installation. GNOME uses about 2.3 GB afterwards.
 - The **Anland Termux** app, from <https://github.com/lfdevs/anland-termux/releases/tag/5.13.5>:
   - Termux from F-Droid: `AnlandTermux-5.13.5-compatible.apk`
   - Termux from GitHub: `AnlandTermux-5.13.5.apk`
@@ -36,7 +39,8 @@ droiddesk-gnome software on              # show Software again
 
 Install and remove apps with `sudo apt install <package>` in **Ubuntu Terminal**, or in **Software** once it is on; they
 appear in GNOME's app list. Update everything with `sudo apt update && sudo apt upgrade`: Software can't do that in PRoot.
-Snap packages don't work without systemd, so Firefox comes from Mozilla's repository.
+Snap packages don't work without systemd, so Firefox comes from Mozilla's repository and Chromium from
+[xtradeb](https://launchpad.net/~xtradeb/+archive/ubuntu/apps), an unofficial one that may only supply Chromium here. To do without: `sudo apt remove chromium`.
 
 The dock has two terminals: **Termux Terminal** (Termux itself) and **Ubuntu Terminal** (GNOME's Ubuntu, in PRoot). **Files**
 has shortcuts to Android's storage and system folder, to Termux and to Ubuntu's root folder. A shortcut you remove is not added again. Android Storage appears after `termux-setup-storage`

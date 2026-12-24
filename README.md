@@ -12,7 +12,7 @@ This fork enhances upstream [DroidDesk](https://github.com/orailnoor/DroidDesk) 
 |---|---|---|
 | **Stable** | `1.3.1-lebon92.9` | Everyday use. Best choice if you are not sure. |
 | **Beta** | `2.0.0-beta.1` | The next stable version, on XFCE4. On MediaTek devices the whole desktop runs on the Mali GPU. It can still have bugs. |
-| **Alpha** | `2.1.0-alpha.4` | Trying Ubuntu's GNOME desktop instead of XFCE4, on MediaTek devices. Expect bugs. See [docs/gnome.md](docs/gnome.md). |
+| **Alpha** | `2.1.0-alpha.5` | Trying Ubuntu's GNOME desktop instead of XFCE4, on MediaTek devices. Expect bugs. See [docs/gnome.md](docs/gnome.md). |
 
 **Stable**, in Termux:
 
@@ -31,13 +31,27 @@ bash setup.sh
 **Alpha**, in Termux (choose 2 for GNOME):
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.4/termux-linux-setup.sh -o setup.sh
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.5/termux-linux-setup.sh -o setup.sh
 bash setup.sh
 ```
 
 To update, use the command of the version you have. On MediaTek devices, running Stable over a Beta turns the CPU desktop back on. New here? Follow the [installation steps](#installation) first.
 
 Versions go from `2.0.0-alpha.N` to `2.0.0-beta.N`, then to the stable `2.0.0`.
+
+---
+
+## XFCE4 or GNOME: where do the apps come from?
+
+| | XFCE4 | GNOME (alpha) |
+|---|---|---|
+| **The desktop runs in** | Termux, directly on Android | Ubuntu, in PRoot |
+| **Install apps with** | `pkg install` in Termux, or `apt install` in Ubuntu | `sudo apt install` in Ubuntu Terminal |
+| **Best for** | Speed and low memory use | A complete Ubuntu desktop |
+
+- **XFCE4:** apps from Termux should be the fastest, because they run without PRoot. XFCE4 itself is so light that apps with a window from Ubuntu's `apt` run well too, and they appear in the same menu. On Snapdragon devices, Ubuntu apps draw on the CPU.
+- **GNOME:** this is a full Ubuntu desktop, so all its apps come from `apt`. Apps installed in Termux don't appear in its app list. GNOME 50 needs Wayland, and the version that can show its picture on Android is made for Ubuntu, so it can't run directly in Termux.
+- **PRoot** lets Ubuntu run without root. It costs some CPU time, but on MediaTek devices with a supported Mali GPU, Ubuntu apps still use the GPU directly.
 
 ---
 
