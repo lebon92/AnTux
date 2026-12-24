@@ -6,13 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased]
+## [v2.1.0-alpha.4] - 2026-12-24
+
+Alpha pre-release from `alpha`. It can be installed over `v2.1.0-alpha.3` with GNOME.
 
 ### Added
 - GNOME: Chromium puts its pages together on the GPU: 94 instead of 19 frames per second when scrolling, 107 instead of 25 in WebGL. A small library ([source](docs/gnome-gbmheap.c)) stands in for the Linux graphics device that Android doesn't have. `DROIDDESK_CHROMIUM_GPU=0 chromium` starts without it.
 - GNOME: `droiddesk-gnome doctor` checks the GPU, idle CPU use, sound, fast CPU cores, the held packages and Anland's accessibility service. It changes nothing.
 - GNOME: `droiddesk-gnome restart`, `droiddesk-gnome sound` (starts the sound server again, GNOME stays open) and `droiddesk-gnome fast-cores now`.
-- GNOME: Firefox plays H.264 and AAC, and programs that use ALSA have sound. New installs get the package for it; on an existing one: `sudo apt install libasound2-plugins`, then `droiddesk-gnome update`.
+- GNOME: Firefox plays H.264 and AAC, and programs that use ALSA have sound. The setup installs the package for it.
 - `scripts/build-gnome-helpers.sh` builds the libraries and the window helper inside the setup from their sources and compares them.
 
 ### Changed
@@ -418,6 +420,8 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v2.1.0-alpha.4]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.3...v2.1.0-alpha.4
+[v2.1.0-alpha.3]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.2...v2.1.0-alpha.3
 [v2.1.0-alpha.2]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.1...v2.1.0-alpha.2
 [v2.1.0-alpha.1]: https://github.com/lebon92/DroidDesk/compare/v2.0.0-beta.1...v2.1.0-alpha.1
 [v2.0.0-beta.1]: https://github.com/lebon92/DroidDesk/compare/v2.0.0-alpha.3...v2.0.0-beta.1

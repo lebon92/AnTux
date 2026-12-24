@@ -81,9 +81,9 @@ Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 
 | | Mali GPU | CPU only |
 | --- | --- | --- |
 | Frames per second (overview, app grid, moving a window) | 100-119 | 14-22 (idle) |
-| CPU use of GNOME when idle, 100% = one core | 7% | not measured |
+| CPU use of GNOME when idle, 100% = one core | 4% | not measured |
 | Firefox, scrolling a long page / WebGL 2 | 68 / 70 FPS | 28 / 33 FPS before `v2.1.0-alpha.3` |
-| Chromium, the same page | 94 / 107 FPS | 20 / 26 FPS before its GPU helper |
+| Chromium, the same page | 94 / 107 FPS | 20 / 26 FPS before `v2.1.0-alpha.4` |
 
 **Video in mpv** (1080p at 60 FPS): by default, mpv times pictures by the sound, and 8 to 47% of them stay on the screen for one
 refresh too long or too short. That depends on chance, not on GNOME. For smooth motion, put this line into
@@ -124,4 +124,4 @@ swap modes, `mesa_glthread` and full shader precision made no difference.
 - Closing Termux in the recent-apps list also ends GNOME, without saving.
 - If the Anland app shows "Not connected", stop GNOME, close the app and start again.
 - External monitors were tested with simulated screens only (1080p, 1440p, 4K).
-- Not tested: long sessions, sleep, other devices.
+- The longest test took 15 minutes, with many apps open. Not tested: longer sessions, sleep, other devices.
