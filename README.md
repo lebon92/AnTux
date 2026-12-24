@@ -12,7 +12,7 @@ This fork enhances upstream [DroidDesk](https://github.com/orailnoor/DroidDesk) 
 |---|---|---|
 | **Stable** | `1.3.1-lebon92.9` | Everyday use. Best choice if you are not sure. |
 | **Beta** | `2.0.0-beta.1` | The next stable version, on XFCE4. On MediaTek devices the whole desktop runs on the Mali GPU. It can still have bugs. |
-| **Alpha** | `2.1.0-alpha.7` | Trying Ubuntu's GNOME desktop instead of XFCE4, on MediaTek (Mali) and Snapdragon (Adreno) devices, and a faster XFCE4 on MediaTek. Expect bugs. See [docs/gnome.md](docs/gnome.md) and [docs/xfce4.md](docs/xfce4.md). |
+| **Alpha** | `2.1.0-alpha.8` | Trying Ubuntu's GNOME desktop instead of XFCE4, on MediaTek (Mali) and Snapdragon (Adreno) devices, and a faster XFCE4 on both. Expect bugs. See [docs/gnome.md](docs/gnome.md) and [docs/xfce4.md](docs/xfce4.md). |
 
 **Stable**, in Termux:
 
@@ -31,7 +31,7 @@ bash setup.sh
 **Alpha**, in Termux (choose 1 for XFCE4, 2 for GNOME):
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.7/termux-linux-setup.sh -o setup.sh
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.8/termux-linux-setup.sh -o setup.sh
 bash setup.sh
 ```
 

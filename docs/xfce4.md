@@ -54,7 +54,7 @@ Measured on a Galaxy Z Fold 7 (Snapdragon 8 Elite, Adreno 830), inner screen. Al
   glmark2: 573, instead of 236 with Freedreno's own OpenGL and 82 with the CPU.
 - `ZINK_DEBUG=norp,sync` is not needed: Firefox and Chromium draw everything without it.
 
-| Galaxy Z Fold 7, inner screen, 120 Hz | `v2.1.0-alpha.7` | now |
+| Galaxy Z Fold 7, inner screen, 120 Hz | `v2.1.0-alpha.7` | `v2.1.0-alpha.8` |
 | --- | --- | --- |
 | Start | 4.2 s | 4.6 s |
 | CPU use when idle, 100% = one core | 4.4% | 4.3% |

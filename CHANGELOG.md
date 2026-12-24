@@ -6,9 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased]
+## [v2.1.0-alpha.8] - 2026-12-24
 
-About XFCE4 on Qualcomm Adreno, tested on a Galaxy Z Fold 7 (Adreno 830). Nothing changes in GNOME, or for XFCE4 on Mali GPUs except `Super+R`.
+Alpha pre-release from `alpha`, about XFCE4 on Qualcomm Adreno, tested on a Galaxy Z Fold 7 (Adreno 830). It can be installed over the 2.0.0 versions with XFCE4 and over `v2.1.0-alpha.7` with either desktop. Nothing changes in GNOME, or for XFCE4 on Mali GPUs except `Super+R` and `Alt+F2`.
 
 ### Added
 - XFCE4 on Qualcomm Adreno: apps from Ubuntu use the GPU instead of software rendering (glmark2: 573 instead of 82). The setup downloads the Adreno driver that GNOME already uses (13 MB), checks it, and takes it out again if it doesn't answer. Ubuntu 26.04 only.
