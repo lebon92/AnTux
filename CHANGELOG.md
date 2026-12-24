@@ -6,14 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased]
+## [v2.1.0-alpha.7] - 2026-12-24
+
+Alpha pre-release from `alpha`, about XFCE4. It can be installed over the 2.0.0 versions with XFCE4 and over `v2.1.0-alpha.6` with either desktop; nothing changes in GNOME.
 
 ### Added
 - XFCE4: the `droiddesk-xfce4` command: `start`, `stop`, `restart`, `doctor` (checks GPU, window manager, idle CPU use, sound, CPU cores and clipboard; changes nothing), `sound`, `full-screen on` for a real keyboard, `screen smooth` for 60 FPS video on the whole tablet screen, and `fast-cores on` for faster program starts with a small Termux window. See [docs/xfce4.md](docs/xfce4.md).
 - XFCE4: settings for Termux's Chromium (`pkg install chromium`): Vulkan on the Mali GPU, and no question for a "keyring" password that blocked the first page.
 
 ### Changed
-- XFCE4 on Mali GPUs: Firefox, Chromium, mpv and other Termux apps hand their pictures to Termux:X11 in Android buffers. A 60 FPS video on the whole 2960x1848 screen shows 60 instead of 45 pictures per second, Chromium scrolls at 117 instead of 82, and the X server needs about half the CPU. Needs the driver built with the new [patch](patches/mali-panvk/0003-termux-x11-hardware-buffers.patch); the setup still installs the one before.
+- XFCE4 on Mali GPUs: Firefox, Chromium, mpv and other Termux apps hand their pictures to Termux:X11 in Android buffers. A 60 FPS video on the whole 2960x1848 screen shows 60 instead of 45 pictures per second, Chromium scrolls at 117 instead of 82, and the X server needs about half the CPU. The driver has a new [patch](patches/mali-panvk/0003-termux-x11-hardware-buffers.patch) for it, and the setup updates it. `DROIDDESK_WSI_AHB=0` turns it off. Apps from Ubuntu can't use it.
 - XFCE4 on Mali GPUs: the window manager's compositor is off. Moving a window takes about a quarter less CPU and browsers are a little faster. Transparency and shadows are gone; Settings > Window Manager Tweaks brings them back.
 - XFCE4: one panel instead of two. The second one covered the close button of maximized windows; its starters for terminal, files and browser are next to the menu now. A layout of your own is not changed.
 - XFCE4: sound goes to Android's current output (AAudio, 48 kHz) instead of the old one (OpenSL ES), with the same protection against freezing as in GNOME.
@@ -471,6 +473,7 @@ Alpha pre-release from the `alpha/mali-panvk` branch. Tested on one device: Gala
 
 - Upstream base release from [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk).
 
+[v2.1.0-alpha.7]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.6...v2.1.0-alpha.7
 [v2.1.0-alpha.6]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.5...v2.1.0-alpha.6
 [v2.1.0-alpha.5]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.4...v2.1.0-alpha.5
 [v2.1.0-alpha.4]: https://github.com/lebon92/DroidDesk/compare/v2.1.0-alpha.3...v2.1.0-alpha.4

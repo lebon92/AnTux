@@ -37,11 +37,9 @@ accessibility service: Termux:X11's preferences > Keyboard.
 
 ## Known limits
 
-- **Video on the whole screen.** Termux:X11 copies a program's pictures with the CPU, unless they are in Android buffers.
-  Termux's own apps use those with a driver that has
-  [patch 0003](../patches/mali-panvk/0003-termux-x11-hardware-buffers.patch): 60 pictures per second for a 60 FPS video on
-  the whole 2960x1848 screen. Apps from Ubuntu can't, and get about 45 there; `screen smooth` helps. Windows up to about
-  1920x1200 are smooth in any case. `droiddesk-xfce4 doctor` says what the installed driver does.
+- **Video on the whole screen:** Termux's own apps show 60 pictures per second for a 60 FPS video on the whole 2960x1848 screen, since
+  `v2.1.0-alpha.7`. Apps from Ubuntu show about 45 there, because Termux:X11 has to copy their pictures with the CPU;
+  `screen smooth` helps. Windows up to about 1920x1200 are smooth in any case.
 - mpv's own counters can be wrong here: with `vulkan-swap-mode=mailbox` it reports no dropped pictures, but fewer reach the screen (25).
 - While another app is in front, Android gives XFCE4 only the slow CPU cores. Scrolling and video don't suffer; opening
   programs takes about twice as long. See `fast-cores`.

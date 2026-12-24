@@ -26,7 +26,7 @@ set -o pipefail
 
 # ============== CONFIGURATION ==============
 # Release tag without the "v": X.Y.Z-alpha.N, then X.Y.Z-beta.N, then X.Y.Z (stable)
-DROIDDESK_VERSION="2.1.0-alpha.6"
+DROIDDESK_VERSION="2.1.0-alpha.7"
 VERSION_FILE="$HOME/.config/droiddesk-version"
 TOTAL_STEPS=12
 CURRENT_STEP=0
@@ -779,13 +779,13 @@ write_termux_panvk() {
 set -u
 umask 022
 
-DRIVER_REV="1"
-RELEASE="v1.3.1-lebon92.10-alpha.1"
+DRIVER_REV="2"
+RELEASE="v2.1.0-alpha.7"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
-ZIP_NAME="mali-panvk-termux-27.0.0-devel-f434375-droiddesk.zip"
+ZIP_NAME="mali-panvk-termux-27.0.0-devel-f434375-droiddesk-r2.zip"
 ZIP_URL="${DROIDDESK_TERMUX_PANVK_URL:-https://github.com/lebon92/DroidDesk/releases/download/${RELEASE}/${ZIP_NAME}}"
-ZIP_SHA256="fdc748d821bc576d622f05dd1927a5669473a79498d4aab83811d413d6b683b9"
-DRIVER_SHA256="d928816af2cd82042c3be9c8b48a2b7d4b9097774be1375a28d02a11282c467c"
+ZIP_SHA256="ee5cab03ef1ce5b7b77fd713ff30321ed9521e63074dabead338a7a5faf58be4"
+DRIVER_SHA256="790d44e8c8e511016b12e1237c28089dff05bbc7db9ab41b492f0fe38d9c89af"
 
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 DIR="${DROIDDESK_TERMUX_PANVK_DIR:-$PREFIX/opt/droiddesk-mali-panvk}"

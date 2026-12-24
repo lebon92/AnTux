@@ -12,7 +12,7 @@ MC12), Android 17, Termux 0.118.3, Termux Mesa 26.3.3, Termux:X11 at 120 Hz.
 | | MediaTek Mali | Qualcomm Adreno |
 | --- | --- | --- |
 | Desktop session and Termux apps | mali-panvk + Zink | Turnip + Zink |
-| Window compositing | on | on |
+| Window compositing | off since `v2.1.0-alpha.7`, see [xfce4.md](xfce4.md) | on |
 | Firefox pages | GPU (`MOZ_WEBRENDER=1`) | Firefox decides |
 | Ubuntu (`[P]`) apps | mali-panvk for Ubuntu | software rendering |
 
@@ -63,7 +63,7 @@ To go back to the stable release, run its setup script. It restores the CPU desk
 
 | Question | Answer |
 | --- | --- |
-| Can PanVK be built for Bionic with X11 presentation? | Yes. Upstream v1.7.0 plus patches `0001` and `0002` builds on the tablet with Termux's Clang 21. |
+| Can PanVK be built for Bionic with X11 presentation? | Yes. Upstream v1.7.0 plus patches `0001` to `0003` builds on the tablet with Termux's Clang 21. |
 | Can Termux's own Mesa use it for OpenGL? | Yes. Termux Mesa already ships Zink with GLX and EGL. It reports OpenGL 4.6 and OpenGL ES 3.2. |
 | Does the default Vulkan loader work? | No. `vulkan-loader-android` points to Android's own `libvulkan.so`, which ignores `VK_DRIVER_FILES`. |
 | Can the Khronos loader be installed instead? | Yes. `vulkan-loader-generic` replaces `vulkan-loader-android`, which changes Vulkan for all of Termux. |
