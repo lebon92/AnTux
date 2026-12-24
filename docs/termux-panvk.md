@@ -12,7 +12,7 @@ MC12), Android 17, Termux 0.118.3, Termux Mesa 26.3.3, Termux:X11 at 120 Hz.
 | | MediaTek Mali | Qualcomm Adreno |
 | --- | --- | --- |
 | Desktop session and Termux apps | mali-panvk + Zink | Turnip + Zink |
-| Window compositing | off since `v2.1.0-alpha.7`, see [xfce4.md](xfce4.md) | on |
+| Window compositing | off since `v2.1.0-alpha.7`, see [xfce4.md](xfce4.md) | off since the version after `v2.1.0-alpha.7` |
 | Firefox pages | GPU (`MOZ_WEBRENDER=1`) | Firefox decides |
 | Ubuntu (`[P]`) apps | mali-panvk for Ubuntu | software rendering |
 

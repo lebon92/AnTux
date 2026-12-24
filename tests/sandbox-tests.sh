@@ -74,6 +74,42 @@ test_xfce_tool() {
     # Chromium: Vulkan only without the compositor
     cr() { printf '#!/bin/bash\necho %s\n' "$1" > "$d/bin/xfconf-query"; chmod +x "$d/bin/xfconf-query"; DROIDDESK_GPU_ACTIVE="$2" PATH="$d/bin:$PATH" sh -c '. "$1"; echo "$CHROMIUM_FLAGS"' _ "$d/usr/etc/chromium/droiddesk-xfce4.conf"; }
     has "Chromium uses Vulkan" "--use-angle=vulkan" "$(cr false panvk)"; hasnt "but not with the compositor" "vulkan" "$(cr true panvk)"; hasnt "and not on other GPUs" "vulkan" "$(cr false software)"
+    # Qualcomm Adreno: gated by its GPU device, and never on a device with a Mali GPU
+    touch "$d/kgsl"
+    cq() { printf '#!/bin/bash\necho %s\n' "$1" > "$d/bin/xfconf-query"; env -u DROIDDESK_GPU_ACTIVE GALLIUM_DRIVER=zink DROIDDESK_KGSL="$d/kgsl" DROIDDESK_MALI_DEV="$d/$2" PATH="$d/bin:$PATH" sh -c '. "$1"; echo "$CHROMIUM_FLAGS"' _ "$d/usr/etc/chromium/droiddesk-xfce4.conf"; }
+    has "Adreno: Chromium uses Vulkan" "--use-angle=vulkan" "$(cq false none)"; hasnt "Adreno: but not with the compositor" "vulkan" "$(cq true none)"; hasnt "a Mali GPU never takes Adreno's settings" "vulkan" "$(cq false kgsl)"
+    # follow-screen: a fake phone that unfolds (1080x2086 -> 1968x1772) and reports 60 Hz until a setting is sent again
+    mkdir -p "$d/home/.config/autostart"; printf 'UI_USER_OVERRIDDEN="false"\n' > "$d/home/.config/xfce-ui-profile.sh"
+    printf '#!/bin/bash\necho a; echo b\n' > "$d/bin/xprop"; printf '#!/bin/bash\n[ "$2" != xfwm4 ] || echo $$\n' > "$d/bin/pgrep"
+    printf '#!/bin/bash\nn=$(cat "%s/n" 2>/dev/null || echo 0); if [ "$n" = 0 ]; then echo 1 > "%s/n"; echo "  1080x2086 119.96*"; elif [ -e "%s/sent" ]; then echo "  1968x1772 119.95*"; else echo "  1968x1772 59.98*"; fi\n' "$d" "$d" "$d" > "$d/bin/xrandr"
+    printf '#!/bin/bash\necho "x11 $*" >> "%s/calls"\n[ "$1" = list ] && echo "\\"adjustResolution\\"=\\"true\\"" || touch "%s/sent"\n' "$d" "$d" > "$d/bin/termux-x11-preference"
+    printf '#!/bin/bash\necho "xfconf $*" >> "%s/calls"\ncase "$*" in *" -s "*) ;; *panel-1/size) cat "%s/size" ;; *panel-1/icon-size) echo 28 ;; *) echo 48 ;; esac\n' "$d" "$d" > "$d/bin/xfconf-query"; chmod +x "$d/bin"/*
+    fo() { rm -f "$d/n" "$d/sent"; : > "$d/calls"; echo "$1" > "$d/size"; DROIDDESK_KGSL="$d/kgsl" DROIDDESK_MALI_DEV="$d/$2" dx follow-screen >/dev/null; cat "$d/calls"; }
+    out=$(fo 44 none); has "Adreno: 120 Hz comes back after unfolding" "x11 adjustResolution:true" "$out"; has "Adreno: the panel grows on the inner screen" "/panels/panel-1/size -s 58" "$out"
+    hasnt "Adreno: a panel size of one's own is kept" "/panels/panel-1/size -s" "$(fo 50 none)"
+    same "Mali: nothing follows the screen" "" "$(fo 44 kgsl)"
+}
+
+# ---- XFCE4 on Qualcomm Adreno: Ubuntu's driver, full-screen video, and nothing of it on a Mali GPU ----
+test_xfce_adreno() {
+    local d="$W/q" lib="$W/q/lib.sh" root f out; mkdir -p "$d/bin" "$d/home" "$d/tmp"; sed '$d' "$SETUP" > "$lib"; touch "$d/kgsl"
+    root="$d/usr/var/lib/proot-distro/containers/ubuntu/rootfs"; mkdir -p "$root/etc" "$d/m/usr/lib/aarch64-linux-gnu/gbm" "$d/usr/bin"; echo 'VERSION_ID="26.04"' > "$root/etc/os-release"
+    for f in libgallium-27.0.0-devel.so libGLX_mesa.so.0.0.0 libEGL_mesa.so.0.0.0 libgbm.so.1.0.0 libvulkan_freedreno.so gbm/dri_gbm.so; do echo x > "$d/m/usr/lib/aarch64-linux-gnu/$f"; done
+    tar -czf "$d/mesa.tgz" -C "$d/m" ./usr
+    printf '#!/bin/bash\necho curl >> "%s/calls"; while [ $# -gt 0 ]; do [ "$1" != -o ] || cp "%s/mesa.tgz" "$2"; shift; done\n' "$d" "$d" > "$d/bin/curl"
+    printf '#!/bin/bash\necho "OpenGL core profile renderer: $(cat "%s/gpu")"\n' "$d" > "$d/bin/proot-distro"; chmod +x "$d/bin"/*
+    ad() { : > "$d/calls"; echo "$1" > "$d/gpu"; HOME="$d/home" TMPDIR="$d/tmp" DROIDDESK_KGSL="$d/kgsl" DROIDDESK_MALI_DEV="$d/$2" PATH="$d/bin:$PATH" bash -c '. "$1"; TERMUX_PREFIX="$2"; GPU_DRIVER="$4"; run_logged() { shift; "$@"; }; [ -z "$3" ] || eval "$(declare -f setup_ubuntu_adreno | sed "s/local sha=[0-9a-f]*/local sha=$3/")"; setup_ubuntu_adreno' _ "$lib" "$d/usr" "$3" "${4:-freedreno}" 2>&1; }
+    local sum lso="$root/usr/local/lib/aarch64-linux-gnu/libvulkan_freedreno.so"; sum=$(sha256sum < "$d/mesa.tgz" | cut -d' ' -f1)
+    ad "Adreno 830" kgsl "$sum" >/dev/null; same "Mali: Ubuntu gets no Adreno driver" "|no" "$(cat "$d/calls")|$([ -e "$lso" ] && echo yes || echo no)"
+    ad "Adreno 830" none "$sum" mali_virgl >/dev/null; same "Mali profile: Ubuntu gets no Adreno driver" "|no" "$(cat "$d/calls")|$([ -e "$lso" ] && echo yes || echo no)"
+    out=$(ad "Adreno 830" none ""); has "Adreno: a wrong download is refused" "could not be installed" "$out"; same "Adreno: and nothing of it is kept" "no" "$([ -e "$lso" ] && echo yes || echo no)"
+    out=$(ad "llvmpipe" none "$sum"); has "Adreno: a driver that doesn't answer is reported" "doesn't work" "$out"; same "Adreno: and taken out again" "no" "$([ -e "$lso" ] && echo yes || echo no)"
+    has "Adreno: Ubuntu's apps get the driver" "apps use the GPU: Adreno 830" "$(ad "Adreno 830" none "$sum")"; same "Adreno: the driver is in /usr/local" "yes" "$([ -e "$lso" ] && echo yes)"
+    ad "Adreno 830" none "$sum" >/dev/null; same "Adreno: no second download" "" "$(cat "$d/calls")"
+    same "XFCE4 and GNOME use the same Adreno driver" "$(sed -n 's/^ADRENO_URL="\(.*\)"/\1/p; s/^ADRENO_SHA=//p' "$SETUP" | tr '\n' ' ')" "$(sed -n '/^setup_ubuntu_adreno/,/^}/{s/^    local url="\(.*\)"/\1/p;s/^    local sha=//p}' "$SETUP" | tr '\n' ' ')"
+    # start-x11.sh: the fix for black flashes is inside the branch for Adreno, after the one for the Mali driver
+    out=$(sed -n '/^elif .*DROIDDESK_GPU_ACTIVE:-}" = "panvk" \]; then/,/^fi/p' "$SETUP")
+    same "the fix for black flashes is for Adreno only" "1 1" "$(grep -c 'MESA_VK_WSI_PRESENT_MODE=fifo' <<< "$out") $(sed -n '/elif .*freedreno.*kgsl-3d0.*mali0/,$p' <<< "$out" | grep -c 'MESA_VK_WSI_PRESENT_MODE=fifo')"
 }
 
 # ---- version shown by the setup, and the question before an older one replaces a newer one ----
@@ -292,7 +328,7 @@ test_mali_panvk() {
     local rev
     for rev in "3 software" "4 panvk" "5 panvk"; do
         echo "${rev% *}" > "$d/drv/revision"
-        same "driver revision ${rev% *}" "${rev#* }" "$(DROIDDESK_PANVK_DIR="$d/drv" bash -c '. "$1"; echo "$DROIDDESK_GPU_ACTIVE"' _ "$d/env.sh")"
+        same "driver revision ${rev% *}" "${rev#* }" "$(DROIDDESK_KGSL="$d/none" DROIDDESK_PANVK_DIR="$d/drv" bash -c '. "$1"; echo "$DROIDDESK_GPU_ACTIVE"' _ "$d/env.sh")"
     done
     unset FAKE_GPU
     # Qualcomm Adreno: Zink only with a Turnip that supports Android's Adreno driver
@@ -301,7 +337,8 @@ test_mali_panvk() {
     adreno() { DROIDDESK_KGSL="$d/kgsl" DROIDDESK_TURNIP="$d/$1" DROIDDESK_PANVK_DIR="$d/none" DROIDDESK_GPU="${2:-}" \
         MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink bash -c '. "$1"; echo "$DROIDDESK_GPU_ACTIVE $GALLIUM_DRIVER ${MESA_LOADER_DRIVER_OVERRIDE:-none}"' _ "$d/env0.sh"; }
     embedded PGPUENV > "$d/env0.sh"
-    same "Adreno, Ubuntu's Turnip" "software llvmpipe none" "$(adreno turnip-ubuntu)"
+    # (not on a phone where DroidDesk has installed the driver in this very Ubuntu)
+    grep -qs /dev/kgsl-3d0 /usr/local/lib/aarch64-linux-gnu/libvulkan_freedreno.so || same "Adreno, Ubuntu's Turnip" "software llvmpipe none" "$(adreno turnip-ubuntu)"
     same "Adreno, Turnip with kgsl" "adreno zink zink" "$(adreno turnip-kgsl)"
     same "Adreno, software requested" "software llvmpipe none" "$(adreno turnip-kgsl software)"
 }
@@ -403,6 +440,7 @@ E
 
 test_desktop
 test_xfce_tool
+test_xfce_adreno
 test_version
 test_gnome
 test_menu_sync

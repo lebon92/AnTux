@@ -718,7 +718,7 @@ step_desktop() {
     install_mesa
     install_pkg_group "XFCE4 Desktop & Core Apps" \
         xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd \
-        xfce4-screenshooter thunar mousepad
+        xfce4-screenshooter xfce4-appfinder thunar mousepad
 }
 
 # ============== STEP 5: GPU DRIVERS ==============
@@ -1810,6 +1810,8 @@ if [ -r "$T/home/.config/linux-gpu.sh" ]; then
   . "$T/home/.config/linux-gpu.sh"
   # As in start-x11.sh: without this, Firefox misses text and buttons on the Mali GPU
   [ "${DROIDDESK_GPU_ACTIVE:-}" != panvk ] || export ZINK_DEBUG="${ZINK_DEBUG:-norp,sync}"
+  # Only the Adreno settings ask for "immediate", which makes full-screen pictures flash black
+  [ -e /dev/mali0 ] || [ "${MESA_VK_WSI_PRESENT_MODE:-}" != immediate ] || export MESA_VK_WSI_PRESENT_MODE=fifo
 else
   export LIBGL_ALWAYS_SOFTWARE=1 MESA_LOADER_DRIVER_OVERRIDE=swrast GALLIUM_DRIVER=llvmpipe MESA_NO_ERROR=1
 fi
@@ -3916,6 +3918,52 @@ fast_window() {
 x11_set() { timeout 10 termux-x11-preference "$@" </dev/null >/dev/null 2>&1 || die "Termux:X11 did not take the setting. Is its app open?"; }
 
 # Settings of the running desktop, as its programs see them
+is_adreno() { [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${DROIDDESK_MALI_DEV:-/dev/mali0}" ]; }
+
+# Phones with a variable refresh rate slow their screen down to 60 Hz while nothing moves. Termux:X11 reads the rate only when
+# it lays out the screen, so after opening or closing a foldable phone it can stay at 60 Hz: Firefox then scrolls at 57 pictures
+# per second instead of 102. Sending one of Termux:X11's settings again, unchanged, makes it read the rate again. The panel and
+# the desktop icons also get the size for the screen in use, unless they have a size of your own.
+screen_now() { DISPLAY=:0 timeout 5 xrandr 2>/dev/null | awk '/\*/ { split($1, a, "x"); print a[1], a[2], int($2 + 0.5); exit }'; }
+follow_rate() {
+    local v _
+    for _ in 1 2 3 4; do
+        read -r _ _ v <<< "$(screen_now)"
+        [ "${v:-120}" -lt 100 ] || return 0
+        v=$(timeout 5 termux-x11-preference list </dev/null 2>/dev/null | sed -n 's/^"adjustResolution"="\(.*\)"$/\1/p')
+        [ -n "$v" ] || return 0
+        timeout 5 termux-x11-preference "adjustResolution:$v" </dev/null >/dev/null 2>&1
+        sleep 0.5
+    done
+}
+fit_size() { # fit_size CHANNEL PROPERTY SMALL LARGE WANTED: changes it only from one of the two sizes to the other
+    local now; now=$(in_session xfconf-query -c "$1" -p "$2")
+    [ "$now" = "$5" ] || { [ "$now" != "$3" ] && [ "$now" != "$4" ]; } || in_session xfconf-query -c "$1" -p "$2" -s "$5"
+}
+follow_size() { # follow_size WIDTH HEIGHT: the limits are those of xfce-first-run.sh
+    local short="$1" large=0
+    [ ! -e "$HOME/.config/autostart/xfce-first-run.desktop" ] || return 0  # the first start sets the sizes itself
+    ! grep -qs '^UI_USER_OVERRIDDEN="true"' "$HOME/.config/xfce-ui-profile.sh" || return 0
+    [ "$2" -ge "$short" ] || short="$2"
+    [ "$short" -lt 1400 ] || large=1
+    fit_size xfce4-panel /panels/panel-1/size 44 58 $((large ? 58 : 44))
+    fit_size xfce4-panel /panels/panel-1/icon-size 28 36 $((large ? 36 : 28))
+    fit_size xfce4-desktop /desktop-icons/icon-size 48 64 $((large ? 64 : 48))
+}
+follow_screen() {
+    local w h last="" _
+    is_adreno && command -v xprop >/dev/null || return 0
+    for _ in $(seq 40); do pgrep -x xfwm4 >/dev/null && break; sleep 0.5; done
+    DISPLAY=:0 xprop -root -spy _NET_DESKTOP_GEOMETRY 2>/dev/null | while read -r _; do
+        sleep 0.7  # Android's animation
+        read -r w h _ <<< "$(screen_now)"
+        [ -n "${h:-}" ] && [ "$w $h" != "$last" ] || continue
+        last="$w $h"; follow_rate; follow_size "$w" "$h"
+        # Android turns the small Termux window into a floating button when the phone opens or closes
+        ! { [ -e "$LIB/fast-cores-on" ] && slow_cores; } || fast_window
+    done
+}
+
 session_env() {
     local p; p=$(pgrep -x xfce4-session | head -1); [ -n "$p" ] || return 1
     tr '\0' '\n' < "/proc/$p/environ" | sed -n "s/^$1=//p" | head -1
@@ -3956,6 +4004,13 @@ do_doctor() {
             else info "Window manager" "compositor on (vblank $t). Off is faster: Settings > Window Manager Tweaks > Compositor"; fi
         fi
 
+        if is_adreno; then
+            if [ "$(session_env MESA_VK_WSI_PRESENT_MODE)" = immediate ]; then no "Full-screen video" "this session started without the fix for black flashes. Fix: droiddesk-xfce4 restart"; else ok "Full-screen video" "fix for black flashes is in place"; fi
+            if [ "$(in_session xfconf-query -c xfwm4 -p /general/use_compositing)" = false ]; then ok "Window manager" "compositor off: the fastest setting, and Chromium can use Vulkan"
+            else info "Window manager" "compositor on. Chromium is a third slower with it. Off: Settings > Window Manager Tweaks > Compositor"; fi
+            if pgrep -f 'droiddesk-xfce4 follow-screen' >/dev/null; then ok "Folding and unfolding" "refresh rate and panel follow the screen"; else info "Folding and unfolding" "not followed: after it, programs can stay at 60 Hz. Fix: droiddesk-xfce4 restart"; fi
+        fi
+
         ticks() { cat /proc/[0-9]*/stat 2>/dev/null | sed 's/.*) //' | awk '{s += $12 + $13} END {print s + 0}'; }
         t=$(ticks); sleep 5; v=$(( ($(ticks) - t) / 5 ))  # 100 ticks per second: percent of one core
         if [ "$v" -le 15 ]; then ok "CPU use of the desktop now" "$v% of one core"; else info "CPU use of the desktop now" "$v% of one core. More than 15% is normal only while a program works"; fi
@@ -3977,6 +4032,7 @@ do_doctor() {
         esac
     fi
     if [ "$(getprop persist.sys.fflag.override.settings_enable_monitor_phantom_procs 2>/dev/null)" = false ]; then ok "Android's limit for child processes" "off"
+    elif is_adreno; then info "Android's limit for child processes" "Termux can't read it here. If XFCE4 ends by itself: Developer options > Disable child process restrictions"  # the setting itself wins over this property
     else no "Android's limit for child processes" "on, it can end XFCE4. Fix: Developer options > Disable child process restrictions"; fi
     info "Super and Alt+Tab" "if they go to Android: Termux:X11's preferences, accessibility service"
     if [ "$bad" = 0 ]; then echo "[+] No problems found."; else echo "[!] $bad problem(s) found."; fi
@@ -4004,6 +4060,7 @@ case "${1:-status}" in
             auto) [ -e "$LIB/fast-cores-on" ] && fast_window ;;  # used by start-x11.sh
             *)   die "Use: droiddesk-xfce4 fast-cores on|off|now" ;;
         esac ;;
+    follow-screen) follow_screen ;;  # used by start-x11.sh
     # Termux:X11 copies the pictures of Ubuntu's apps with the CPU, and with older drivers those of all apps. At 2960x1848
     # that is too slow for a 60 FPS video on the whole screen (43 pictures per second); with two thirds of the pixels in
     # each direction it is smooth, but less sharp.
@@ -4110,8 +4167,47 @@ CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic"
 if [ "${DROIDDESK_GPU_ACTIVE:-}" = panvk ] && [ "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null)" = false ]; then
     CHROMIUM_FLAGS="$CHROMIUM_FLAGS --use-angle=vulkan"
 fi
+# The same on Qualcomm Adreno, whose settings have no DROIDDESK_GPU_ACTIVE: about 50% more pictures per second
+if [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${DROIDDESK_MALI_DEV:-/dev/mali0}" ] && [ "${GALLIUM_DRIVER:-}" = zink ] && [ -z "${DROIDDESK_GPU_ACTIVE:-}" ] && \
+   [ "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null)" = false ]; then
+    CHROMIUM_FLAGS="$CHROMIUM_FLAGS --use-angle=vulkan"
+fi
 E
     echo -e "  ${GREEN}[+]${NC} Created droiddesk-xfce4 command (start, stop, doctor, sound...)"
+}
+
+# XFCE4 on Qualcomm Adreno: a driver for Ubuntu's apps. Ubuntu's own Mesa can't use Android's GPU device, so they were drawn by
+# the CPU (glmark2: 82 instead of 573). It is the build that GNOME uses, in the same place: /usr/local, which Ubuntu searches
+# first. Its packages stay as they are, and gpu-env.sh finds the driver by itself. Never fatal: without it, the CPU draws.
+setup_ubuntu_adreno() {
+    [ "$GPU_DRIVER" = "freedreno" ] && [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${DROIDDESK_MALI_DEV:-/dev/mali0}" ] || return 0
+    local url="https://github.com/lfdevs/mesa-for-android-container/releases/download/mesa-27.0.0-devel-20261129-r2/mesa-for-android-container_27.0.0-devel-20261129-r2_ubuntu_resolute_arm64.tar.gz"
+    local sha=96a1191afa179017579b6e0a6a1be391baf40349f4c455a71cdfd79177d3d367
+    local root="${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs" mark lib work f name
+    [ -d "$root/etc" ] || root="${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}"
+    grep -qs '^VERSION_ID="26.04"' "$root/etc/os-release" || return 0  # built for Ubuntu 26.04
+    mark="$root/usr/local/lib/droiddesk/adreno/build"; lib="$root/usr/local/lib/aarch64-linux-gnu"
+    [ "$(cat "$mark" 2>/dev/null)" != "$sha" ] || { echo -e "  ${GREEN}[+]${NC} ${PROOT_LABEL} apps already have the Adreno driver"; return 0; }
+    work=$(mktemp -d "${TERMUX_TMP}/dd_adreno.XXXXXX") || return 0
+    if run_logged "Downloading the Adreno GPU driver for ${PROOT_LABEL} apps (13 MB)..." curl -4 -fsSL --retry 3 -o "$work/mesa.tar.gz" "$url" && \
+       echo "$sha  $work/mesa.tar.gz" | sha256sum -c --status && tar -xzf "$work/mesa.tar.gz" -C "$work" ./usr/lib/aarch64-linux-gnu; then
+        mkdir -p "$lib/gbm" "${mark%/*}"; name=""
+        for f in libgallium-27.0.0-devel.so libGLX_mesa.so.0.0.0 libEGL_mesa.so.0.0.0 libgbm.so.1.0.0 libvulkan_freedreno.so gbm/dri_gbm.so; do
+            cp -f "$work/usr/lib/aarch64-linux-gnu/$f" "$lib/$f" || name=incomplete
+        done
+        ln -sf libGLX_mesa.so.0.0.0 "$lib/libGLX_mesa.so.0"; ln -sf libEGL_mesa.so.0.0.0 "$lib/libEGL_mesa.so.0"; ln -sf libgbm.so.1.0.0 "$lib/libgbm.so.1"
+        [ -n "$name" ] || name=$(proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash -c 'ldconfig; . /usr/local/lib/droiddesk/gpu-env.sh; EGL_PLATFORM=surfaceless timeout -k 5 40 eglinfo -B 2>/dev/null' </dev/null 2>/dev/null | sed -n 's/.*OpenGL.* renderer[^:]*: //p' | head -1)
+        case "$name" in
+            *Adreno*) echo "$sha" > "$mark"; echo -e "  ${GREEN}[+]${NC} ${PROOT_LABEL} apps use the GPU: ${name}" ;;
+            *)  # take it out again: with a driver that doesn't answer, apps would not start
+                for f in libgallium-27.0.0-devel.so libGLX_mesa.so.0.0.0 libGLX_mesa.so.0 libEGL_mesa.so.0.0.0 libEGL_mesa.so.0 libgbm.so.1.0.0 libgbm.so.1 libvulkan_freedreno.so gbm/dri_gbm.so; do rm -f "${lib:?}/${f:?}"; done
+                proot-distro login "$PROOT_DISTRO" --shared-tmp -- ldconfig </dev/null >/dev/null 2>&1
+                echo -e "  ${YELLOW}[!]${NC} The Adreno driver doesn't work in ${PROOT_LABEL} on this device (${name:-no answer}). ${PROOT_LABEL} apps use software rendering; Termux apps use the GPU." ;;
+        esac
+    else
+        echo -e "  ${YELLOW}[!]${NC} The Adreno driver for ${PROOT_LABEL} could not be installed. ${PROOT_LABEL} apps use software rendering; Termux apps use the GPU. Run the setup again to retry."
+    fi
+    rm -rf "${work:?}"
 }
 
 # ============== STEP 10: LAUNCHERS & GPU HELPERS ==============
@@ -4122,6 +4218,7 @@ step_launchers() {
 
     write_gpu_settings
     write_xfce_tool
+    setup_ubuntu_adreno
 
     EXEC_CMD="dbus-launch --exit-with-session xfce4-session"
     KILL_CMD="pkill -9 xfce4-session 2>/dev/null; pkill -9 xfwm4 2>/dev/null; pkill -9 xfdesktop 2>/dev/null"
@@ -4162,6 +4259,10 @@ elif [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ]; then
     # The driver then draws into Android buffers: Termux:X11 shows those without a copy on the whole screen, and copies
     # them much faster into a window. Only for Termux:X11; drivers without this ignore it. 0 turns it off.
     export DROIDDESK_WSI_AHB="\${DROIDDESK_WSI_AHB:-1}"
+elif [ "\$GPU_DRIVER" = "freedreno" ] && [ -e /dev/kgsl-3d0 ] && [ ! -e /dev/mali0 ]; then
+    # Qualcomm Adreno: linux-gpu.sh asks for "immediate". On the whole screen, Termux:X11 then shows pictures that the GPU has
+    # not finished: about one in ten was partly or completely black in full-screen video. fifo waits for the GPU.
+    export MESA_VK_WSI_PRESENT_MODE=fifo
 fi
 
 export USER="${SETUP_USERNAME}"
@@ -4281,6 +4382,8 @@ fi
 am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
 # Only after 'droiddesk-xfce4 fast-cores on': a small Termux window, which gives XFCE4 the fast CPU cores
 (sleep 3; droiddesk-xfce4 fast-cores auto) >/dev/null 2>&1 &
+# Only on Qualcomm Adreno: keeps 120 Hz and the panel's size right when a foldable phone opens or closes. Ends with Termux:X11
+(sleep 2; droiddesk-xfce4 follow-screen) >/dev/null 2>&1 &
 
 # Sync proot apps into desktop menu (background, non-blocking)
 [ -f ~/proot-menu-sync.sh ] && (bash ~/proot-menu-sync.sh >/dev/null 2>&1 &)
@@ -4932,8 +5035,8 @@ XSEOF
     # ---- Window manager (xfwm4.xml) ----
     # Mali: without the compositor, windows move with less CPU use, browsers are faster, and Chromium can use Vulkan.
     # Every vblank mode but "off" makes window movement uneven (glx: 56 instead of 112 pictures per second).
+    # Qualcomm Adreno: the same, measured on Adreno 830 (xpresent: 49 instead of 117; Chromium 99 instead of 67).
     local use_comp="false"
-    [ "$GPU_DRIVER" = "freedreno" ] && use_comp="true"
 
     cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml << XWEOF
 <?xml version="1.0" encoding="UTF-8"?>

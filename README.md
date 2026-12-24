@@ -49,9 +49,9 @@ Versions go from `2.0.0-alpha.N` to `2.0.0-beta.N`, then to the stable `2.0.0`.
 | **Install apps with** | `pkg install` in Termux, or `apt install` in Ubuntu | `sudo apt install` in Ubuntu Terminal |
 | **Best for** | Speed and low memory use | A complete Ubuntu desktop |
 
-- **XFCE4:** apps from Termux should be the fastest, because they run without PRoot. XFCE4 itself is so light that apps with a window from Ubuntu's `apt` run well too, and they appear in the same menu. With XFCE4 on Snapdragon devices, Ubuntu apps draw on the CPU.
+- **XFCE4:** apps from Termux should be the fastest, because they run without PRoot. XFCE4 itself is so light that apps with a window from Ubuntu's `apt` run well too, and they appear in the same menu.
 - **GNOME:** this is a full Ubuntu desktop, so all its apps come from `apt`. Apps installed in Termux don't appear in its app list. GNOME 50 needs Wayland, and the version that can show its picture on Android is made for Ubuntu, so it can't run directly in Termux.
-- **PRoot** lets Ubuntu run without root. It costs some CPU time, but on MediaTek devices with a supported Mali GPU, Ubuntu apps still use the GPU directly. With GNOME, they also do on Snapdragon devices with an Adreno GPU.
+- **PRoot** lets Ubuntu run without root. It costs some CPU time, but on MediaTek devices with a supported Mali GPU, Ubuntu apps still use the GPU directly. So they do on Snapdragon devices with an Adreno GPU (Ubuntu 26.04).
 
 ---
 
@@ -60,7 +60,7 @@ Versions go from `2.0.0-alpha.N` to `2.0.0-beta.N`, then to the stable `2.0.0`.
 | Device | Form Factor | SoC / GPU | GPU Pipeline | UI Profile |
 |---|---|---|---|---|
 | **Samsung Galaxy Tab S11 Ultra** | 14.6" HiDPI Tablet | MediaTek Dimensity 9400+ / ARM Immortalis-G925 MC12 | Termux desktop: **`mali-panvk` + Zink** · Ubuntu PRoot: **`mali-panvk` Vulkan 1.4 + Zink OpenGL 4.6 + OpenCL 3.0** *(auto-enabled)* | Large Tablet (`144 DPI`, `76 px` bar) |
-| **Samsung Galaxy Z Fold 7** | Foldable Smartphone | Qualcomm Snapdragon 8 Elite / Adreno 830 | Termux: Mesa + Turnip / Zink · Ubuntu PRoot: software rendering; with GNOME (alpha) Freedreno + Turnip | Phone / Compact (`44 px` bar) |
+| **Samsung Galaxy Z Fold 7** | Foldable Smartphone | Qualcomm Snapdragon 8 Elite / Adreno 830 | Termux: Mesa + Turnip / Zink · Ubuntu PRoot: Turnip + Zink; with GNOME (alpha) Freedreno + Turnip | Phone / Compact (`44 px` bar), unfolded `58 px` |
 
 Works on any **ARM64 Android** phone or tablet (including other MediaTek Dimensity / Exynos Mali devices such as the Galaxy Tab S10 Ultra, and Qualcomm Snapdragon / Adreno devices).
 
@@ -71,7 +71,7 @@ Works on any **ARM64 Android** phone or tablet (including other MediaTek Dimensi
 - **XFCE4 desktop:** Lightweight and stable, with DroidDesk's HiDPI scaling and dark theme.
 - **Hardware-Aware GPU Stack:**
   - **ARM Mali (MediaTek / Exynos):** On MediaTek, the desktop and all Termux apps run on the GPU with `mali-panvk` + Mesa Zink ([details](docs/termux-panvk.md)). Other Mali devices use Mesa's software rendering, with `virglrenderer-android` + Google `angle-android` for single apps. Our C-patched **`mali-panvk` Vulkan 1.4 + Mesa Zink OpenGL 4.6 + Rusticl OpenCL 3.0** driver also runs inside Ubuntu PRoot (**auto-enabled by default on MediaTek Mali** with a Mali-G615 safety guard; opt-in on Exynos/other Mali GPUs).
-  - **Qualcomm Adreno (Snapdragon):** Official Termux `mesa` + **`mesa-vulkan-icd-freedreno`** (Turnip + Zink) hardware acceleration for the desktop and Termux apps. Ubuntu's own Turnip package has no support for Android's Adreno driver, so Ubuntu apps use software rendering unless you install a Turnip build that has it (with `/dev/kgsl-3d0` support).
+  - **Qualcomm Adreno (Snapdragon):** Official Termux `mesa` + **`mesa-vulkan-icd-freedreno`** (Turnip + Zink) hardware acceleration for the desktop and Termux apps. Ubuntu's own Turnip package has no support for Android's Adreno driver, so the setup adds one that has it for Ubuntu 26.04 ([Mesa for Android containers](https://github.com/lfdevs/mesa-for-android-container)); without it, Ubuntu apps use software rendering.
   - Automatically installs the matching Vulkan loader (`vulkan-loader-android` on Mali vs. `vulkan-loader-generic` on Adreno) and avoids conflicting legacy TUR `mesa-zink` packages.
 - **Responsive HiDPI, Keyboard & Workstation Polish:** Detects device class and verifies live `xrandr` dimensions on first boot to scale DPI, taskbars, icons, and cursors across large tablets, standard tablets, and phones, with a 1-click **Display Profile (Tablet / Monitor)** switcher (`~/bin/display-profile.sh`) for external USB-C monitors. Automatically configures the X11 XKB keymap from Android's locale (AZERTY, QWERTZ, etc.), exports `APPIMAGE_EXTRACT_AND_RUN=1` and `LANG=C.UTF-8` in Ubuntu PRoot, and forces `DejaVu Sans Mono` for clean terminal rendering.
 - **Native Termux + Ubuntu PRoot Hybrid:** Runs core desktop apps natively in Termux (via X11 and TUR repos) while giving you a full **Ubuntu PRoot** container (`proot-distro 5.4+`, `--shared-tmp`, PulseAudio over AAudio/TCP, `mali-panvk` / `gpu-run`) for anything available via `apt`.

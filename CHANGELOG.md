@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+About XFCE4 on Qualcomm Adreno, tested on a Galaxy Z Fold 7 (Adreno 830). Nothing changes in GNOME, or for XFCE4 on Mali GPUs except `Super+R`.
+
+### Added
+- XFCE4 on Qualcomm Adreno: apps from Ubuntu use the GPU instead of software rendering (glmark2: 573 instead of 82). The setup downloads the Adreno driver that GNOME already uses (13 MB), checks it, and takes it out again if it doesn't answer. Ubuntu 26.04 only.
+- XFCE4 on foldable phones: the panel and the desktop icons get the size for the screen in use when the phone opens or closes. A size of your own is not changed.
+- `droiddesk-xfce4 doctor` checks these things on Adreno.
+
+### Changed
+- XFCE4 on Qualcomm Adreno: the window manager's compositor is off, as on Mali GPUs, and Chromium uses Vulkan: 99 instead of 67 pictures per second when scrolling, 100 instead of 64 in WebGL, on a warm phone. Transparency is gone; Settings > Window Manager Tweaks brings it back.
+
+### Fixed
+- XFCE4 on Qualcomm Adreno: black flashes in full-screen video. With smooth timing (`video-sync=display-resample`), one picture in ten was partly or completely black, because it was shown before the GPU had finished it.
+- XFCE4 on phones with a variable refresh rate: after opening or closing the phone, programs could stay at 60 Hz on a 120 Hz screen. Firefox scrolled at 57 instead of 102 pictures per second.
+- XFCE4: `Super+R` and `Alt+F2` did nothing, because the program they start was not installed.
+- `droiddesk-xfce4 doctor` reported Android's limit for child processes as a problem on phones where it is off. On Adreno devices it now says that Termux can't read it.
+
+---
+
 ## [v2.1.0-alpha.7] - 2026-12-24
 
 Alpha pre-release from `alpha`, about XFCE4. It can be installed over the 2.0.0 versions with XFCE4 and over `v2.1.0-alpha.6` with either desktop; nothing changes in GNOME.
