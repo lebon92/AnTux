@@ -1,5 +1,5 @@
 #!/bin/bash
-# DroidDesk: build patched mali-panvk (glibc) from pinned upstream source inside Ubuntu PRoot.
+# AnTux: build patched mali-panvk (glibc) from pinned upstream source inside Ubuntu PRoot.
 #
 # Usage: build-mali-panvk.sh [--install-deps]     (--install-deps installs the build packages with apt)
 #   MALI_PANVK_SRC=/tmp/mali-panvk-src   source and build folder
@@ -24,7 +24,7 @@ UPSTREAM_COMMIT="f43437501d8cd8c0733327adaf87d818d86ce64b"
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
-PATCH_FILE="$REPO_ROOT/patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch"
+PATCH_FILE="$REPO_ROOT/patches/mali-panvk/0001-antux-panvk-wsi-and-shadows.patch"
 SRC_DIR="${MALI_PANVK_SRC:-/tmp/mali-panvk-src}"
 INSTALL_AFTER="${MALI_PANVK_INSTALL:-1}"
 
@@ -84,7 +84,7 @@ if [ "$actual_commit" != "$UPSTREAM_COMMIT" ]; then
     exit 1
 fi
 
-echo "[*] Applying DroidDesk C patch series..."
+echo "[*] Applying AnTux C patch series..."
 git checkout -- .
 git apply --check "$PATCH_FILE"
 git apply "$PATCH_FILE"
@@ -96,7 +96,7 @@ BUILT_SO="$SRC_DIR/build-glibc/libvulkan_panfrost.so"
 [ -r "$BUILT_SO" ] || { echo "[-] Build completed but $BUILT_SO is missing." >&2; exit 1; }
 echo "[+] Built: $BUILT_SO (sha256: $(sha256sum "$BUILT_SO" | awk '{print $1}'))"
 
-# Libraries every DroidDesk Ubuntu install has. The build picks up others on its own when their
+# Libraries every AnTux Ubuntu install has. The build picks up others on its own when their
 # development packages are present (libxcb-keysyms, libdisplay-info...), and then the driver doesn't
 # load on systems without them.
 KNOWN_LIBS=" libwayland-client.so.0 libxcb.so.1 libX11-xcb.so.1 libxcb-dri3.so.0 libxcb-present.so.0
@@ -114,16 +114,16 @@ if [ -n "$extra_libs" ]; then
     fi
 fi
 
-# The release asset's name; upstream's package script doesn't know the DroidDesk patch.
+# The release asset's name; upstream's package script doesn't know the AnTux patch.
 for zip_file in "$SRC_DIR"/dist/mali-panvk-glibc-*.zip; do
     case "$zip_file" in
-        *-droiddesk.zip|*'*'*) ;;
-        *) mv -f "$zip_file" "${zip_file%.zip}-droiddesk.zip" ;;
+        *-antux.zip|*'*'*) ;;
+        *) mv -f "$zip_file" "${zip_file%.zip}-antux.zip" ;;
     esac
 done
 
 if [ "$INSTALL_AFTER" = "1" ] && command -v mali-panvk >/dev/null 2>&1; then
     echo "[*] Installing and verifying via mali-panvk install-file..."
     mali-panvk install-file "$BUILT_SO" \
-        "v1.7.0 (source-built by DroidDesk: WSI sync, X11 fence, GS structs, VS multi-viewport, RA vector-PHI, 768M tiler heap)"
+        "v1.7.0 (source-built by AnTux: WSI sync, X11 fence, GS structs, VS multi-viewport, RA vector-PHI, 768M tiler heap)"
 fi

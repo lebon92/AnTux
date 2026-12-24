@@ -1,8 +1,8 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# DroidDesk (alpha): build mali-panvk natively in Termux: Android Bionic + X11/XCB presentation, no PRoot.
+# AnTux: build mali-panvk natively in Termux: Android Bionic + X11/XCB presentation, no PRoot.
 #   Stage 1: host tools (mesa_clc, vtn_bindgen2, panfrost_compile), Bionic, from Termux's LLVM + libclc.
 #   Stage 2: libvulkan_panfrost.so with -Dplatforms=x11 (VK_KHR_xcb_surface / VK_KHR_xlib_surface).
-# Patches: 0001 (DroidDesk driver fixes, shared with the Ubuntu build) + 0002 (Bionic/X11 portability,
+# Patches: 0001 (AnTux driver fixes, shared with the Ubuntu build) + 0002 (Bionic/X11 portability,
 # adapted from termux-packages' Mesa patches) + 0003 (pictures in Android buffers for Termux:X11).
 #
 # Usage: build-mali-panvk-termux.sh [--install-deps]      (nothing is installed outside the build folder)

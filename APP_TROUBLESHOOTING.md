@@ -1,6 +1,6 @@
 # App Troubleshooting Guide
 
-This guide covers common issues when installing and running Linux desktop applications inside DroidDesk's **Ubuntu PRoot** container.
+This guide covers common issues when installing and running Linux desktop applications inside AnTux's **Ubuntu PRoot** container.
 
 ---
 
@@ -24,10 +24,10 @@ bash ~/proot-menu-sync.sh
 
 *(Also runs automatically whenever you launch the desktop with `bash ~/start-x11.sh`.)*
 
-DroidDesk's **PRoot App Menu Bridge** automatically detects Chromium/Electron `.desktop` entries (`chromium`, `google-chrome`, `brave`, `microsoft-edge`, `code`, `discord`, `obsidian`, `cursor`, `electron`) and appends `--no-sandbox` to their generated wrapper scripts in `~/.local/share/proot-wrappers/`.
+AnTux's **PRoot App Menu Bridge** automatically detects Chromium/Electron `.desktop` entries (`chromium`, `google-chrome`, `brave`, `microsoft-edge`, `code`, `discord`, `obsidian`, `cursor`, `electron`) and appends `--no-sandbox` to their generated wrapper scripts in `~/.local/share/proot-wrappers/`.
 
 > [!TIP]
-> For VS Code specifically, DroidDesk already installs native **Code-OSS** (`code-oss`) directly in Termux — use that when possible for better performance and zero sandbox issues.
+> For VS Code specifically, AnTux already installs native **Code-OSS** (`code-oss`) directly in Termux — use that when possible for better performance and zero sandbox issues.
 
 ### 2. Manual Fixes (Standalone Binaries, Tarballs, or Terminal Launches)
 
@@ -84,7 +84,7 @@ If you use Citrix Workspace inside Ubuntu PRoot instead of the slower browser HT
 
 ### Automatic PRoot Fixes
 
-DroidDesk installs a lightweight `dpkg` post-invoke hook (`/etc/dpkg/dpkg.cfg.d/99-droiddesk-app-fixes` → `/usr/local/bin/droiddesk-post-install-fix.sh`) that is a no-op unless Citrix is installed. When `icaclient` is detected, it automatically fixes every Android/PRoot incompatibility:
+AnTux installs a lightweight `dpkg` post-invoke hook (`/etc/dpkg/dpkg.cfg.d/99-antux-app-fixes` → `/usr/local/bin/antux-post-install-fix.sh`) that is a no-op unless Citrix is installed. When `icaclient` is detected, it automatically fixes every Android/PRoot incompatibility:
 - **Invalid serial number:** Writes a valid non-zero 8-hex client ID to `/etc/icalicense/clientlicense` (when PRoot's `00000000` ID causes `wfica` to abort).
 - **SSL Error 61:** Symlinks Ubuntu's Mozilla root CAs into `/opt/Citrix/ICAClient/keystore/cacerts/` and runs `ctx_rehash`.
 - **Session-start crashes (`SIGABRT`):** Disables webcam `udev` PnP (`HDXWebCamEnablePnp=False`), disables telemetry, and binds an empty directory over SELinux-blocked `/sys` paths (`/sys/class/drm`, `/sys/bus/pci/devices`, `/sys/class/net`) via `proot-menu-sync.sh`.
@@ -94,5 +94,5 @@ DroidDesk installs a lightweight `dpkg` post-invoke hook (`/etc/dpkg/dpkg.cfg.d/
 If you installed Citrix manually outside `apt`/`dpkg`, trigger the fix script anytime inside Ubuntu PRoot with:
 
 ```bash
-/usr/local/bin/droiddesk-post-install-fix.sh
+/usr/local/bin/antux-post-install-fix.sh
 ```

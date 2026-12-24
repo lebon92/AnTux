@@ -1,10 +1,9 @@
 # The whole Termux desktop on the Mali GPU (MediaTek)
 
-Since DroidDesk 2.0.0 Alpha 1 (tag `v1.3.1-lebon92.10-alpha.1`), the setup gives MediaTek Mali devices the same kind of desktop that Qualcomm
-Adreno devices have: the XFCE session, every Termux app started from it, and window compositing run with the GPU
-driver selected. Before, only apps started through `gpu-run` were accelerated.
+The setup gives MediaTek Mali devices the same kind of desktop that Qualcomm Adreno devices have: the XFCE session and every
+Termux app started from it run with the GPU driver selected.
 
-It is in beta, and has been tested on one device: Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925-Immortalis
+It has been tested on one device: Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925-Immortalis
 MC12), Android 17, Termux 0.118.3, Termux Mesa 26.3.3, Termux:X11 at 120 Hz.
 
 ## What runs where
@@ -12,22 +11,15 @@ MC12), Android 17, Termux 0.118.3, Termux Mesa 26.3.3, Termux:X11 at 120 Hz.
 | | MediaTek Mali | Qualcomm Adreno |
 | --- | --- | --- |
 | Desktop session and Termux apps | mali-panvk + Zink | Turnip + Zink |
-| Window compositing | off since `v2.1.0-alpha.7`, see [xfce4.md](xfce4.md) | off since `v2.1.0-alpha.8` |
+| Window compositing | off, see [xfce4.md](xfce4.md) | off |
 | Firefox pages | GPU (`MOZ_WEBRENDER=1`) | Firefox decides |
-| Ubuntu (`[P]`) apps | mali-panvk for Ubuntu | software rendering |
+| Ubuntu (`[P]`) apps | [mali-panvk for Ubuntu](mali-panvk.md) | Turnip + Zink (Ubuntu 26.04) |
 
 xfwm4 draws its effects through the X server, on both kinds of device. Apps draw with OpenGL or Vulkan on the GPU.
 
 ## Install
 
-In Termux, with the desktop stopped:
-
-```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.0.0-beta.1/termux-linux-setup.sh -o setup.sh
-bash setup.sh
-```
-
-The setup script of the current stable release turns the CPU desktop back on, so use this one for updates too.
+The setup turns it on by itself, see [the README](../README.md#install).
 
 ## Use
 
@@ -36,11 +28,9 @@ termux-panvk status        # is it on, which driver, which GPU
 termux-panvk disable       # software rendering from the next desktop start; the setup respects this
 termux-panvk enable        # on again
 termux-panvk test
-DROIDDESK_GPU=software gpu-run <app>   # one app without the GPU; also virgl
-DROIDDESK_TERMUX_PANVK=0 bash setup.sh # install without it
+ANTUX_GPU=software gpu-run <app>   # one app without the GPU; also virgl
+ANTUX_TERMUX_PANVK=0 bash setup.sh # install without it
 ```
-
-To go back to the stable release, run its setup script. It restores the CPU desktop and Android's Vulkan loader.
 
 ## Safety
 
@@ -50,11 +40,11 @@ To go back to the stable release, run its setup script. It restores the CPU desk
 - Every desktop start checks the driver first. The start uses software rendering, once, and shows a notification if
   the driver does not answer, if the last GPU desktop failed within a minute, or if the device restarted on its own
   while the GPU desktop was running. Restarts by the user do not count (`persist.vendor.aeev.last.boot.reason`).
-- An app that crashes later is not moved to another driver. Restart it, with `DROIDDESK_GPU=software` if needed.
+- An app that crashes later is not moved to another driver. Restart it, with `ANTUX_GPU=software` if needed.
 
 ## How it works
 
-- Driver, ICD file and links to Android's Vulkan library are in `$PREFIX/opt/droiddesk-mali-panvk`.
+- Driver, ICD file and links to Android's Vulkan library are in `$PREFIX/opt/antux-mali-panvk`.
 - `~/.config/linux-gpu.sh` selects the driver for the session while `enabled` exists in that folder.
 - `vulkan-loader-generic` replaces `vulkan-loader-android`, as on Adreno, because Android's loader ignores ICD files.
   VirGL still gets Android's loader through its own library path.
@@ -67,14 +57,14 @@ To go back to the stable release, run its setup script. It restores the CPU desk
 | Can Termux's own Mesa use it for OpenGL? | Yes. Termux Mesa already ships Zink with GLX and EGL. It reports OpenGL 4.6 and OpenGL ES 3.2. |
 | Does the default Vulkan loader work? | No. `vulkan-loader-android` points to Android's own `libvulkan.so`, which ignores `VK_DRIVER_FILES`. |
 | Can the Khronos loader be installed instead? | Yes. `vulkan-loader-generic` replaces `vulkan-loader-android`, which changes Vulkan for all of Termux. |
-| What does DroidDesk do? | It installs the Khronos loader, as on Adreno, and gives VirGL Android's loader separately. |
+| What does AnTux do? | It installs the Khronos loader, as on Adreno, and gives VirGL Android's loader separately. |
 
 `0002-termux-bionic-x11.patch` is adapted from the termux-packages Mesa patches: `getprogname`, temporary
 file path, no `pthread_cancel`, mutex handling, `reallocarray`, `memfd`. It also makes Mesa treat Termux as
 Linux with X11 rather than as Android. It hard-codes the standard Termux prefix.
 
 `0003-termux-x11-hardware-buffers.patch` puts the pictures of a program's window into Android buffers (`AHardwareBuffer`) when
-`DROIDDESK_WSI_AHB=1` is set, as XFCE4's start script does. Termux:X11 shows such a picture without a copy if it covers the whole
+`ANTUX_WSI_AHB=1` is set, as XFCE4's start script does. Termux:X11 shows such a picture without a copy if it covers the whole
 screen. In a window it still copies it, but from cached memory: 1 ms instead of 7 ms for 2960x1788. If Android's buffer does
 not fit or the X server refuses it, the driver uses a plain dma-buf.
 
@@ -140,7 +130,7 @@ Started from the XFCE panel's environment, without `gpu-run` or extra options:
 | Desktop requests while Firefox and mpv draw (move, resize, activate) | 20-60 ms, the same with compositing off |
 | Session killed 5 seconds after start | next start on llvmpipe with a notification, the one after on the GPU again |
 
-## Before the stable release
+## Not tested yet
 
 - Daily use for a while, including suspend, long sessions and heat.
 - A second MediaTek Mali device.

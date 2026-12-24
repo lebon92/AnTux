@@ -1,5 +1,5 @@
 /*
- * DroidDesk: lets OpenGL apps in GNOME show their pictures.
+ * AnTux: lets OpenGL apps in GNOME show their pictures.
  *
  * Android has no Linux graphics device (/dev/dri/renderD*). Mesa's EGL then copies each picture through shared memory,
  * and with Zink on mali-panvk those pictures stay empty. EGL also has a direct way, where Zink hands them to the Vulkan

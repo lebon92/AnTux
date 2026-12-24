@@ -1,5 +1,5 @@
 /*
- * DroidDesk: keeps Termux's sound server from freezing.
+ * AnTux: keeps Termux's sound server from freezing.
  *
  * When nothing plays, PulseAudio's module-aaudio-sink closes the Android output from its own thread. Android's close waits
  * until the output's callback has returned, and the callback waits for an answer from that same thread. If one is running at

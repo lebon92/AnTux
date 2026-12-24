@@ -1,8 +1,8 @@
 #!/data/data/com.termux/files/usr/bin/bash
 #######################################################
-#  DroidDesk — Uninstaller
+#  AnTux — Uninstaller
 #
-#  Stops running Linux sessions, removes DroidDesk
+#  Stops running Linux sessions, removes AnTux
 #  scripts, desktop/widget shortcuts & configs, and
 #  optionally removes the Ubuntu PRoot container and
 #  Termux desktop/GUI packages.
@@ -27,10 +27,10 @@ RESET_XFCE=""
 
 show_help() {
     cat << 'HELPEOF'
-Usage: bash uninstall-droiddesk.sh [OPTIONS]
+Usage: bash uninstall-antux.sh [OPTIONS]
 
 Options:
-  -y, --yes              Run non-interactively (removes DroidDesk files & Ubuntu container)
+  -y, --yes              Run non-interactively (removes AnTux files & Ubuntu container)
       --keep-ubuntu      Keep the Ubuntu PRoot container
       --reset-config     Also remove XFCE4 configuration (~/.config/xfce4)
       --remove-packages  Also uninstall Termux desktop, X11, and GUI packages
@@ -69,7 +69,7 @@ echo -e "${CYAN}"
 cat << 'BANNER'
     ╔══════════════════════════════════════════════╗
     ║                                              ║
-    ║          DroidDesk Uninstaller               ║
+    ║            AnTux Uninstaller                 ║
     ║     Clean Removal for Termux + Ubuntu        ║
     ║                                              ║
     ╚══════════════════════════════════════════════╝
@@ -93,12 +93,12 @@ else
     fi
 
     echo -e "${WHITE}This will stop any active Linux desktop session and remove:${NC}"
-    echo "  - DroidDesk launcher scripts (~/start-x11.sh, ~/start-proot.sh, ~/stop-linux.sh, etc.)"
+    echo "  - AnTux launcher scripts (~/start-x11.sh, ~/start-proot.sh, ~/stop-linux.sh, etc.)"
     echo "  - Desktop shortcuts (~/Desktop/*.desktop) and Termux:Widget shortcuts (~/.shortcuts/)"
-    echo "  - DroidDesk configs, PRoot app menu bridge, and setup log"
+    echo "  - AnTux configs, PRoot app menu bridge, and setup log"
     echo ""
 
-    read -r -p "Proceed with uninstalling DroidDesk? (y/N): " CONFIRM
+    read -r -p "Proceed with uninstalling AnTux? (y/N): " CONFIRM
     if [[ ! "${CONFIRM:-N}" =~ ^[Yy]$ ]]; then
         echo -e "${YELLOW}[*] Uninstall cancelled.${NC}"
         exit 0
@@ -183,15 +183,15 @@ else
     fi
 fi
 
-# ---- 3. Remove DroidDesk scripts, shortcuts, configs, and logs ----
-echo -e "${CYAN}[3/4] Removing DroidDesk scripts, shortcuts, and configuration...${NC}"
+# ---- 3. Remove AnTux scripts, shortcuts, configs, and logs ----
+echo -e "${CYAN}[3/4] Removing AnTux scripts, shortcuts, and configuration...${NC}"
 
 # Mali GPU driver for Termux: also switches back to Android's Vulkan loader
-if [ -d "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" ] && [ -x "${TERMUX_PREFIX}/bin/termux-panvk" ]; then
+if [ -d "${TERMUX_PREFIX}/opt/antux-mali-panvk" ] && [ -x "${TERMUX_PREFIX}/bin/termux-panvk" ]; then
     "${TERMUX_PREFIX}/bin/termux-panvk" remove >/dev/null 2>&1 || true
 fi
 
-# GNOME (alpha). 2.1.0-alpha.1 had a second container for it.
+# GNOME. A second container for it, if there is one
 if [ "$REMOVE_UBUNTU" = "yes" ] && [ -d "${TERMUX_PREFIX}/var/lib/proot-distro/containers/ubuntu-gnome" ]; then
     proot-distro remove ubuntu-gnome || true
 fi
@@ -217,18 +217,18 @@ rm -rf \
     "$HOME/start-proot.sh" \
     "$HOME/proot-menu-sync.sh" \
     "$HOME/stop-linux.sh" \
-    "$HOME/droiddesk-setup.log" \
+    "$HOME/antux-setup.log" \
     "$HOME/setup.sh" \
     "$HOME/bin/shutdown-desktop.sh" \
     "$HOME/bin/test-mali-gpu.sh" \
     "$HOME/bin/display-profile.sh" \
     "${TERMUX_PREFIX}/bin/gpu-run" \
     "${TERMUX_PREFIX}/bin/termux-panvk" \
-    "${TERMUX_PREFIX}/bin/droiddesk-gnome" \
-    "$HOME/.config/droiddesk-gnome-layout" \
-    "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" \
-    "$HOME/.config/droiddesk-gpu-session" \
-    "$HOME/.config/droiddesk-version" \
+    "${TERMUX_PREFIX}/bin/antux-gnome" \
+    "$HOME/.config/antux-gnome-layout" \
+    "${TERMUX_PREFIX}/opt/antux-mali-panvk" \
+    "$HOME/.config/antux-gpu-session" \
+    "$HOME/.config/antux-version" \
     "$HOME/Desktop/Firefox.desktop" \
     "$HOME/Desktop/Files.desktop" \
     "$HOME/Desktop/Terminal.desktop" \
@@ -245,7 +245,7 @@ rm -rf \
     "$HOME/.shortcuts/icons/Stop Linux Desktop.png" \
     "$HOME/.local/share/applications/proot-bridge" \
     "$HOME/.local/share/applications/proot-wfica.desktop" \
-    "$HOME/.local/share/applications/droiddesk-display-profile.desktop" \
+    "$HOME/.local/share/applications/antux-display-profile.desktop" \
     "$HOME/.local/share/mime/packages/Citrix-mime_types.xml" \
     "$HOME/.local/share/proot-wrappers" \
     "$HOME/.config/linux-gpu.sh" \
@@ -254,9 +254,9 @@ rm -rf \
     "$HOME/.config/xfce-first-run.sh" \
     "$HOME/.config/autostart/xfce-first-run.desktop" \
     "$HOME/.config/autostart/xfce4-power-manager.desktop" \
-    "$TERMUX_PREFIX/bin/droiddesk-xfce4" \
-    "$TERMUX_PREFIX/etc/chromium/droiddesk-xfce4.conf" \
-    "$HOME/.config/fontconfig/conf.d/60-droiddesk-monospace.conf" \
+    "$TERMUX_PREFIX/bin/antux-xfce4" \
+    "$TERMUX_PREFIX/etc/chromium/antux-xfce4.conf" \
+    "$HOME/.config/fontconfig/conf.d/60-antux-monospace.conf" \
     2>/dev/null || true
 
 if [ "$RESET_XFCE" = "yes" ] && [ -d "$HOME/.config/xfce4" ]; then
@@ -265,17 +265,17 @@ fi
 
 rmdir "$HOME/Desktop" "$HOME/bin" "$HOME/.shortcuts/icons" "$HOME/.shortcuts" 2>/dev/null || true
 
-# Remove DroidDesk-generated GTK panel CSS & Xresources only if created by DroidDesk
-if [ -f "$HOME/.config/gtk-3.0/gtk.css" ] && grep -q "DroidDesk responsive panel styling" "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null; then
+# Remove AnTux-generated GTK panel CSS & Xresources only if created by AnTux
+if [ -f "$HOME/.config/gtk-3.0/gtk.css" ] && grep -q "AnTux responsive panel styling" "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null; then
     rm -f "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null || true
 fi
 if [ -f "$HOME/.Xresources" ]; then
     # Older versions left a file with a single Xft.dpi line
-    if grep -q "DroidDesk HiDPI settings" "$HOME/.Xresources" || \
+    if grep -q "AnTux HiDPI settings" "$HOME/.Xresources" || \
        [ "$(grep -cv '^Xft\.dpi: [0-9]*$' "$HOME/.Xresources")" -eq 0 ]; then
         rm -f "$HOME/.Xresources"
     else
-        sed -i '/^! DroidDesk display profile$/,/^Xft\.dpi:/d' "$HOME/.Xresources"
+        sed -i '/^! AnTux display profile$/,/^Xft\.dpi:/d' "$HOME/.Xresources"
     fi
 fi
 
@@ -289,15 +289,15 @@ if [ -f "$HOME/.config/mimeapps.list" ]; then
 fi
 
 # XFCE4's helpers, hidden menu entries and dark setting
-rm -rf "$HOME/.local/share/droiddesk-xfce4" 2>/dev/null || true
-grep -lsx "X-DroidDesk=hidden" "$HOME/.local/share/applications"/*.desktop 2>/dev/null | while IFS= read -r f; do rm -f "$f"; done
-[ "$(head -1 "$HOME/.config/gtk-3.0/settings.ini" 2>/dev/null)" != "# DroidDesk: dark apps" ] || rm -f "$HOME/.config/gtk-3.0/settings.ini"
+rm -rf "$HOME/.local/share/antux-xfce4" 2>/dev/null || true
+grep -lsx "X-AnTux=hidden" "$HOME/.local/share/applications"/*.desktop 2>/dev/null | while IFS= read -r f; do rm -f "$f"; done
+[ "$(head -1 "$HOME/.config/gtk-3.0/settings.ini" 2>/dev/null)" != "# AnTux: dark apps" ] || rm -f "$HOME/.config/gtk-3.0/settings.ini"
 
 # Logs and runtime folders in Termux's temporary folder
-rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/droiddesk-gnome*.log "$TERMUX_TMP/droiddesk-xfce4.pa" "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
+rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/antux-gnome*.log "$TERMUX_TMP/antux-xfce4.pa" "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
 rm -rf "$TERMUX_TMP"/runtime-[0-9]* 2>/dev/null || true
 
-# Remove DroidDesk-added file manager bookmarks while preserving user bookmarks
+# Remove AnTux-added file manager bookmarks while preserving user bookmarks
 if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
     _TMP_BM=$(mktemp "${TERMUX_TMP}/dd_bookmarks.XXXXXX")
     awk -v pfx="file://${TERMUX_PREFIX}" '
@@ -351,7 +351,7 @@ if [ "$REMOVE_PACKAGES" = "yes" ]; then
             apt-get clean || true
             echo -e "  ${GREEN}[+]${NC} Termux GUI packages uninstalled."
         else
-            echo -e "  [*] No DroidDesk Termux GUI packages found."
+            echo -e "  [*] No AnTux Termux GUI packages found."
         fi
     else
         echo -e "  ${YELLOW}[!]${NC} dpkg-query/apt-get not available; skipping package removal."
@@ -361,13 +361,13 @@ else
 fi
 
 # Clean up the installed home copy of the uninstaller itself (keep if running from a git repo checkout)
-if [ -f "$HOME/uninstall-droiddesk.sh" ]; then
-    rm -f "$HOME/uninstall-droiddesk.sh" 2>/dev/null || true
+if [ -f "$HOME/uninstall-antux.sh" ]; then
+    rm -f "$HOME/uninstall-antux.sh" 2>/dev/null || true
 fi
 
 echo ""
 echo -e "${GREEN}============================================================${NC}"
-echo -e "${GREEN}  DroidDesk uninstall complete!${NC}"
+echo -e "${GREEN}  AnTux uninstall complete!${NC}"
 echo -e "${GREEN}============================================================${NC}"
 echo ""
 echo "  Optional: To completely remove everything from Android, you can now"

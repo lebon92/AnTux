@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run DroidDesk's generated scripts in throwaway folders, without Termux, Ubuntu or a GPU:
+# Run AnTux's generated scripts in throwaway folders, without Termux, Ubuntu or a GPU:
 # desktop question, version check, GNOME, XFCE settings, app menu sync, mali-panvk rollback and Mali-G615 guard, display profile, uninstaller.
 # Usage: bash tests/sandbox-tests.sh
 set -u
@@ -49,21 +49,21 @@ test_desktop() {
     echo "[Settings] mine" > "$d/home/.config/gtk-3.0/settings.ini"; theme; same "own GTK settings are kept" "[Settings] mine" "$(cat "$d/home/.config/gtk-3.0/settings.ini")"
 }
 
-# ---- droiddesk-xfce4: files of its own, sound, and nothing of GNOME ----
+# ---- antux-xfce4: files of its own, sound, and nothing of GNOME ----
 test_xfce_tool() {
     local d="$W/x" lib="$W/x/lib.sh" out c l; mkdir -p "$d/usr/bin" "$d/usr/tmp" "$d/home" "$d/bin"; sed '$d' "$SETUP" > "$lib"
     HOME="$d/home" TMPDIR="$d/usr/tmp" bash -c '. "$1"; TERMUX_PREFIX="$2"; write_xfce_tool' _ "$lib" "$d/usr" >/dev/null 2>&1 || bad "write_xfce_tool exit code"
-    l="$d/home/.local/share/droiddesk-xfce4"
+    l="$d/home/.local/share/antux-xfce4"
     # XFCE4 has copies of two helpers that are inside GNOME's part: they must stay the same
     gnome_helper() { embedded DDGNOME | awk -v w="$1" '!f && index($0, w) && /<< .B./ { f = 1; next } f && /^B$/ { exit } f' | base64 -d; }
     same "the sound fix is the same as GNOME's" "$(gnome_helper "write_helper aaudio-close.so" | gzip -dc | sha256sum)" "$(sha256sum < "$l/aaudio-close.so")"
     same "the window helper is the same as GNOME's" "$(gnome_helper 'base64 -d > "$dex"' | sha256sum)" "$(sha256sum < "$l/window.dex")"
     : > "$l/aaudio-close.so"  # an Android library: arm64 Linux would try to load it, and fail
-    hasnt "XFCE4's command never uses GNOME's files" "rootfs" "$(cat "$d/usr/bin/droiddesk-xfce4")"
+    hasnt "XFCE4's command never uses GNOME's files" "rootfs" "$(cat "$d/usr/bin/antux-xfce4")"
     for c in am pkill sleep timeout termux-x11-preference getprop setxkbmap; do printf '#!/bin/bash\necho "%s $*" >> "%s/calls"\nexit 0\n' "$c" "$d" > "$d/bin/$c"; done
     printf '#!/bin/bash\nshift; "$@"\n' > "$d/bin/timeout"; printf '#!/bin/bash\nexit 1\n' > "$d/bin/pgrep"; printf '#!/bin/bash\necho "Default Sink: AAudio_sink"\n' > "$d/bin/pactl"
     printf '#!/bin/bash\n[ -z "${PULSE_SERVER:-}" ] || exit 1\nfor a in "$@"; do case "$a" in --file=*) cp "${a#--file=}" "%s/pa" ;; esac; done\necho "pulseaudio $*" >> "%s/calls"\n' "$d" "$d" > "$d/bin/pulseaudio"; chmod +x "$d/bin"/*
-    dx() { HOME="$d/home" PREFIX="$d/usr" TMPDIR="$d/usr/tmp" PATH="$d/bin:$PATH" bash "$d/usr/bin/droiddesk-xfce4" "$@" 2>&1; }
+    dx() { HOME="$d/home" PREFIX="$d/usr" TMPDIR="$d/usr/tmp" PATH="$d/bin:$PATH" bash "$d/usr/bin/antux-xfce4" "$@" 2>&1; }
     PULSE_SERVER=127.0.0.1 dx sound >/dev/null; has "XFCE4: sound without Termux's defaults" "--start --exit-idle-time=-1 -n --file=" "$(cat "$d/calls")"
     has "XFCE4: sound goes to Android's current output" "module-aaudio-sink" "$(cat "$d/pa")"; hasnt "XFCE4: and not to the old one" "sles" "$(cat "$d/pa")"
     has "XFCE4: sound is for this device only" "listen=127.0.0.1 auth-ip-acl=127.0.0.1" "$(cat "$d/pa")"
@@ -72,11 +72,11 @@ test_xfce_tool() {
     dx screen smooth >/dev/null; has "XFCE4: smooth screen" "displayResolutionMode:scaled displayScale:150" "$(cat "$d/calls")"
     out=$(find "$d/home" "$d/usr" -type f -exec sha256sum {} + | sort); dx doctor >/dev/null; same "XFCE4: doctor changes nothing" "$out" "$(find "$d/home" "$d/usr" -type f -exec sha256sum {} + | sort)"
     # Chromium: Vulkan only without the compositor
-    cr() { printf '#!/bin/bash\necho %s\n' "$1" > "$d/bin/xfconf-query"; chmod +x "$d/bin/xfconf-query"; DROIDDESK_GPU_ACTIVE="$2" PATH="$d/bin:$PATH" sh -c '. "$1"; echo "$CHROMIUM_FLAGS"' _ "$d/usr/etc/chromium/droiddesk-xfce4.conf"; }
+    cr() { printf '#!/bin/bash\necho %s\n' "$1" > "$d/bin/xfconf-query"; chmod +x "$d/bin/xfconf-query"; ANTUX_GPU_ACTIVE="$2" PATH="$d/bin:$PATH" sh -c '. "$1"; echo "$CHROMIUM_FLAGS"' _ "$d/usr/etc/chromium/antux-xfce4.conf"; }
     has "Chromium uses Vulkan" "--use-angle=vulkan" "$(cr false panvk)"; hasnt "but not with the compositor" "vulkan" "$(cr true panvk)"; hasnt "and not on other GPUs" "vulkan" "$(cr false software)"
     # Qualcomm Adreno: gated by its GPU device, and never on a device with a Mali GPU
     touch "$d/kgsl"
-    cq() { printf '#!/bin/bash\necho %s\n' "$1" > "$d/bin/xfconf-query"; env -u DROIDDESK_GPU_ACTIVE GALLIUM_DRIVER=zink DROIDDESK_KGSL="$d/kgsl" DROIDDESK_MALI_DEV="$d/$2" PATH="$d/bin:$PATH" sh -c '. "$1"; echo "$CHROMIUM_FLAGS"' _ "$d/usr/etc/chromium/droiddesk-xfce4.conf"; }
+    cq() { printf '#!/bin/bash\necho %s\n' "$1" > "$d/bin/xfconf-query"; env -u ANTUX_GPU_ACTIVE GALLIUM_DRIVER=zink ANTUX_KGSL="$d/kgsl" ANTUX_MALI_DEV="$d/$2" PATH="$d/bin:$PATH" sh -c '. "$1"; echo "$CHROMIUM_FLAGS"' _ "$d/usr/etc/chromium/antux-xfce4.conf"; }
     has "Adreno: Chromium uses Vulkan" "--use-angle=vulkan" "$(cq false none)"; hasnt "Adreno: but not with the compositor" "vulkan" "$(cq true none)"; hasnt "a Mali GPU never takes Adreno's settings" "vulkan" "$(cq false kgsl)"
     # follow-screen: a fake phone that unfolds (1080x2086 -> 1968x1772) and reports 60 Hz until a setting is sent again
     mkdir -p "$d/home/.config/autostart"; printf 'UI_USER_OVERRIDDEN="false"\n' > "$d/home/.config/xfce-ui-profile.sh"
@@ -84,7 +84,7 @@ test_xfce_tool() {
     printf '#!/bin/bash\nn=$(cat "%s/n" 2>/dev/null || echo 0); if [ "$n" = 0 ]; then echo 1 > "%s/n"; echo "  1080x2086 119.96*"; elif [ -e "%s/sent" ]; then echo "  1968x1772 119.95*"; else echo "  1968x1772 59.98*"; fi\n' "$d" "$d" "$d" > "$d/bin/xrandr"
     printf '#!/bin/bash\necho "x11 $*" >> "%s/calls"\n[ "$1" = list ] && echo "\\"adjustResolution\\"=\\"true\\"" || touch "%s/sent"\n' "$d" "$d" > "$d/bin/termux-x11-preference"
     printf '#!/bin/bash\necho "xfconf $*" >> "%s/calls"\ncase "$*" in *" -s "*) ;; *panel-1/size) cat "%s/size" ;; *panel-1/icon-size) echo 28 ;; *) echo 48 ;; esac\n' "$d" "$d" > "$d/bin/xfconf-query"; chmod +x "$d/bin"/*
-    fo() { rm -f "$d/n" "$d/sent"; : > "$d/calls"; echo "$1" > "$d/size"; DROIDDESK_KGSL="$d/kgsl" DROIDDESK_MALI_DEV="$d/$2" dx follow-screen >/dev/null; cat "$d/calls"; }
+    fo() { rm -f "$d/n" "$d/sent"; : > "$d/calls"; echo "$1" > "$d/size"; ANTUX_KGSL="$d/kgsl" ANTUX_MALI_DEV="$d/$2" dx follow-screen >/dev/null; cat "$d/calls"; }
     out=$(fo 44 none); has "Adreno: 120 Hz comes back after unfolding" "x11 adjustResolution:true" "$out"; has "Adreno: the panel grows on the inner screen" "/panels/panel-1/size -s 58" "$out"
     hasnt "Adreno: a panel size of one's own is kept" "/panels/panel-1/size -s" "$(fo 50 none)"
     same "Mali: nothing follows the screen" "" "$(fo 44 kgsl)"
@@ -98,7 +98,7 @@ test_xfce_adreno() {
     tar -czf "$d/mesa.tgz" -C "$d/m" ./usr
     printf '#!/bin/bash\necho curl >> "%s/calls"; while [ $# -gt 0 ]; do [ "$1" != -o ] || cp "%s/mesa.tgz" "$2"; shift; done\n' "$d" "$d" > "$d/bin/curl"
     printf '#!/bin/bash\necho "OpenGL core profile renderer: $(cat "%s/gpu")"\n' "$d" > "$d/bin/proot-distro"; chmod +x "$d/bin"/*
-    ad() { : > "$d/calls"; echo "$1" > "$d/gpu"; HOME="$d/home" TMPDIR="$d/tmp" DROIDDESK_KGSL="$d/kgsl" DROIDDESK_MALI_DEV="$d/$2" PATH="$d/bin:$PATH" bash -c '. "$1"; TERMUX_PREFIX="$2"; GPU_DRIVER="$4"; run_logged() { shift; "$@"; }; [ -z "$3" ] || eval "$(declare -f setup_ubuntu_adreno | sed "s/local sha=[0-9a-f]*/local sha=$3/")"; setup_ubuntu_adreno' _ "$lib" "$d/usr" "$3" "${4:-freedreno}" 2>&1; }
+    ad() { : > "$d/calls"; echo "$1" > "$d/gpu"; HOME="$d/home" TMPDIR="$d/tmp" ANTUX_KGSL="$d/kgsl" ANTUX_MALI_DEV="$d/$2" PATH="$d/bin:$PATH" bash -c '. "$1"; TERMUX_PREFIX="$2"; GPU_DRIVER="$4"; run_logged() { shift; "$@"; }; [ -z "$3" ] || eval "$(declare -f setup_ubuntu_adreno | sed "s/local sha=[0-9a-f]*/local sha=$3/")"; setup_ubuntu_adreno' _ "$lib" "$d/usr" "$3" "${4:-freedreno}" 2>&1; }
     local sum lso="$root/usr/local/lib/aarch64-linux-gnu/libvulkan_freedreno.so"; sum=$(sha256sum < "$d/mesa.tgz" | cut -d' ' -f1)
     ad "Adreno 830" kgsl "$sum" >/dev/null; same "Mali: Ubuntu gets no Adreno driver" "|no" "$(cat "$d/calls")|$([ -e "$lso" ] && echo yes || echo no)"
     ad "Adreno 830" none "$sum" mali_virgl >/dev/null; same "Mali profile: Ubuntu gets no Adreno driver" "|no" "$(cat "$d/calls")|$([ -e "$lso" ] && echo yes || echo no)"
@@ -108,7 +108,7 @@ test_xfce_adreno() {
     ad "Adreno 830" none "$sum" >/dev/null; same "Adreno: no second download" "" "$(cat "$d/calls")"
     same "XFCE4 and GNOME use the same Adreno driver" "$(sed -n 's/^ADRENO_URL="\(.*\)"/\1/p; s/^ADRENO_SHA=//p' "$SETUP" | tr '\n' ' ')" "$(sed -n '/^setup_ubuntu_adreno/,/^}/{s/^    local url="\(.*\)"/\1/p;s/^    local sha=//p}' "$SETUP" | tr '\n' ' ')"
     # start-x11.sh: the fix for black flashes is inside the branch for Adreno, after the one for the Mali driver
-    out=$(sed -n '/^elif .*DROIDDESK_GPU_ACTIVE:-}" = "panvk" \]; then/,/^fi/p' "$SETUP")
+    out=$(sed -n '/^elif .*ANTUX_GPU_ACTIVE:-}" = "panvk" \]; then/,/^fi/p' "$SETUP")
     same "the fix for black flashes is for Adreno only" "1 1" "$(grep -c 'MESA_VK_WSI_PRESENT_MODE=fifo' <<< "$out") $(sed -n '/elif .*freedreno.*kgsl-3d0.*mali0/,$p' <<< "$out" | grep -c 'MESA_VK_WSI_PRESENT_MODE=fifo')"
 }
 
@@ -117,8 +117,8 @@ test_version() {
     local d="$W/v" lib="$W/v/lib.sh" out; mkdir -p "$d/home/.config" "$d/usr/bin"; sed '$d' "$SETUP" > "$lib"
     command -v dpkg >/dev/null 2>&1 || { echo "skip version tests (no dpkg)"; return 0; }
     chk() { # setup version, installed version, input from a terminal ("-": no terminal)
-        rm -f "$d/home/.config/droiddesk-version"; [ -z "$2" ] || echo "$2" > "$d/home/.config/droiddesk-version"
-        local cmd=". \"$lib\"; DROIDDESK_VERSION=$1; check_installed_version; echo went-on"
+        rm -f "$d/home/.config/antux-version"; [ -z "$2" ] || echo "$2" > "$d/home/.config/antux-version"
+        local cmd=". \"$lib\"; ANTUX_VERSION=$1; check_installed_version; echo went-on"
         if [ "$3" = "-" ]; then HOME="$d/home" PREFIX="$d/usr" bash -c "$cmd" </dev/null 2>&1
         else printf '%s\n' "$3" | HOME="$d/home" PREFIX="$d/usr" script -qec "bash -c '$cmd'" /dev/null 2>&1; fi
     }
@@ -129,20 +129,31 @@ test_version() {
     has   "version: beta to stable" "went-on" "$(chk 2.0.0 2.0.0-beta.2 -)"
     hasnt "version: beta to alpha stops" "went-on" "$(chk 2.0.0-alpha.9 2.0.0-beta.1 -)"
     hasnt "version: new alpha to old stable stops" "went-on" "$(chk 2.0.0 2.1.0-alpha.1 -)"
-    has   "version: allowed by the variable" "went-on" "$(DROIDDESK_ALLOW_OLDER=1 chk 2.0.0 2.1.0-alpha.1 -)"
+    has   "version: allowed by the variable" "went-on" "$(ANTUX_ALLOW_OLDER=1 chk 2.0.0 2.1.0-alpha.1 -)"
     if command -v script >/dev/null 2>&1; then
         out=$(chk 2.0.0 2.1.0-alpha.1 ""); has "version: it asks" "Install the older version anyway?" "$out"; hasnt "version: Enter means no" "went-on" "$out"
         has "version: yes goes on" "went-on" "$(chk 2.0.0 2.1.0-alpha.1 y)"
     fi
-    touch "$d/usr/bin/termux-panvk"; chmod +x "$d/usr/bin/termux-panvk"
-    has "version: earlier alphas are recognised" "1.3.1-lebon92.10-alpha (Alpha)" "$(chk 2.0.0-alpha.3 "" -)"
-    has "version: and can be updated" "went-on" "$(chk 2.0.0-alpha.3 "" -)"
 }
 
-# ---- GNOME (alpha): droiddesk-gnome and its place in the setup ----
+# ---- DroidDesk, the old name: never installed over ----
+test_old_install() {
+    local d="$W/o" lib="$W/o/lib.sh" out f pd=usr/var/lib/proot-distro; mkdir -p "$d"; sed '$d' "$SETUP" > "$lib"
+    old() { HOME="$d/home" PREFIX="$d/usr" bash -c '. "$1"; check_old_install; echo went-on' _ "$lib" 2>&1; }
+    mkdir -p "$d/home/.config" "$d/usr/bin" "$d/$pd/containers/ubuntu/rootfs/usr/local/lib/antux"
+    touch "$d/home/.config/antux-version" "$d/home/uninstall-antux.sh" "$d/usr/bin/antux-xfce4"
+    same "old name: AnTux itself is fine" "went-on" "$(old)"
+    for f in home/.config/droiddesk-version home/uninstall-droiddesk.sh usr/bin/droiddesk-gnome usr/bin/droiddesk-xfce4 usr/opt/droiddesk-mali-panvk \
+             $pd/containers/ubuntu-gnome $pd/containers/ubuntu/rootfs/usr/local/lib/droiddesk $pd/installed-rootfs/ubuntu/usr/local/lib/droiddesk; do
+        mkdir -p "$d/$f"; out=$(old); has "old name: $f is refused" "Nothing was changed" "$out"; hasnt "old name: stops for $f" "went-on" "$out"; rm -rf "${d:?}/$f"
+    done
+    has "old name: checked before anything is installed" "check_old_install" "$(sed -n '/^main() {/,/setup_environment/p' "$SETUP")"
+}
+
+# ---- GNOME: antux-gnome and its place in the setup ----
 test_gnome() {
     local d="$W/g" root out c; mkdir -p "$d/bin" "$d/tmp" "$d/home/.config" "$d/home/.shortcuts"
-    root="$d/var/lib/proot-distro/containers"; mkdir -p "$root/ubuntu/rootfs/usr/local/lib/droiddesk/mali-panvk" "$root/ubuntu/rootfs/usr/local/bin"
+    root="$d/var/lib/proot-distro/containers"; mkdir -p "$root/ubuntu/rootfs/usr/local/lib/antux/mali-panvk" "$root/ubuntu/rootfs/usr/local/bin"
     embedded DDGNOME | sed "s#/dev/mali0#$d/mali0#g; s#/dev/kgsl-3d0#$d/kgsl#g" > "$d/tool.sh"
     for c in am pkill pactl pulseaudio anland apt-get proot-distro termux-wake-lock termux-wake-unlock sleep; do printf '#!/bin/bash\necho "%s $*" >> "%s/calls"\nexit 0\n' "$c" "$d" > "$d/bin/$c"; done
     # Android's pm prints an error instead of an answer when its input is a terminal
@@ -154,12 +165,12 @@ test_gnome() {
     touch "$d/kgsl"; hasnt "GNOME: Adreno needs no Mali GPU" "Mali" "$(dg start)"
     has "GNOME: Adreno's driver must be the expected one" "does not have the expected checksum" "$(touch "$d/app"; mkdir -p "$root/ubuntu/rootfs/usr/bin"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/curl"; chmod +x "$d/bin/curl"; sed 's/^case "${1:-status}" in$/[ "${1:-}" != adreno ] || { install_adreno_driver; exit; }; &/' "$d/tool.sh" > "$d/tool2.sh"; HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash "$d/tool2.sh" adreno 2>&1)"
     same "GNOME: the refresh helper is for Adreno only" "yes" "$(embedded DDGNOME | sed -n '/^install_adreno_driver() {/,/^}/p' | grep -q 'write_helper steady-refresh.so' && [ "$(embedded DDGNOME | grep -c 'write_helper steady-refresh.so')" = 1 ] && echo yes)"
-    touch "$d/mali0"; same "GNOME: Mali devices get no Adreno driver" "|no" "$(HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash "$d/tool2.sh" adreno 2>&1)|$([ -e "$root/ubuntu/rootfs/usr/local/lib/droiddesk/adreno/build" ] && echo yes || echo no)"
-    rm -rf "$d/kgsl" "$d/app" "$d/bin/curl" "$root/ubuntu/rootfs/usr/local/lib/droiddesk/adreno" "$root/ubuntu/rootfs/usr/local/lib/aarch64-linux-gnu"; : > "$d/calls"
+    touch "$d/mali0"; same "GNOME: Mali devices get no Adreno driver" "|no" "$(HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash "$d/tool2.sh" adreno 2>&1)|$([ -e "$root/ubuntu/rootfs/usr/local/lib/antux/adreno/build" ] && echo yes || echo no)"
+    rm -rf "$d/kgsl" "$d/app" "$d/bin/curl" "$root/ubuntu/rootfs/usr/local/lib/antux/adreno" "$root/ubuntu/rootfs/usr/local/lib/aarch64-linux-gnu"; : > "$d/calls"
     touch "$d/mali0"; has "GNOME: refuses without the GPU driver" "mali-panvk enable" "$(dg install)"
     has "GNOME: start before install" "not installed" "$(dg start)"
-    touch "$root/ubuntu/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled"
-    printf '#!/bin/bash\n' > "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session"; chmod +x "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session"
+    touch "$root/ubuntu/rootfs/usr/local/lib/antux/mali-panvk/enabled"
+    printf '#!/bin/bash\n' > "$root/ubuntu/rootfs/usr/local/bin/antux-gnome-session"; chmod +x "$root/ubuntu/rootfs/usr/local/bin/antux-gnome-session"
     has "GNOME: the missing app is explained" "AnlandTermux-5.13.5-compatible.apk" "$(TERMUX_APK_RELEASE=F_DROID dg start)"
     has "GNOME: the app for Termux from GitHub" "AnlandTermux-5.13.5.apk" "$(TERMUX_APK_RELEASE=GITHUB dg start)"
     dgt() { script -qec "env HOME='$d/home' PREFIX='$d' TMPDIR='$d/tmp' PATH='$d/bin:$PATH' bash '$d/tool.sh' $1" /dev/null 2>&1; }
@@ -168,52 +179,52 @@ test_gnome() {
     touch "$d/run-xfce4-session"; has "GNOME: not together with XFCE4" "XFCE4 desktop is running" "$(dg start)"; rm "$d/run-xfce4-session"
     : > "$d/calls"; has "GNOME: the app doesn't connect" "did not connect" "$(dg start)"
     same "GNOME: it is opened again, twice, from behind Termux" "3 2" "$(grep -c 'clear-task -n com.anland.termux' "$d/calls") $(sed '/clear-task/,$!d' "$d/calls" | grep -B2 'clear-task' | grep -c 'TermuxActivity')"
-    printf '#!/bin/bash\necho "consumer connected"\n' > "$d/bin/anland"; echo "fr oss" > "$d/home/.config/droiddesk-gnome-layout"; : > "$d/calls"
+    printf '#!/bin/bash\necho "consumer connected"\n' > "$d/bin/anland"; echo "fr oss" > "$d/home/.config/antux-gnome-layout"; : > "$d/calls"
     mkdir -p "$root/ubuntu/rootfs/run"; touch "$root/ubuntu/rootfs/run/reboot-required"
     GNOME_SCALE=1.33 dg start >/dev/null
     same "GNOME: no leftover restart notice" "no" "$([ -e "$root/ubuntu/rootfs/run/reboot-required" ] && echo yes || echo no)"
-    has "GNOME: the power menu's service is started" "/usr/local/bin/droiddesk-gnome-power &" "$(embedded DDGNOME | grep -B2 '^exec gnome-shell')"
-    has "GNOME: keyboard and scale are passed on" "login ubuntu --user ubuntu --shared-tmp -- /usr/local/bin/droiddesk-gnome-session fr oss 1.33" "$(cat "$d/calls")"
-    mkdir -p "$root/ubuntu-gnome/rootfs/etc" "$root/ubuntu-gnome/rootfs/usr/local/bin"; cp -p "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session" "$root/ubuntu-gnome/rootfs/usr/local/bin/"; : > "$d/calls"; dg start >/dev/null
+    has "GNOME: the power menu's service is started" "/usr/local/bin/antux-gnome-power &" "$(embedded DDGNOME | grep -B2 '^exec gnome-shell')"
+    has "GNOME: keyboard and scale are passed on" "login ubuntu --user ubuntu --shared-tmp -- /usr/local/bin/antux-gnome-session fr oss 1.33" "$(cat "$d/calls")"
+    mkdir -p "$root/ubuntu-gnome/rootfs/etc" "$root/ubuntu-gnome/rootfs/usr/local/bin"; cp -p "$root/ubuntu/rootfs/usr/local/bin/antux-gnome-session" "$root/ubuntu-gnome/rootfs/usr/local/bin/"; : > "$d/calls"; dg start >/dev/null
     has "GNOME: the second container of alpha 1 still works" "login ubuntu-gnome --user ubuntu" "$(cat "$d/calls")"; rm -rf "$root/ubuntu-gnome"
     # Files for GNOME's Ubuntu
-    mkdir -p "$root/ubuntu/rootfs/etc"; dg update >/dev/null; local g="$root/ubuntu/rootfs/usr/local" x="$root/ubuntu/rootfs/etc/chromium.d/droiddesk-gnome"
-    same "GNOME: the helpers are complete" "7f454c46 6465780a" "$(head -c 4 "$g/lib/droiddesk/gldirect.so" | od -An -tx1 | tr -d ' \n') $(head -c 4 "$g/share/droiddesk/window.dex" | od -An -tx1 | tr -d ' \n')"
-    same "GNOME: the sound server's helper is complete" "7f454c46" "$(head -c 4 "$g/lib/droiddesk/aaudio-close.so" | od -An -tx1 | tr -d ' \n')"
-    same "GNOME: Chromium's GPU helper is complete" "7f454c46" "$(head -c 4 "$g/lib/droiddesk/gbmheap.so" | od -An -tx1 | tr -d ' \n')"
+    mkdir -p "$root/ubuntu/rootfs/etc"; dg update >/dev/null; local g="$root/ubuntu/rootfs/usr/local" x="$root/ubuntu/rootfs/etc/chromium.d/antux-gnome"
+    same "GNOME: the helpers are complete" "7f454c46 6465780a" "$(head -c 4 "$g/lib/antux/gldirect.so" | od -An -tx1 | tr -d ' \n') $(head -c 4 "$g/share/antux/window.dex" | od -An -tx1 | tr -d ' \n')"
+    same "GNOME: the sound server's helper is complete" "7f454c46" "$(head -c 4 "$g/lib/antux/aaudio-close.so" | od -An -tx1 | tr -d ' \n')"
+    same "GNOME: Chromium's GPU helper is complete" "7f454c46" "$(head -c 4 "$g/lib/antux/gbmheap.so" | od -An -tx1 | tr -d ' \n')"
     same "GNOME: ALSA stays as it is without its PulseAudio plugin" "no" "$([ -e "$root/ubuntu/rootfs/etc/asound.conf" ] && echo yes || echo no)"
     mkdir -p "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/alsa-lib"; touch "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_pulse.so"
     dg update >/dev/null; has "GNOME: ALSA programs get the sound server" "type pulse" "$(cat "$root/ubuntu/rootfs/etc/asound.conf")"
     echo "# mine" > "$root/ubuntu/rootfs/etc/asound.conf"; dg update >/dev/null; same "GNOME: but not over the user's file" "# mine" "$(cat "$root/ubuntu/rootfs/etc/asound.conf")"
     same "GNOME: Settings keeps the pages it can't start without" "sound" "$(for c in wifi wwan sharing wacom sound; do [ ! -e "$g/share/applications/gnome-$c-panel.desktop" ] || printf %s "$c"; done)"
-    same "GNOME: Chromium's flags are for GNOME only" "|--no-sandbox" "$(CHROMIUM_FLAGS='' bash -c '. "$1"; printf %s "$CHROMIUM_FLAGS|"; DROIDDESK_GNOME=1; . "$1"; set -- $CHROMIUM_FLAGS; printf %s "$1"' _ "$x")"
+    same "GNOME: Chromium's flags are for GNOME only" "|--no-sandbox" "$(CHROMIUM_FLAGS='' bash -c '. "$1"; printf %s "$CHROMIUM_FLAGS|"; ANTUX_GNOME=1; . "$1"; set -- $CHROMIUM_FLAGS; printf %s "$1"' _ "$x")"
     mkdir -p "$d/ffbin"; printf '#!/bin/sh\necho "${ZINK_DEBUG:-none} $1"\n' > "$d/ffbin/firefox"; chmod +x "$d/ffbin/firefox"; sed "s#/usr/bin/firefox#$d/ffbin/firefox#" "$g/bin/firefox" > "$d/ffbin/start"
-    same "GNOME: Firefox draws without flicker, in GNOME only" "norp,sync a b|none a b|mine a b" "$(DROIDDESK_GNOME=1 sh "$d/ffbin/start" "a b")|$(env -u DROIDDESK_GNOME sh "$d/ffbin/start" "a b")|$(DROIDDESK_GNOME=1 ZINK_DEBUG=mine sh "$d/ffbin/start" "a b")"
-    same "GNOME: the small window is off" "no" "$([ -e "$g/share/droiddesk/fast-cores-on" ] && echo yes || echo no)"
-    dg fast-cores on >/dev/null; same "GNOME: and there for those who want it" "yes" "$([ -e "$g/share/droiddesk/fast-cores-on" ] && echo yes || echo no)"; dg fast-cores off >/dev/null
+    same "GNOME: Firefox draws without flicker, in GNOME only" "norp,sync a b|none a b|mine a b" "$(ANTUX_GNOME=1 sh "$d/ffbin/start" "a b")|$(env -u ANTUX_GNOME sh "$d/ffbin/start" "a b")|$(ANTUX_GNOME=1 ZINK_DEBUG=mine sh "$d/ffbin/start" "a b")"
+    same "GNOME: the small window is off" "no" "$([ -e "$g/share/antux/fast-cores-on" ] && echo yes || echo no)"
+    dg fast-cores on >/dev/null; same "GNOME: and there for those who want it" "yes" "$([ -e "$g/share/antux/fast-cores-on" ] && echo yes || echo no)"; dg fast-cores off >/dev/null
     has "GNOME: Software is off" "NoDisplay=true" "$(cat "$g/share/applications/org.gnome.Software.desktop")"
     dg software on >/dev/null; same "GNOME: Software on" "no" "$([ -e "$g/share/applications/org.gnome.Software.desktop" ] && echo yes || echo no)"; dg software off >/dev/null
-    : > "$d/calls"; dg start >/dev/null; has "GNOME: apps get an empty list of PCI cards" "pci-devices:/proc/bus/pci/devices" "$(cat "$d/calls")"; hasnt "GNOME: Anland's window manager as it is without DroidDesk's build" "libmutter" "$(cat "$d/calls")"
-    mkdir -p "$g/lib/droiddesk/mutter" "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu"; echo stock > "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0"; echo stock | sha256sum > "$g/lib/droiddesk/mutter/for"
-    : > "$d/calls"; dg start >/dev/null; has "GNOME: DroidDesk's build for the version it was made from" "mutter/libmutter-18.so.0:/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0" "$(cat "$d/calls")"
+    : > "$d/calls"; dg start >/dev/null; has "GNOME: apps get an empty list of PCI cards" "pci-devices:/proc/bus/pci/devices" "$(cat "$d/calls")"; hasnt "GNOME: Anland's window manager as it is without AnTux's build" "libmutter" "$(cat "$d/calls")"
+    mkdir -p "$g/lib/antux/mutter" "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu"; echo stock > "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0"; echo stock | sha256sum > "$g/lib/antux/mutter/for"
+    : > "$d/calls"; dg start >/dev/null; has "GNOME: AnTux's build for the version it was made from" "mutter/libmutter-18.so.0:/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0" "$(cat "$d/calls")"
     echo newer > "$root/ubuntu/rootfs/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0"; : > "$d/calls"; dg start >/dev/null; hasnt "GNOME: not after an update of Anland" "libmutter" "$(cat "$d/calls")"
-    # DroidDesk's build of the window manager: a good download, a damaged one, and once only
-    rm -rf "$g/lib/droiddesk/mutter"; mkdir -p "$d/q"; echo lib > "$d/q/libmutter-18.so.0"; echo hash > "$d/q/for"; tar -czf "$d/q.tgz" -C "$d/q" .
+    # AnTux's build of the window manager: a good download, a damaged one, and once only
+    rm -rf "$g/lib/antux/mutter"; mkdir -p "$d/q"; echo lib > "$d/q/libmutter-18.so.0"; echo hash > "$d/q/for"; tar -czf "$d/q.tgz" -C "$d/q" .
     printf '#!/bin/bash\n[ -e "%s/q.tgz" ] && cp "%s/q.tgz" "${@: -2:1}"\n' "$d" "$d" > "$d/bin/curl"; chmod +x "$d/bin/curl"
     has "GNOME: a wrong download of the window manager is refused" "could not be downloaded" "$(dg update)"
-    same "GNOME: and nothing of it stays" "no" "$([ -e "$g/lib/droiddesk/mutter" ] || [ -e "$g/lib/droiddesk/mutter.new" ] && echo yes || echo no)"
+    same "GNOME: and nothing of it stays" "no" "$([ -e "$g/lib/antux/mutter" ] || [ -e "$g/lib/antux/mutter.new" ] && echo yes || echo no)"
     sed -i "s/^QUIET_SHA=.*/QUIET_SHA=$(sha256sum "$d/q.tgz" | cut -d' ' -f1)/" "$d/tool.sh"
-    dg update >/dev/null; same "GNOME: the window manager is installed" "lib hash" "$(cat "$g/lib/droiddesk/mutter/libmutter-18.so.0") $(cat "$g/lib/droiddesk/mutter/for")"
-    rm "$d/q.tgz"; hasnt "GNOME: and not downloaded again" "could not be" "$(dg update)"; rm "$d/bin/curl"; rm -rf "$g/lib/droiddesk/mutter"
+    dg update >/dev/null; same "GNOME: the window manager is installed" "lib hash" "$(cat "$g/lib/antux/mutter/libmutter-18.so.0") $(cat "$g/lib/antux/mutter/for")"
+    rm "$d/q.tgz"; hasnt "GNOME: and not downloaded again" "could not be" "$(dg update)"; rm "$d/bin/curl"; rm -rf "$g/lib/antux/mutter"
     # Sound: GNOME's own settings with Android's current output, never Termux's default.pa
     printf '#!/bin/bash\n[ -z "${PULSE_SERVER:-}" ] || exit 1\necho "preload=${LD_PRELOAD:-none}" >> "%s/calls"\nfor a in "$@"; do case "$a" in --file=*) cp "${a#--file=}" "%s/pa" ;; esac; done\necho "pulseaudio $*" >> "%s/calls"\n' "$d" "$d" "$d" > "$d/bin/pulseaudio"
     : > "$d/calls"; PULSE_SERVER=127.0.0.1 dg sound >/dev/null; has "GNOME: sound without Termux's defaults" "pulseaudio --start --exit-idle-time=-1 -n --file=" "$(cat "$d/calls")"
-    has "GNOME: and with the protection against freezing" "preload=$g/lib/droiddesk/aaudio-close.so" "$(cat "$d/calls")"
+    has "GNOME: and with the protection against freezing" "preload=$g/lib/antux/aaudio-close.so" "$(cat "$d/calls")"
     has "GNOME: sound goes to Android's current output" "module-aaudio-sink" "$(cat "$d/pa")"; hasnt "GNOME: and not to the old one" "sles" "$(cat "$d/pa")"
     has "GNOME: sound is for this device only" "listen=127.0.0.1 auth-ip-acl=127.0.0.1" "$(cat "$d/pa")"
     printf '#!/bin/bash\nexit 1\n' > "$d/bin/pactl"; has "GNOME: no sound server is said" "Sound is not available" "$(dg sound)"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/pactl"
     # A restart waits until the first start has tidied up, and doctor changes nothing
-    /bin/sleep 60 & c=$!; echo "$c" > "$d/tmp/droiddesk-gnome.pid"; ( /bin/sleep 1; kill "$c" ) &
+    /bin/sleep 60 & c=$!; echo "$c" > "$d/tmp/antux-gnome.pid"; ( /bin/sleep 1; kill "$c" ) &
     printf '#!/bin/bash\n/bin/sleep "$@"\n' > "$d/bin/sleep"; dg stop >/dev/null; same "GNOME: stop waits for the other terminal" "gone" "$(kill -0 "$c" 2>/dev/null && echo there || echo gone)"
     printf '#!/bin/bash\nexit 0\n' > "$d/bin/sleep"
     mkdir -p "$root/ubuntu/rootfs/var/lib/dpkg"; printf 'Package: libmutter-18-0\nStatus: hold ok installed\nVersion: 50.1\n\n' > "$root/ubuntu/rootfs/var/lib/dpkg/status"
@@ -221,16 +232,16 @@ test_gnome() {
     same "GNOME: doctor changes nothing" "$out" "$(find "$root" "$d/home" -type f -exec sha256sum {} + | sort)"
     has "GNOME: doctor sees the held packages" "[+] Anland's window manager: 50.1" "$c"; has "GNOME: doctor counts problems" "problem(s) found" "$c"
     # Shortcuts in GNOME: Files sidebar and dock, added once
-    embedded DDGNOME | awk '/bin\/droiddesk-gnome-shell" << .E.$/ { f = 1; next } /^E$/ { f = 0 } f' | sed "s#^termux=.*;#termux=$d/files;#; s#/sdcard#$d/sdcard#; s#^bookmark /system#bookmark $d/none#" > "$d/shell.sh"
+    embedded DDGNOME | awk '/bin\/antux-gnome-shell" << .E.$/ { f = 1; next } /^E$/ { f = 0 } f' | sed "s#^termux=.*;#termux=$d/files;#; s#/sdcard#$d/sdcard#; s#^bookmark /system#bookmark $d/none#" > "$d/shell.sh"
     mkdir -p "$d/guest/.config/gtk-3.0" "$d/files/home" "$d/files/usr"; printf "file:///x/containers/ubuntu/rootfs XFCE4 Root (/)\nfile:///mine Mine\n" > "$d/guest/.config/gtk-3.0/bookmarks"
     printf '#!/bin/bash\n[ "$1 $3" = "get favorite-apps" ] && cat "%s/dock"\n[ "$1 $3" = "set favorite-apps" ] && echo "$4" > "%s/dock"\nexit 0\n' "$d" "$d" > "$d/bin/gsettings"
     printf '#!/bin/bash\nexit 1\n' > "$d/bin/gdbus"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/gnome-shell"; chmod +x "$d/bin"/*
     gs() { HOME="$d/guest" ANLAND_SOCKET=x PATH="$d/bin:$PATH" bash "$d/shell.sh" fr "" 1 >/dev/null 2>&1; }
-    mkdir -p "$d/guest/.config"; touch "$d/guest/.config/droiddesk-gnome-first-run"; echo "['firefox.desktop', 'org.gnome.Ptyxis.desktop', 'b.desktop']" > "$d/dock"
-    gs; same "GNOME: terminals in the dock" "['firefox.desktop', 'droiddesk-termux.desktop', 'droiddesk-ubuntu.desktop', 'b.desktop']" "$(cat "$d/dock")"
-    sed -i '/without ptyxis/d' "$d/guest/.config/droiddesk-gnome-shortcuts"; echo "['a.desktop', 'droiddesk-termux.desktop', 'org.gnome.Ptyxis.desktop']" > "$d/dock"; gs
-    same "GNOME: the broken terminal leaves an existing dock" "['a.desktop', 'droiddesk-termux.desktop']" "$(cat "$d/dock")"
-    sed -i '/without power icon/d' "$d/guest/.config/droiddesk-gnome-shortcuts"; echo "['a.desktop', 'droiddesk-stop-gnome.desktop']" > "$d/dock"; gs
+    mkdir -p "$d/guest/.config"; touch "$d/guest/.config/antux-gnome-first-run"; echo "['firefox.desktop', 'org.gnome.Ptyxis.desktop', 'b.desktop']" > "$d/dock"
+    gs; same "GNOME: terminals in the dock" "['firefox.desktop', 'antux-termux.desktop', 'antux-ubuntu.desktop', 'b.desktop']" "$(cat "$d/dock")"
+    sed -i '/without ptyxis/d' "$d/guest/.config/antux-gnome-shortcuts"; echo "['a.desktop', 'antux-termux.desktop', 'org.gnome.Ptyxis.desktop']" > "$d/dock"; gs
+    same "GNOME: the broken terminal leaves an existing dock" "['a.desktop', 'antux-termux.desktop']" "$(cat "$d/dock")"
+    sed -i '/without power icon/d' "$d/guest/.config/antux-gnome-shortcuts"; echo "['a.desktop', 'antux-stop-gnome.desktop']" > "$d/dock"; gs
     same "GNOME: the old power icon leaves an existing dock" "['a.desktop']" "$(cat "$d/dock")"
     out=$(cat "$d/guest/.config/gtk-3.0/bookmarks"); has "GNOME: Termux folder in Files" "file://$d/files/home Termux Home" "$out"; hasnt "GNOME: no XFCE4 folders in Files" "XFCE4" "$out"; has "GNOME: own bookmarks stay" "file:///mine Mine" "$out"
     hasnt "GNOME: no Android Storage without permission" "Android Storage" "$out"
@@ -248,24 +259,24 @@ test_gnome() {
     local steps="step_update step_repos step_x11 step_desktop step_gnome_base step_gpu step_audio step_apps step_python step_proot step_launchers step_theme step_shortcuts step_gnome write_gpu_settings"
     { sed '$d' "$SETUP"; for c in $steps; do echo "$c() { echo \"<$c>\"; }"; done; echo 'clear() { :; }; run_logged() { :; }; show_completion() { :; }; setup_environment() { IS_MEDIATEK=$MTK; }; main'; } | sed "s#/dev/mali0#$d/mali0#g" > "$d/main.sh"
     run_main() { rm -rf "$d/h2"; mkdir -p "$d/h2"; [ -z "$3" ] || touch "$d/h2/$3"; HOME="$d/h2" PREFIX="$d" TMPDIR="$d/tmp" DESKTOP_ENV="$1" MTK="$2" PATH="$d/bin:$PATH" bash "$d/main.sh" 2>&1 < /dev/null; }
-    rm -f "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session"
+    rm -f "$root/ubuntu/rootfs/usr/local/bin/antux-gnome-session"
     out=$(run_main gnome 1 "" | grep -o '<.*>' | tr -d '\n')
     same "GNOME only: nothing of XFCE4 is installed" "<step_update><step_repos><step_gnome_base><step_gpu><write_gpu_settings><step_audio><step_python><step_proot><step_gnome>" "$out"
     out=$(run_main xfce4 1 "" | grep -o '<.*>' | tr -d '\n')
     same "XFCE4 only: nothing of GNOME is installed" "<step_update><step_repos><step_x11><step_desktop><step_gpu><step_audio><step_apps><step_python><step_proot><step_launchers><step_theme><step_shortcuts>" "$out"
     out=$(run_main gnome 0 ""); has "GNOME: refused on other devices" "needs a Qualcomm Adreno GPU, or a MediaTek device" "$out"; hasnt "GNOME: nothing installed on other devices" "<step_" "$out"
     out=$(run_main gnome 1 start-x11.sh); has "GNOME over XFCE4: refused" "XFCE4 is installed on this device" "$out"; hasnt "GNOME over XFCE4: nothing changed" "<step_" "$out"
-    touch "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session"
+    touch "$root/ubuntu/rootfs/usr/local/bin/antux-gnome-session"
     out=$(run_main xfce4 1 ""); has "XFCE4 over GNOME: refused" "GNOME is installed on this device" "$out"; hasnt "XFCE4 over GNOME: nothing changed" "<step_" "$out"
     # step_gnome itself
     { sed '$d' "$SETUP"; echo 'run_logged() { shift; echo "run: $*"; }; WANT_GNOME=true; step_gnome'; } > "$d/sg.sh"
     sg() { rm -rf "$d/h3"; mkdir -p "$d/h3"; HOME="$d/h3" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash -c '. <(sed "s/; step_gnome\$/; PANVK_ACTIVE=$2; step_gnome/" "$1")' _ "$d/sg.sh" "$1" 2>&1; }
-    out=$(sg 1); has "GNOME: installed" "run: droiddesk-gnome install" "$out"
-    same "GNOME: home-screen shortcut and stop script" "exec droiddesk-gnome start droiddesk-gnome stop" "$(tail -1 "$d/h3/.shortcuts/Ubuntu Desktop") $(tail -1 "$d/h3/stop-linux.sh")"
+    out=$(sg 1); has "GNOME: installed" "run: antux-gnome install" "$out"
+    same "GNOME: home-screen shortcut and stop script" "exec antux-gnome start antux-gnome stop" "$(tail -1 "$d/h3/.shortcuts/Ubuntu Desktop") $(tail -1 "$d/h3/stop-linux.sh")"
     same "GNOME: no XFCE4 start script" "no" "$([ -e "$d/h3/start-x11.sh" ] && echo yes || echo no)"
     has "GNOME: without the GPU driver" "choose XFCE4" "$(sg 0)"
-    sed -i 's/; echo "run: /; echo apt-details > "$TERMUX_TMP\/droiddesk-gnome-install.log"; echo "run: /' "$d/sg.sh"; sg 1 >/dev/null
-    has "GNOME: the details are in the setup's log" "apt-details" "$(cat "$d/h3/droiddesk-setup.log")"
+    sed -i 's/; echo "run: /; echo apt-details > "$TERMUX_TMP\/antux-gnome-install.log"; echo "run: /' "$d/sg.sh"; sg 1 >/dev/null
+    has "GNOME: the details are in the setup's log" "apt-details" "$(cat "$d/h3/antux-setup.log")"
 }
 
 # ---- proot-menu-sync.sh ----
@@ -304,13 +315,13 @@ test_mali_panvk() {
     local d="$W/p"; mkdir -p "$d/bin"
     embedded PGPUENV | sed 's/\[ -r \/dev\/mali0 \] && \[ -w \/dev\/mali0 \]/true/' > "$d/env.sh"
     embedded PMALIPANVK | sed -e 's/^    \(check_device\|check_dmabuf_heap\|install_opencl\)$/    :/' > "$d/tool.sh"
-    printf '#!/bin/bash\necho x >> "%s"\ngrep -q good "$DROIDDESK_PANVK_DIR/libvulkan_panfrost.so" && echo "renderer: PanVK test"\n' "$d/probes" > "$d/bin/eglinfo"
+    printf '#!/bin/bash\necho x >> "%s"\ngrep -q good "$ANTUX_PANVK_DIR/libvulkan_panfrost.so" && echo "renderer: PanVK test"\n' "$d/probes" > "$d/bin/eglinfo"
     printf '#!/bin/bash\necho "  deviceName   = $FAKE_GPU"\n' > "$d/bin/vulkaninfo"; chmod +x "$d/bin"/*
     echo good1 > "$d/good1"; echo good2 > "$d/good2"; echo broken > "$d/broken"
     tool() {
         : > "$d/probes"
-        env -u DISPLAY PATH="$d/bin:$PATH" DROIDDESK_PANVK_DIR="$d/drv" DROIDDESK_GPU_ENV="$d/env.sh" \
-            DROIDDESK_VULKANINFO="$d/bin/vulkaninfo" bash "$d/tool.sh" "$@" 2>&1
+        env -u DISPLAY PATH="$d/bin:$PATH" ANTUX_PANVK_DIR="$d/drv" ANTUX_GPU_ENV="$d/env.sh" \
+            ANTUX_VULKANINFO="$d/bin/vulkaninfo" bash "$d/tool.sh" "$@" 2>&1
     }
     state() { echo "$(cat "$d/drv/libvulkan_panfrost.so" 2>/dev/null) $([ -e "$d/drv/enabled" ] && echo on || echo off) $(ls -d "$d"/drv.* 2>/dev/null)"; }
     export FAKE_GPU="Mali-G925"
@@ -328,31 +339,31 @@ test_mali_panvk() {
     local rev
     for rev in "3 software" "4 panvk" "5 panvk"; do
         echo "${rev% *}" > "$d/drv/revision"
-        same "driver revision ${rev% *}" "${rev#* }" "$(DROIDDESK_KGSL="$d/none" DROIDDESK_PANVK_DIR="$d/drv" bash -c '. "$1"; echo "$DROIDDESK_GPU_ACTIVE"' _ "$d/env.sh")"
+        same "driver revision ${rev% *}" "${rev#* }" "$(ANTUX_KGSL="$d/none" ANTUX_PANVK_DIR="$d/drv" bash -c '. "$1"; echo "$ANTUX_GPU_ACTIVE"' _ "$d/env.sh")"
     done
     unset FAKE_GPU
     # Qualcomm Adreno: Zink only with a Turnip that supports Android's Adreno driver
     [ ! -e /dev/mali0 ] || return 0
     touch "$d/kgsl"; echo "x /dev/kgsl-3d0 x" > "$d/turnip-kgsl"; echo "x /dev/dri x" > "$d/turnip-ubuntu"
-    adreno() { DROIDDESK_KGSL="$d/kgsl" DROIDDESK_TURNIP="$d/$1" DROIDDESK_PANVK_DIR="$d/none" DROIDDESK_GPU="${2:-}" \
-        MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink bash -c '. "$1"; echo "$DROIDDESK_GPU_ACTIVE $GALLIUM_DRIVER ${MESA_LOADER_DRIVER_OVERRIDE:-none}"' _ "$d/env0.sh"; }
+    adreno() { ANTUX_KGSL="$d/kgsl" ANTUX_TURNIP="$d/$1" ANTUX_PANVK_DIR="$d/none" ANTUX_GPU="${2:-}" \
+        MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink bash -c '. "$1"; echo "$ANTUX_GPU_ACTIVE $GALLIUM_DRIVER ${MESA_LOADER_DRIVER_OVERRIDE:-none}"' _ "$d/env0.sh"; }
     embedded PGPUENV > "$d/env0.sh"
-    # (not on a phone where DroidDesk has installed the driver in this very Ubuntu)
+    # (not on a phone where AnTux has installed the driver in this very Ubuntu)
     grep -qs /dev/kgsl-3d0 /usr/local/lib/aarch64-linux-gnu/libvulkan_freedreno.so || same "Adreno, Ubuntu's Turnip" "software llvmpipe none" "$(adreno turnip-ubuntu)"
     same "Adreno, Turnip with kgsl" "adreno zink zink" "$(adreno turnip-kgsl)"
     same "Adreno, software requested" "software llvmpipe none" "$(adreno turnip-kgsl software)"
 }
 
-# ---- DROIDDESK_MALI_PANVK values ----
+# ---- ANTUX_MALI_PANVK values ----
 test_option_values() {
     local v lib="$W/lib.sh"; sed '$d' "$SETUP" > "$lib"
     for v in "off 0" "0 0" "no 0" "1 1" "ON 1" "auto auto" "maybe auto"; do
-        same "DROIDDESK_MALI_PANVK=${v% *}" "${v#* }" "$(HOME="$W" DROIDDESK_MALI_PANVK="${v% *}" bash -c '. "$1" 2>/dev/null; echo "$DROIDDESK_MALI_PANVK"' _ "$lib")"
+        same "ANTUX_MALI_PANVK=${v% *}" "${v#* }" "$(HOME="$W" ANTUX_MALI_PANVK="${v% *}" bash -c '. "$1" 2>/dev/null; echo "$ANTUX_MALI_PANVK"' _ "$lib")"
     done
-    same "DROIDDESK_TERMUX_PANVK=off" "0 auto" "$(HOME="$W" DROIDDESK_TERMUX_PANVK=off bash -c '. "$1" 2>/dev/null; echo "$DROIDDESK_TERMUX_PANVK $DROIDDESK_MALI_PANVK"' _ "$lib")"
+    same "ANTUX_TERMUX_PANVK=off" "0 auto" "$(HOME="$W" ANTUX_TERMUX_PANVK=off bash -c '. "$1" 2>/dev/null; echo "$ANTUX_TERMUX_PANVK $ANTUX_MALI_PANVK"' _ "$lib")"
 }
 
-# ---- display-profile.sh and uninstall-droiddesk.sh ----
+# ---- display-profile.sh and uninstall-antux.sh ----
 test_uninstall() {
     local home="$W/u/home" prefix="$W/u/usr" c icons x
     icons="$home/.local/share/icons/hicolor"; x="$home/.Xresources"
@@ -364,25 +375,25 @@ test_uninstall() {
     run() { HOME="$home" PREFIX="$prefix" TMPDIR="$prefix/tmp" PATH="$prefix/bin:$PATH" bash "$@" >/dev/null 2>&1 || bad "$1 exit code"; }
 
     run "$W/u/dp.sh" 1440p
-    same "1440p uses the monitor profile" "! DroidDesk HiDPI settings
+    same "1440p uses the monitor profile" "! AnTux HiDPI settings
 Xft.dpi: 96" "$(cat "$x")"
     printf 'XTerm*font: mono\nXft.dpi: 110\nemacs.x: 1' > "$x"
     run "$W/u/dp.sh" monitor; run "$W/u/dp.sh" tablet
     same "own .Xresources lines are kept" "XTerm*font: mono
 emacs.x: 1
-! DroidDesk display profile
+! AnTux display profile
 Xft.dpi: 144" "$(cat "$x")"
 
     echo a > "$icons/48x48/apps/synced.png"; echo b > "$icons/64x64/apps/own.png"; echo keep > "$home/keep.txt"
     printf '48x48/apps/synced.png\n48x48/apps/../../../../../../../keep.txt\n' > "$home/.local/share/proot-wrappers/.synced-icons"
     printf '[Default Applications]\napplication/x-ica=proot-wfica.desktop\ntext/plain=mousepad.desktop\n' > "$home/.config/mimeapps.list"
-    echo 2.0.0 > "$home/.config/droiddesk-version"
-    mkdir -p "$home/.local/share/droiddesk-xfce4" "$home/.local/share/applications" "$prefix/etc/chromium"
-    touch "$home/.local/share/droiddesk-xfce4/window.dex" "$prefix/bin/droiddesk-xfce4" "$prefix/etc/chromium/droiddesk-xfce4.conf" "$prefix/tmp/droiddesk-xfce4.pa"
-    printf '[Desktop Entry]\nNoDisplay=true\nX-DroidDesk=hidden\n' > "$home/.local/share/applications/vkcube.desktop"
-    printf '# DroidDesk: dark apps\n[Settings]\n' > "$home/.config/gtk-3.0/settings.ini"
+    echo 2.0.0 > "$home/.config/antux-version"
+    mkdir -p "$home/.local/share/antux-xfce4" "$home/.local/share/applications" "$prefix/etc/chromium"
+    touch "$home/.local/share/antux-xfce4/window.dex" "$prefix/bin/antux-xfce4" "$prefix/etc/chromium/antux-xfce4.conf" "$prefix/tmp/antux-xfce4.pa"
+    printf '[Desktop Entry]\nNoDisplay=true\nX-AnTux=hidden\n' > "$home/.local/share/applications/vkcube.desktop"
+    printf '# AnTux: dark apps\n[Settings]\n' > "$home/.config/gtk-3.0/settings.ini"
     touch "$prefix/tmp/proot-mpv.log" "$prefix/tmp/virgl.log" "$prefix/tmp/other.log"
-    run "$REPO/uninstall-droiddesk.sh" --yes
+    run "$REPO/uninstall-antux.sh" --yes
     same "uninstaller leaves only the user's files" "home/.Xresources
 home/.config/mimeapps.list
 home/.local/share/icons/hicolor/64x64/apps/own.png
@@ -396,7 +407,7 @@ text/plain=mousepad.desktop" "$(cat "$home/.config/mimeapps.list")"
 
 # ---- termux-panvk: install, guard and crash protection, with a pretend GPU ----
 test_termux_panvk() {
-    local d="$W/t" state; mkdir -p "$d/bin" "$d/home/.config"; state="$d/home/.config/droiddesk-gpu-session"
+    local d="$W/t" state; mkdir -p "$d/bin" "$d/home/.config"; state="$d/home/.config/antux-gpu-session"
     embedded TPANVK > "$d/tool.sh"; : > "$d/mali"; echo boot1 > "$d/boot"
     cat > "$d/bin/vulkaninfo" <<'E'
 #!/bin/bash
@@ -408,8 +419,8 @@ E
     printf '#!/bin/bash\necho "ii "\n' > "$d/bin/dpkg-query"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/ln"; chmod +x "$d/bin"/*
     echo good > "$d/good"; echo broken > "$d/broken"
     tp() {
-        env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES HOME="$d/home" PREFIX="$d" PATH="$d/bin:$PATH" DROIDDESK_TERMUX_PANVK_DIR="$d/drv" \
-            DROIDDESK_MALI_DEV="$d/mali" DROIDDESK_BOOT_ID="$d/boot" bash "$d/tool.sh" "$@" 2>&1
+        env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES HOME="$d/home" PREFIX="$d" PATH="$d/bin:$PATH" ANTUX_TERMUX_PANVK_DIR="$d/drv" \
+            ANTUX_MALI_DEV="$d/mali" ANTUX_BOOT_ID="$d/boot" bash "$d/tool.sh" "$@" 2>&1
     }
     on() { if [ -e "$d/drv/enabled" ]; then echo on; else echo off; fi; }
     export FAKE_GPU="Mali-G925" FAKE_SOC="Mediatek" FAKE_REASON=""
@@ -442,6 +453,7 @@ test_desktop
 test_xfce_tool
 test_xfce_adreno
 test_version
+test_old_install
 test_gnome
 test_menu_sync
 test_mali_panvk

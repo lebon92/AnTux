@@ -19,7 +19,7 @@ jobs:
           apt-get update -y
           apt-get install -y --no-install-recommends git ca-certificates
 
-      - name: Checkout DroidDesk
+      - name: Checkout AnTux
         uses: actions/checkout@v7
 
       - name: Build patched libvulkan_panfrost.so
@@ -43,7 +43,7 @@ jobs:
       - name: Upload built driver artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mali-panvk-glibc-droiddesk
+          name: mali-panvk-glibc-antux
           if-no-files-found: error
           path: |
             /tmp/mali-panvk-src/dist/*.zip

@@ -1,377 +1,270 @@
-# DroidDesk
+<h1 align="center">AnTux</h1>
 
-Run a full native Linux desktop (XFCE4) on Android phones and tablets using **Termux + Termux:X11 + Ubuntu PRoot** — no root required, no emulator, direct kernel performance.
+<p align="center"><b>Ubuntu's GNOME or a light XFCE4 desktop on your Android phone or tablet, drawn by its GPU. No root.</b></p>
 
-This fork enhances upstream [DroidDesk](https://github.com/orailnoor/DroidDesk) with accurate hardware detection and full support for **ARM Mali / MediaTek Dimensity** devices alongside **Qualcomm Snapdragon / Adreno** hardware, responsive HiDPI scaling, international keyboard mapping, and 1-tap Android home-screen launchers.
+<p align="center">
+<a href="https://github.com/lebon92/AnTux/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/lebon92/AnTux"></a>
+<a href="https://github.com/lebon92/AnTux/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/lebon92/AnTux/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+<a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
+</p>
 
----
+AnTux is one setup script for [Termux](https://termux.dev). It installs a complete Linux desktop and the right open-source
+[Mesa](https://mesa3d.org) driver for your device:
 
-## Which version should I install?
+- **Qualcomm Snapdragon (Adreno):** Turnip for Vulkan, Freedreno or Zink for OpenGL
+- **MediaTek (ARM Mali):** PanVK for Vulkan, Zink for OpenGL
 
-| | Version | For |
-|---|---|---|
-| **Stable** | `1.3.1-lebon92.9` | Everyday use. Best choice if you are not sure. |
-| **Beta** | `2.0.0-beta.1` | The next stable version, on XFCE4. On MediaTek devices the whole desktop runs on the Mali GPU. It can still have bugs. |
-| **Alpha** | `2.1.0-alpha.8` | Trying Ubuntu's GNOME desktop instead of XFCE4, on MediaTek (Mali) and Snapdragon (Adreno) devices, and a faster XFCE4 on both. Expect bugs. See [docs/gnome.md](docs/gnome.md) and [docs/xfce4.md](docs/xfce4.md). |
+Programs run directly on Android's kernel, with no emulator and no virtual machine.
 
-**Stable**, in Termux:
+> [!IMPORTANT]
+> **Only clean installs are supported.** AnTux was called DroidDesk until version `2.1.0-alpha.8`. Those releases are outdated,
+> and **upgrading from any of them is not supported**: the setup stops if it finds one. See
+> [Coming from DroidDesk](#coming-from-droiddesk).
+
+**Contents:** [Results](#results) · [Which desktop?](#which-desktop) · [Supported devices](#supported-devices) · [Install](#install) ·
+[Use](#use) · [Keep Android from closing it](#keep-android-from-closing-it) · [How it works](#how-it-works) · [Known limits](#known-limits) ·
+[Uninstall](#uninstall) · [Credits](#credits)
+
+## Results
+
+Measured on two real devices with 120 Hz screens. Pictures per second, higher is better.
+
+| | Galaxy Tab S11 Ultra<br>Dimensity 9400+, Mali-G925 | Galaxy Z Fold 7<br>Snapdragon 8 Elite, Adreno 830 |
+| --- | --- | --- |
+| **GNOME:** Chromium, scrolling / WebGL 2 | **114 / 110** | **120 / 119** |
+| **GNOME:** Firefox, scrolling / WebGL 2 | 31 / 69, or 65 / 67 with `fast-cores` | 100 / 114, or 118 / 118 with `fast-cores` |
+| **GNOME:** CPU use when idle (100% = one core) | 4% | 3-4% |
+| **XFCE4:** Chromium, scrolling | **117** | **99** (warm phone) |
+| **XFCE4:** Firefox, scrolling / WebGL 2 | not measured the same way | 114 / 118 |
+| **XFCE4:** 1080p60 video on the whole screen, 60 s | 0 dropped (mpv from Termux) | 0 dropped (mpv from Ubuntu) |
+| **Start of the desktop** | not measured | GNOME 4.1 s, XFCE4 4.6 s |
+
+What the GPU drivers change for apps installed in Ubuntu (glmark2 score):
+
+| | Drawn by the CPU | With AnTux's driver | |
+| --- | --- | --- | --- |
+| Mali-G925 (1280x720, XFCE4) | 69 | **306** | 4.4 times faster |
+| Adreno 830 (XFCE4) | 82 | **573** | 7 times faster |
+
+The two rows were measured with different settings, so compare only within a row. Blender 5 on the Mali tablet turns a rendered view at
+23 instead of 1.4 pictures per second. All numbers and how they were measured: [GNOME](docs/gnome.md#results) ·
+[XFCE4](docs/xfce4.md) · [Mali driver for Ubuntu apps](docs/mali-panvk.md) · [Mali driver for Termux](docs/termux-panvk.md).
+
+## Which desktop?
+
+An install has **one** desktop. The setup asks which one.
+
+| | XFCE4 (default) | GNOME |
+| --- | --- | --- |
+| **For** | Speed, low memory use, nearly every device | The complete Ubuntu 26.04 desktop |
+| **Runs in** | Termux, directly on Android | Ubuntu, in PRoot |
+| **Shown by the app** | Termux:X11 | Anland Termux (Wayland) |
+| **Apps from** | `pkg install` in Termux, and `apt install` in Ubuntu, all in one menu | `sudo apt install` in Ubuntu |
+| **Included** | Firefox, VS Code (`code-oss`), Git, Node.js, Python | Firefox, Chromium, Files, Text Editor, Settings |
+| **Needs** | Any 64-bit ARM device | A supported Mali or Adreno GPU, 4 GB of free space during the setup |
+| **Guide** | [docs/xfce4.md](docs/xfce4.md) | [docs/gnome.md](docs/gnome.md) |
+
+Not sure? Take XFCE4. GNOME is newer and has more [known limits](docs/gnome.md#known-limits).
+
+## Supported devices
+
+| GPU | XFCE4 | GNOME | Driver |
+| --- | --- | --- | --- |
+| **Qualcomm Adreno** | GPU | GPU | Turnip + Zink for XFCE4; Turnip + Freedreno for GNOME |
+| **MediaTek with ARM Mali** | GPU | GPU | [PanVK](https://github.com/JimVulkan/mali-panvk) + Zink, turned on by the setup |
+| **MediaTek with Mali-G615** | CPU | no | PanVK stays off: restarts of the device were reported |
+| **Other ARM Mali** (Exynos...) | CPU; GPU for single apps | no | VirGL with `gpu-run`; PanVK on request |
+| **Others** | CPU | no | Mesa's software rendering |
+
+**Tested on two devices only:** Galaxy Tab S11 Ultra and Galaxy Z Fold 7, both with Android 17. Other devices should work,
+but nobody has checked them yet.
+
+## Install
+
+You need a 64-bit ARM device and a **new, empty Termux**.
+
+**1. Install the apps**
+
+| App | For | From |
+| --- | --- | --- |
+| **Termux** | both | [F-Droid](https://f-droid.org/en/packages/com.termux/), not Google Play: that version doesn't work here |
+| **Termux:X11** | XFCE4 | [its nightly release](https://github.com/termux/termux-x11/releases/tag/nightly) |
+| **Anland Termux** | GNOME | [release 5.13.5](https://github.com/lfdevs/anland-termux/releases/tag/5.13.5), `-compatible.apk` for Termux from F-Droid. [Read this first](docs/gnome.md#what-you-need) |
+| Termux:Widget | home-screen shortcuts, optional | [F-Droid](https://f-droid.org/en/packages/com.termux.widget/) |
+
+**2. Run the setup** in Termux, and keep the screen on:
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/latest/download/termux-linux-setup.sh -o setup.sh
+curl -fsSL https://github.com/lebon92/AnTux/releases/latest/download/termux-linux-setup.sh -o setup.sh
 bash setup.sh
 ```
 
-**Beta**, in Termux:
+It asks for the desktop (**1** XFCE4, **2** GNOME), access to Android's storage and the permission to *display over other apps*.
+Then it finds your GPU, checks its driver on your device, and installs everything. The log is in `~/antux-setup.log`.
+
+**3. Change Android's settings**, or Android will close the desktop: [see below](#keep-android-from-closing-it).
+
+**4. Start it**
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.0.0-beta.1/termux-linux-setup.sh -o setup.sh
-bash setup.sh
+antux-xfce4 start     # XFCE4
+antux-gnome start     # GNOME
 ```
 
-**Alpha**, in Termux (choose 1 for XFCE4, 2 for GNOME):
-
-```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.8/termux-linux-setup.sh -o setup.sh
-bash setup.sh
-```
-
-To update, use the command of the version you have. On MediaTek devices, running Stable over a Beta turns the CPU desktop back on. New here? Follow the [installation steps](#installation) first.
-
-Versions go from `2.0.0-alpha.N` to `2.0.0-beta.N`, then to the stable `2.0.0`.
-
----
-
-## XFCE4 or GNOME: where do the apps come from?
-
-| | XFCE4 | GNOME (alpha) |
-|---|---|---|
-| **The desktop runs in** | Termux, directly on Android | Ubuntu, in PRoot |
-| **Install apps with** | `pkg install` in Termux, or `apt install` in Ubuntu | `sudo apt install` in Ubuntu Terminal |
-| **Best for** | Speed and low memory use | A complete Ubuntu desktop |
-
-- **XFCE4:** apps from Termux should be the fastest, because they run without PRoot. XFCE4 itself is so light that apps with a window from Ubuntu's `apt` run well too, and they appear in the same menu.
-- **GNOME:** this is a full Ubuntu desktop, so all its apps come from `apt`. Apps installed in Termux don't appear in its app list. GNOME 50 needs Wayland, and the version that can show its picture on Android is made for Ubuntu, so it can't run directly in Termux.
-- **PRoot** lets Ubuntu run without root. It costs some CPU time, but on MediaTek devices with a supported Mali GPU, Ubuntu apps still use the GPU directly. So they do on Snapdragon devices with an Adreno GPU (Ubuntu 26.04).
-
----
-
-## Tested & Validated Devices
-
-| Device | Form Factor | SoC / GPU | GPU Pipeline | UI Profile |
-|---|---|---|---|---|
-| **Samsung Galaxy Tab S11 Ultra** | 14.6" HiDPI Tablet | MediaTek Dimensity 9400+ / ARM Immortalis-G925 MC12 | Termux desktop: **`mali-panvk` + Zink** · Ubuntu PRoot: **`mali-panvk` Vulkan 1.4 + Zink OpenGL 4.6 + OpenCL 3.0** *(auto-enabled)* | Large Tablet (`144 DPI`, `76 px` bar) |
-| **Samsung Galaxy Z Fold 7** | Foldable Smartphone | Qualcomm Snapdragon 8 Elite / Adreno 830 | Termux: Mesa + Turnip / Zink · Ubuntu PRoot: Turnip + Zink; with GNOME (alpha) Freedreno + Turnip | Phone / Compact (`44 px` bar), unfolded `58 px` |
-
-Works on any **ARM64 Android** phone or tablet (including other MediaTek Dimensity / Exynos Mali devices such as the Galaxy Tab S10 Ultra, and Qualcomm Snapdragon / Adreno devices).
-
----
-
-## Key Features
-
-- **XFCE4 desktop:** Lightweight and stable, with DroidDesk's HiDPI scaling and dark theme.
-- **Hardware-Aware GPU Stack:**
-  - **ARM Mali (MediaTek / Exynos):** On MediaTek, the desktop and all Termux apps run on the GPU with `mali-panvk` + Mesa Zink ([details](docs/termux-panvk.md)). Other Mali devices use Mesa's software rendering, with `virglrenderer-android` + Google `angle-android` for single apps. Our C-patched **`mali-panvk` Vulkan 1.4 + Mesa Zink OpenGL 4.6 + Rusticl OpenCL 3.0** driver also runs inside Ubuntu PRoot (**auto-enabled by default on MediaTek Mali** with a Mali-G615 safety guard; opt-in on Exynos/other Mali GPUs).
-  - **Qualcomm Adreno (Snapdragon):** Official Termux `mesa` + **`mesa-vulkan-icd-freedreno`** (Turnip + Zink) hardware acceleration for the desktop and Termux apps. Ubuntu's own Turnip package has no support for Android's Adreno driver, so the setup adds one that has it for Ubuntu 26.04 ([Mesa for Android containers](https://github.com/lfdevs/mesa-for-android-container)); without it, Ubuntu apps use software rendering.
-  - Automatically installs the matching Vulkan loader (`vulkan-loader-android` on Mali vs. `vulkan-loader-generic` on Adreno) and avoids conflicting legacy TUR `mesa-zink` packages.
-- **Responsive HiDPI, Keyboard & Workstation Polish:** Detects device class and verifies live `xrandr` dimensions on first boot to scale DPI, taskbars, icons, and cursors across large tablets, standard tablets, and phones, with a 1-click **Display Profile (Tablet / Monitor)** switcher (`~/bin/display-profile.sh`) for external USB-C monitors. Automatically configures the X11 XKB keymap from Android's locale (AZERTY, QWERTZ, etc.), exports `APPIMAGE_EXTRACT_AND_RUN=1` and `LANG=C.UTF-8` in Ubuntu PRoot, and forces `DejaVu Sans Mono` for clean terminal rendering.
-- **Native Termux + Ubuntu PRoot Hybrid:** Runs core desktop apps natively in Termux (via X11 and TUR repos) while giving you a full **Ubuntu PRoot** container (`proot-distro 5.4+`, `--shared-tmp`, PulseAudio over AAudio/TCP, `mali-panvk` / `gpu-run`) for anything available via `apt`.
-- **Automatic PRoot App Menu Bridge (`proot-menu-sync.sh`):** Scans GUI apps installed inside Ubuntu PRoot and adds them straight to your desktop app menu with **file & URL forwarding** (`%U`/`%F`), automatic Vulkan launch for Blender & mpv, ANGLE/Vulkan GPU flags + `--no-sandbox` for Ubuntu Chromium/Electron/VS Code apps, CAD/creative GPU routing (Krita, KiCad, FreeCAD, GIMP, Darktable), icon syncing, and Citrix Workspace PRoot fixes.
-- **Fast, Self-Healing Installer:** Pins Cloudflare CDN Termux mirrors over IPv4 with retry/timeout guards, repairs interrupted `dpkg` state automatically, logs full output to `~/droiddesk-setup.log`, and cleans up cleanly on `Ctrl+C`.
-
-### Tested Applications
-
-LibreOffice, VS Code (`code-oss`), Firefox (Termux), Claude Code, Blender 5 (OpenGL & native Vulkan with full EEVEE shadows), Krita, KiCad (3D PCB viewer), GIMP, mpv (Vulkan `gpu-next`), Wireshark, Metasploit, Citrix Workspace (`icaclient`), and local offline LLMs all run on-device.
-
----
-
-## Requirements
-
-- An **ARM64 Android** phone or tablet
-- **Termux** from F-Droid *(do not use the outdated Google Play Store version)*
-- **Termux:X11** Android APK (for on-device display)
-- *(Optional)* **Termux:Widget** from F-Droid (for 1-tap Android home-screen shortcuts)
-- *(Optional)* USB-C to HDMI adapter or USB-C monitor, if your device supports display output over USB-C
-
----
-
-## Installation
-
-### Step 1: Install Termux
-
-Download and install **Termux** from F-Droid:
-<https://f-droid.org/en/packages/com.termux/>
-
-> [!CAUTION]
-> Do **not** install Termux from the Google Play Store — it is outdated and incompatible with modern Termux repositories.
-
-### Step 2: Install the Termux:X11 Android App (APK)
-
-Download and install the latest **Termux:X11** APK on your Android device:
-<https://github.com/termux/termux-x11/releases/tag/nightly>
-
-> [!NOTE]
-> **Why do you install the Termux:X11 APK when the script also installs `termux-x11-nightly`?**
-> Termux:X11 has **two halves** that work together:
-> 1. **The Android App (APK)** you install here — the Android display window that renders the desktop on screen and forwards touch, mouse, stylus, and keyboard input. A Termux bash script cannot install Android APKs on your behalf.
-> 2. **The Termux CLI package (`termux-x11-nightly`)** installed automatically by the script in Step 3 — the Linux-side X11 server (`termux-x11 :0`) that connects your Linux desktop apps to the Android app.
->
-> Both are required for on-device display.
-
-### Step 3: Run the Setup Script
-
-Open **Termux** and run the Stable, Beta or Alpha command from [Which version should I install?](#which-version-should-i-install). The script shows its version first, and asks before an older version replaces a newer one.
-
-At startup, the script asks for the desktop environment (press **Enter** for **XFCE4**, or **2** for GNOME instead; `DESKTOP_ENV=xfce4` or `gnome` skips the question), offers to run `termux-setup-storage` if Android storage access isn't granted yet (so **Android Storage** works in **Files**), and offers to open Android's **Display over other apps** settings for Termux on Android 10+, then automatically:
-1. Detects your device form factor, SoC, GPU (Mali vs. Adreno), and keyboard locale
-2. Pins fast IPv4 Cloudflare mirrors, repairs `dpkg`, and enables `x11-repo` & `tur-repo`
-3. Installs the `termux-x11-nightly` CLI package, XFCE4, Mesa, and the matching GPU stack
-4. Installs Firefox, VS Code (`code-oss`), Git, Node.js, Python, and core utilities
-5. Sets up and upgrades the Ubuntu PRoot container, PulseAudio, and the PRoot App Menu Bridge
-6. Applies display/theme configuration, desktop shortcuts, and Android home-screen widget shortcuts
-
-### Step 4: Start the Desktop
-
-Launch your desktop from Termux:
-
-```bash
-bash ~/start-x11.sh
-```
-
-The **Termux:X11** app opens automatically (or switch to it manually if needed).
-
----
-
-## Shortcuts & Visual Preview
-
-### Android Home-Screen Shortcuts (Termux:Widget)
-
-The installer creates 1-tap launcher scripts and custom icons inside `~/.shortcuts/`:
-
-| Icon | Shortcut | What It Does |
-|---|---|---|
-| <img src="docs/images/icon-ubuntu-desktop.png" width="48" alt="Ubuntu Desktop shortcut icon" /> | **Ubuntu Desktop** | Starts your Linux desktop + Termux:X11 + GPU bridge, or brings a running session back to the foreground |
-| <img src="docs/images/icon-ubuntu-shell.png" width="48" alt="Ubuntu Shell shortcut icon" /> | **Ubuntu Shell** | Opens an interactive Ubuntu PRoot terminal session directly |
-| <img src="docs/images/icon-stop-desktop.png" width="48" alt="Stop Linux Desktop shortcut icon" /> | **Stop Linux Desktop** | Gracefully stops the desktop, PRoot processes, VirGL, PulseAudio, and Termux:X11 |
-
-**How to add them to your Android home screen:**
-1. Install **Termux:Widget** from **F-Droid** *(must come from F-Droid to match Termux's signing key)*.
-2. Enable **Appear on top** (*Display over other apps*) for **Termux** and **Termux:Widget** in Android Settings.
-3. Long-press your home screen → **Widgets → Termux:Widget → Termux Shortcut** → select **Ubuntu Desktop** (and optionally **Ubuntu Shell** / **Stop Linux Desktop**).
-
-<!--
-Uncomment once you drop your device screenshots into docs/images/:
-
-![Android Home-Screen Shortcuts](docs/images/android-home-shortcuts.png)
--->
-
-### In-Desktop Shortcuts
-
-Inside your Linux desktop (`~/Desktop/`), the installer creates shortcuts for:
-- **Firefox** — Native Termux Firefox browser
-- **Files** — `Thunar` file manager, pre-configured with sidebar bookmarks for **Ubuntu Home (`/root`)**, **Ubuntu Root (`/`)**, **Android Storage (`/sdcard`)**, and **Termux (`/usr`)**
-- **Terminal** — Native Termux terminal (`XFCE Terminal`)
-- **Linux Container (Ubuntu)** — Opens the Ubuntu PRoot shell (`~/start-proot.sh`)
-- **GPU Test** — Runs `glxinfo` & `glxgears` via `gpu-run` to verify 3D acceleration
-- **Shut Down Desktop** — Safely shuts down the session and returns to Termux
-
-<!--
-Uncomment once you drop your desktop screenshot into docs/images/:
-
-![Linux Desktop & Shortcuts](docs/images/desktop-shortcuts.png)
--->
-
----
-
-## Installing Ubuntu Apps (PRoot)
-
-For software not packaged natively in Termux / TUR, install it inside Ubuntu PRoot and sync it to your desktop menu:
-
-```bash
-bash ~/start-proot.sh
-apt update && apt install wireshark   # or any Ubuntu package
-exit
-bash ~/proot-menu-sync.sh
-```
-
-Synced apps appear in your desktop application menu prefixed with `[P]`.
-
----
-
-## ARM Mali GPU Acceleration for Ubuntu Apps (`mali-panvk`)
-
-> [!NOTE]
-> **Auto-enabled by default on MediaTek ARM Mali hardware** (with an automatic safety guard that skips auto-enable on Mali-G615 where kernel reboots have been reported; opt out anytime with `DROIDDESK_MALI_PANVK=0` or `mali-panvk disable`). Opt-in on non-MediaTek Mali GPUs (`mali-panvk enable`). Save your work before heavy 3D stress tests.
-
-On ARM Mali, the open [mali-panvk](https://github.com/JimVulkan/mali-panvk) Vulkan 1.4 driver — built from pinned upstream source with DroidDesk's C patch series and paired with Mesa Zink (OpenGL 4.6 Core/Compatibility & GLES 3.2) and Mesa Rusticl (`OpenCL 3.0`) — runs **every Ubuntu PRoot app** directly on the Mali GPU without starting them one by one.
-
-On MediaTek Mali devices, `bash setup.sh` downloads, SHA-256-verifies, probes headless, and enables `mali-panvk` automatically during installation. Inside the Ubuntu shell (`bash ~/start-proot.sh`), you can manage and verify it anytime:
-
-```bash
-mali-panvk status       # show driver, detected GPU model, and DMA-buf heap status
-mali-panvk test         # quick 3-scene check (~20s)
-mali-panvk test --full  # extended 6-scene OpenGL + native Vulkan (vkmark/vkcube) check
-mali-panvk enable       # download, verify SHA-256, probe, and turn on
-mali-panvk disable      # switch back to software rendering + VirGL
-```
-
-Open a new Ubuntu shell (or restart the app) after switching. `mali-panvk remove` deletes the driver.
-
-- Override during installation: `DROIDDESK_MALI_PANVK=auto|1|0 bash setup.sh` (`auto` enables on MediaTek Mali, after checking the GPU name with Android's own driver; `1` forces on any accessible Mali GPU; `0` keeps software + VirGL and turns an enabled driver off)
-- Pick a driver for one app: `DROIDDESK_GPU=panvk|virgl|software gpu-run <app>`
-- The Termux desktop and native Termux apps (including Termux Firefox and `code-oss`) use a second build of the same driver, managed with `termux-panvk`. See [docs/termux-panvk.md](docs/termux-panvk.md).
-- **Workstation compatibility:** `[P]` desktop launchers forward clicked files/URLs (`%U`/`%F`) into Ubuntu apps, auto-configure Vulkan/GPU acceleration for Blender, mpv, Ubuntu Chromium/VS Code/Electron apps, Krita, KiCad, FreeCAD, and GIMP, set `APPIMAGE_EXTRACT_AND_RUN=1` (no FUSE required), fix UTF-8 locale (`C.UTF-8`), keep a `2G` Mesa shader cache, and export `RUSTICL_ENABLE=zink,llvmpipe` for OpenCL 3.0.
-
-Measured on the Galaxy Tab S11 Ultra (Dimensity 9400+ / Immortalis-G925 MC12) with `glmark2` in a 1280x720 window (frames per second, higher is better — direct A/B/C run on the same live XFCE4 desktop):
-
-| Scene (1280x720) | Software (`llvmpipe`) | VirGL (`gpu-run`) | mali-panvk (DroidDesk C source build) |
-|---|---|---|---|
-| `build` (`use-vbo=true`) | 208 | 100 | **360** |
-| `shadow` | 105 | 97 | **334** |
-| `jellyfish` | 64 | 99 | **376** |
-| `desktop` (`blur-radius=5`) | 30 | 89 | **324** |
-| `refract` | 12 | 79 | **267** |
-| `terrain` | 3 | 59 | **183** |
-| **Composite Score** | **69** | **86** | **306** |
-
-Native Vulkan benchmark (**`vkmark`**, 1280x720 windowed on `PanVK-G925-Immortalis MC12`): **`1,083` composite score** (`vertex: 1049`, `texture: 1172`, `shading phong: 1079`, `effect2d: 1119`, `desktop: 1068`, `cube: 1059`, `clear: 1041` FPS — 0 errors).
-
-Native **Vulkan Compute** & **OpenCL 3.0** (`PanVK-G925-Immortalis MC12`):
-- FP32 Vulkan Compute throughput: **`1,131 GFLOPS`** (`1M`-float SAXPY in `3.31 ms`, `0` error).
-- Mesa Rusticl **OpenCL 3.0** (`RUSTICL_ENABLE=zink,llvmpipe` with `mesa-opencl-icd`): `64K`-float SAXPY executes with `0` error on `PanVK-G925-Immortalis MC12` (`8.2 GiB` global memory).
-- Verified creative & CAD apps: **Blender 5.0.1**, **Krita 6.0.1**, **KiCad 9.0.8** (`pcbnew` + 3D render), **GIMP 3.2.2**, and **mpv** (`--vo=gpu-next --gpu-api=vulkan` 1080p60).
-
-In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes (including heavy load and live XFCE4 desktop capture), the C-patched driver recorded **0 flickering or black frames** (0/3,656 headless + 0/532 live XFCE4 desktop frames).
-
-**Blender 5.0.1** (from Ubuntu's `apt`) starts and runs with `mali-panvk` in both OpenGL (Zink) and native Vulkan (`[P] Blender` launches in Vulkan mode automatically when `mali-panvk` is enabled, doubling viewport FPS; it refuses to start with VirGL). Measured on the same tablet:
-
-| | Software | mali-panvk (OpenGL) | mali-panvk (Blender's Vulkan mode) |
-|---|---|---|---|
-| Orbiting, solid view (1920x1080) | 4 fps | 26 fps | 44 fps |
-| Orbiting, rendered view (1920x1080) | 1.4 fps | 11 fps | 23 fps |
-| One 1280x720 EEVEE image (full shadows) | 16.2 s | **2.1–2.8 s** | **2.3–2.9 s** |
-| EEVEE shadows (multi-light & 125k-face Suzanne) | Reference | **Fixed (0 diff px)** | **Fixed (0 diff px)** |
-
-> [!TIP]
-> **Build it from source:** `mali-panvk enable` downloads the prebuilt, SHA-256-verified C-patched driver from the `v1.3.1-lebon92.9` release (built by [`build-mali-panvk.yml`](.github/workflows/build-mali-panvk.yml) in an Ubuntu 26.04 container from pinned `JimVulkan/mali-panvk v1.7.0` + [`patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch`](patches/mali-panvk/0001-droiddesk-panvk-wsi-and-shadows.patch); all 4 patch groups have also been submitted upstream as PRs [#47](https://github.com/JimVulkan/mali-panvk/pull/47), [#48](https://github.com/JimVulkan/mali-panvk/pull/48), [#49](https://github.com/JimVulkan/mali-panvk/pull/49), and [#50](https://github.com/JimVulkan/mali-panvk/pull/50)). You can rebuild it yourself inside Ubuntu PRoot at any time:
-> ```bash
-> bash scripts/build-mali-panvk.sh --install-deps   # Ubuntu 26.04
-> ```
-> Or install any locally built `.so` directly with `mali-panvk install-file /path/to/libvulkan_panfrost.so`.
-
-Some names and icons in Blender's window can be blank at startup until that part of the window is redrawn.
-
----
-
-## Commands Reference
-
-| Command | Description |
-|---|---|
-| `bash ~/start-x11.sh` | Start desktop via Termux:X11 (auto-starts Mali VirGL/ANGLE when present) |
-| `termux-panvk status` / `enable` / `disable` / `test` | In Termux: manage the Mali GPU driver of the desktop and Termux apps (MediaTek, enabled automatically) |
-| `droiddesk-gnome start` / `stop` / `restart` / `status` / `doctor` / `shell` | Alpha: Ubuntu's GNOME desktop, see [docs/gnome.md](docs/gnome.md) |
-| `gpu-run <app>` | Run a Termux or Ubuntu PRoot OpenGL/3D app with Mali VirGL/ANGLE acceleration |
-| `mali-panvk status` / `enable` / `disable` / `test [--full]` | Inside Ubuntu: manage ARM Mali OpenGL 4.6 / Vulkan 1.4 / OpenCL 3.0 driver (auto-enabled on MediaTek) |
-| `droiddesk-xfce4 doctor\|restart\|sound\|full-screen on\|screen smooth` | XFCE4: check everything, restart, repair the sound, real full screen, smooth video. See [docs/xfce4.md](docs/xfce4.md) |
-| `bash ~/bin/display-profile.sh tablet\|monitor\|4k\|auto\|--menu` | Switch XFCE4 + Ubuntu DPI/panel scaling between tablet and external USB-C monitors (also in Settings menu) |
-| `bash ~/start-proot.sh` | Enter the Ubuntu PRoot shell (`--shared-tmp`, audio, and `gpu-run` configured) |
-| `bash ~/proot-menu-sync.sh` | Sync installed Ubuntu PRoot GUI apps into your desktop menu |
-| `bash ~/stop-linux.sh` | Cleanly shut down all running Linux sessions and background services |
-| `bash ~/uninstall-droiddesk.sh` | Interactive uninstaller for DroidDesk (scripts, shortcuts, optional Ubuntu & packages) |
-
-**Useful environment overrides:**
-- `DESKTOP_ENV=xfce4|gnome bash setup.sh` — Skip the desktop question (`gnome`: alpha)
-- `XKB_LAYOUT=fr bash setup.sh` (or `XKB_LAYOUT=de bash ~/start-x11.sh`) — Override keyboard layout
-- `XFCE_DPI=144 bash setup.sh` — Override display DPI
-- `VIRGL_BACKEND=angle-vulkan|angle-gl|native|off bash ~/start-x11.sh` — Switch Mali VirGL backend
-- `DROIDDESK_SKIP_OVERLAY_PROMPT=1 bash setup.sh` — Skip Android "Display over other apps" settings prompt
-- `DROIDDESK_SKIP_PROOT_UPGRADE=1 bash setup.sh` — Skip automatic `apt-get upgrade` inside Ubuntu PRoot
-- `DROIDDESK_MALI_PANVK=auto|1|0 bash setup.sh` — ARM Mali GPU driver for Ubuntu apps (default: `auto`, auto-enabled on MediaTek Mali)
-
----
-
-## Important Android Setup (Prevent Session Kills)
-
-> [!WARNING]
-> **Disable Phantom / Child Process Restrictions (Android 12–17)**
-> Android (One UI, MIUI, stock Android) aggressively kills background child processes by default, which can suddenly drop Termux:X11 or PRoot sessions (`Process completed (signal 9)`).
-
-**On your device:**
-1. Open **Settings → Developer options**.
-2. Enable **Disable child process restrictions** *(wording varies slightly by Android skin)*.
-3. Set battery usage for **Termux** and **Termux:X11** to **Unrestricted**.
+### Coming from DroidDesk
+
+There is no upgrade. Save your files first, also those inside Ubuntu. Then do one of these, and install AnTux as above:
+
+- **Best:** uninstall Termux in Android's settings and install it again. This deletes everything in Termux.
+- **Keep Termux:** run `bash ~/uninstall-droiddesk.sh` and let it remove Ubuntu too.
+
+Commands and settings have new names: `droiddesk-gnome` is now `antux-gnome`, `DROIDDESK_GPU` is now `ANTUX_GPU`, and so on.
+
+## Use
+
+| Command | What it does |
+| --- | --- |
+| `antux-xfce4 start` / `stop` / `restart` | XFCE4 |
+| `antux-gnome start` / `stop` / `restart` | GNOME |
+| `antux-xfce4 doctor`, `antux-gnome doctor` | Checks GPU, sound, CPU use and more, says how to fix problems, changes nothing |
+| `antux-xfce4 sound`, `antux-gnome sound` | No sound any more? Starts the sound server again, the desktop stays open |
+| `antux-xfce4 fast-cores on`, `antux-gnome fast-cores on` | Programs open faster, with a small Termux window in the corner |
+| `antux-xfce4 screen smooth`, `full-screen on` | Smoother video on large screens; real full screen for a keyboard |
+| `bash ~/start-proot.sh`, `antux-gnome shell` | Ubuntu's terminal with XFCE4 / with GNOME |
+| `bash ~/proot-menu-sync.sh` | XFCE4: puts newly installed Ubuntu apps into the menu, marked `[P]` |
+| `bash ~/bin/display-profile.sh --menu` | XFCE4: sizes for the tablet, a monitor or a 4K screen |
+| `termux-panvk status`, `mali-panvk status` | MediaTek: the GPU driver of Termux / of Ubuntu; also `enable`, `disable`, `test` |
+| `gpu-run <app>` | Starts one app with a chosen driver: `ANTUX_GPU=panvk`, `virgl` or `software` |
+
+**Home-screen shortcuts** (with Termux:Widget): long-press the home screen > Widgets > Termux:Widget. Allow *Appear on top* for
+Termux and Termux:Widget.
+
+| <img src="docs/images/icon-ubuntu-desktop.png" width="48" alt=""> | <img src="docs/images/icon-ubuntu-shell.png" width="48" alt=""> | <img src="docs/images/icon-stop-desktop.png" width="48" alt=""> |
+| :---: | :---: | :---: |
+| **Ubuntu Desktop** | **Ubuntu Shell** (XFCE4) | **Stop Linux Desktop** |
 
 <details>
-<summary>Optional: Apply via ADB from a PC (Android 12–17, Doze whitelist & Display over other apps)</summary>
+<summary><b>Options of the setup</b></summary>
+
+Put them before the command, for example `DESKTOP_ENV=gnome bash setup.sh`.
+
+| Option | Meaning |
+| --- | --- |
+| `DESKTOP_ENV=xfce4` or `gnome` | Doesn't ask for the desktop |
+| `XKB_LAYOUT=fr` | Keyboard layout; normally taken from Android's language |
+| `XFCE_DPI=144` | Size of text and controls in XFCE4 |
+| `ANTUX_MALI_PANVK=auto`, `1` or `0` | Mali driver for Ubuntu apps |
+| `ANTUX_TERMUX_PANVK=auto`, `1` or `0` | Mali driver for the desktop and Termux apps |
+| `ANTUX_SKIP_PROOT_UPGRADE=1` | Doesn't update Ubuntu's packages |
+| `ANTUX_SKIP_OVERLAY_PROMPT=1` | Doesn't open Android's settings |
+
+</details>
+
+## Keep Android from closing it
+
+Android ends background programs of apps, and a desktop has many of them (`Process completed (signal 9)`). On your device:
+
+1. **Settings > Developer options > Disable child process restrictions:** on.
+2. **Battery** use of Termux, Termux:X11 and Anland Termux: **Unrestricted**.
+3. Don't close Termux in the list of recent apps while the desktop runs.
+
+<details>
+<summary><b>The same from a PC with adb</b></summary>
 
 ```bash
-adb shell device_config set_sync_disabled_for_tests persistent
-adb shell device_config put activity_manager max_phantom_processes 2147483647
 adb shell settings put global settings_enable_monitor_phantom_procs false
 adb shell dumpsys deviceidle whitelist +com.termux
 adb shell dumpsys deviceidle whitelist +com.termux.x11
+adb shell dumpsys deviceidle whitelist +com.anland.termux
 adb shell cmd appops set --user 0 com.termux SYSTEM_ALERT_WINDOW allow
-adb shell cmd appops set --user 0 com.termux.widget SYSTEM_ALERT_WINDOW allow
 ```
 
 </details>
 
----
+## How it works
 
-## Notes & Troubleshooting
-
-- **External monitor:** If your device supports DisplayPort Alt Mode over USB-C (e.g. Galaxy Tab S11 Ultra, Galaxy Z Fold 7), plug in a USB-C monitor or a USB-C to HDMI adapter, then pick a size with **Display Profile** in the Settings menu.
-- **Web links from Ubuntu PRoot:** The installer adds `/usr/local/bin/xdg-open` inside Ubuntu so links opened by CLI tools (e.g. `gh auth login`) open in the Linux desktop's Firefox while Termux:X11 is active, and in Android's browser otherwise. Delete that file inside PRoot if you always want Android's browser.
-- **Clean XFCE startup:** `xfce4-power-manager` autostart is disabled via `~/.config/autostart/xfce4-power-manager.desktop` (Android handles power/display) and `~/.ssh/agent` is pre-created. Delete that file to re-enable the power manager.
-- **Electron / Chromium / VLC / Citrix Workspace fixes:** See [APP_TROUBLESHOOTING.md](APP_TROUBLESHOOTING.md) for `--no-sandbox` details and automatic Citrix Workspace (`icaclient` ARM64) PRoot fixes.
-
----
-
-## Uninstalling
-
-### Option A: Complete Removal (Easiest)
-
-If you only installed Termux for DroidDesk:
-1. Stop any active session:
-   ```bash
-   bash ~/stop-linux.sh
-   ```
-2. Open Android **Settings → Apps** and uninstall **Termux**, **Termux:X11**, and (if installed) **Termux:Widget** — or clear **Termux** app storage to start from a clean slate.
-
-### Option B: Uninstall Script (Keep Termux)
-
-The setup script automatically installs an interactive uninstaller at `~/uninstall-droiddesk.sh`. Run it inside **Termux**:
-
-```bash
-bash ~/uninstall-droiddesk.sh
+```mermaid
+flowchart TB
+    subgraph X["XFCE4"]
+        direction TB
+        XA["XFCE4 and Termux apps"] --> XS["Termux:X11"]
+        XU["Ubuntu apps in PRoot"] --> XS
+    end
+    subgraph G["GNOME"]
+        direction TB
+        GA["GNOME 50 and Ubuntu apps in PRoot"] --> GS["Anland Termux (Wayland)"]
+    end
+    X --> M["Mesa: Turnip, Freedreno, PanVK, Zink"]
+    G --> M
+    M --> D["Android's own GPU device: /dev/kgsl-3d0 or /dev/mali0"]
 ```
 
-*(You can also run `bash setup.sh --uninstall`, or download and run the standalone uninstaller directly from the latest release:)*
+Android has no `/dev/dri`, no systemd and its own graphics buffers, so a normal Linux desktop doesn't run well there. AnTux adds:
+
+- **A patched Mali driver** ([patches](patches/mali-panvk)): no black or frozen pictures, correct shadows in Blender, and full-screen video
+  without CPU copies on XFCE4.
+- **A window manager that rests:** GNOME's Mutter, changed to draw only when something moves. It took idle CPU use from 74% to 7% of a core.
+- **Five small helpers** ([sources](docs/gnome.md#how-it-works)): they stand in for the graphics device that Chromium expects, keep the sound
+  server from freezing, and let GNOME rest on phones whose screen changes its refresh rate.
+- **Safety checks:** every download is compared with a fixed SHA-256 sum, a GPU driver is used only after it has answered on your device, and
+  XFCE4 on Mali falls back to the CPU once if the last start failed.
+
+You can build all of it yourself: see [`scripts/`](scripts).
+
+## Known limits
+
+- PRoot is not a sandbox and costs some CPU time. Chromium runs without its own sandbox there: use Firefox for sites you don't trust.
+- No systemd: Snap packages, Docker and system services don't work.
+- While another app is in front, Android gives the desktop only the slow CPU cores. `fast-cores on` changes that.
+- Videos are decoded by the CPU, which is enough for 1080p60.
+- Real external monitors, sleep, and sessions longer than a few hours are not tested yet.
+
+More: [GNOME](docs/gnome.md#known-limits) · [XFCE4](docs/xfce4.md#known-limits) ·
+[VS Code, VLC, Citrix Workspace and other apps](APP_TROUBLESHOOTING.md)
+
+## Uninstall
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/latest/download/uninstall-droiddesk.sh -o uninstall.sh
-bash uninstall.sh
+bash ~/uninstall-antux.sh
 ```
 
-The uninstaller walks you through:
-1. Stopping any running desktop, PRoot, VirGL, audio, and X11 sessions
-2. Optionally removing the **Ubuntu PRoot container** *(warns before deleting files inside Ubuntu)*
-3. Removing DroidDesk launcher scripts, desktop/widget shortcuts, icons, configs, and `.bashrc` prompt hook
-4. Optionally uninstalling Termux desktop, X11, and GUI packages (`apt autoremove` + `apt clean`)
+It asks before it deletes Ubuntu with the files in it, and before it removes Termux packages. Options: `--yes`, `--keep-ubuntu`,
+`--reset-config`, `--remove-packages`. If you use Termux only for AnTux, you can uninstall Termux instead.
 
-**Optional CLI flags:**
-- `bash ~/uninstall-droiddesk.sh --yes` — Non-interactive removal (removes DroidDesk files & Ubuntu container, keeps Termux packages)
-- `bash ~/uninstall-droiddesk.sh --keep-ubuntu` — Remove DroidDesk launchers/shortcuts but preserve your Ubuntu PRoot container
-- `bash ~/uninstall-droiddesk.sh --reset-config` — Also wipe XFCE4 desktop settings (`~/.config/xfce4`) for a clean reinstall
-- `bash ~/uninstall-droiddesk.sh --remove-packages` — Also uninstall Termux desktop/GUI packages
+## For developers
 
-Afterwards, you can optionally uninstall **Termux:X11** and **Termux:Widget** from Android Settings.
+```bash
+python3 tests/smoke-tests.py    # syntax, ShellCheck, embedded scripts
+bash tests/sandbox-tests.sh     # the generated scripts in throwaway folders, without a device
+```
 
----
+| Script | Builds | Where |
+| --- | --- | --- |
+| [`build-mali-panvk.sh`](scripts/build-mali-panvk.sh) | Mali driver for Ubuntu | Ubuntu 26.04 on ARM, or the [workflow](.github/workflows/build-mali-panvk.yml) |
+| [`build-mali-panvk-termux.sh`](scripts/build-mali-panvk-termux.sh) | Mali driver for Termux | Termux |
+| [`build-gnome-mutter.sh`](scripts/build-gnome-mutter.sh) | GNOME's window manager | Ubuntu 26.04 on ARM |
+| [`build-gnome-helpers.sh`](scripts/build-gnome-helpers.sh) | The five helpers, and compares them with the setup's | Ubuntu 26.04 on ARM, Termux |
 
-## Credits & License
+Changes: [CHANGELOG.md](CHANGELOG.md). Before the new name: [older changes](docs/changelog-before-antux.md).
 
-- **This fork:** [lebon92/DroidDesk](https://github.com/lebon92/DroidDesk) — see [CHANGELOG.md](CHANGELOG.md) for release history
-- **Upstream project:** [orailnoor/DroidDesk](https://github.com/orailnoor/DroidDesk) (created by [orailnoor](https://youtube.com/@orailnoor))
-- **Termux:X11 upstream:** [termux/termux-x11](https://github.com/termux/termux-x11)
+## Credits
 
-DroidDesk is independent open-source software licensed under the [GNU GPL version 3 only](LICENSE). It is not affiliated with or endorsed by Termux, Termux:X11, TUR, Canonical, Ubuntu, or Samsung. See [NOTICE.md](NOTICE.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution and third-party license details.
+AnTux stands on the work of others. Thank you to:
+
+- **[DroidDesk](https://github.com/orailnoor/DroidDesk)** by [orailnoor](https://youtube.com/@orailnoor), the original project. AnTux started as a fork of it.
+- **[Termux](https://github.com/termux/termux-app)** and its [packages](https://github.com/termux/termux-packages), with
+  [PRoot](https://github.com/termux/proot) and [PRoot-Distro](https://github.com/termux/proot-distro), which make all of this possible.
+- **[Termux:X11](https://github.com/termux/termux-x11)**, which shows XFCE4.
+- **[Anland](https://github.com/lfdevs/anland-termux)** by lfdevs, which shows GNOME, and
+  [Mesa for Android containers](https://github.com/lfdevs/mesa-for-android-container), the Adreno driver for Ubuntu.
+- **[mali-panvk](https://github.com/JimVulkan/mali-panvk)** by JimVulkan, and the [Mesa](https://mesa3d.org) developers.
+- The [Termux User Repository](https://github.com/termux-user-repository/tur), [xtradeb](https://launchpad.net/~xtradeb/+archive/ubuntu/apps),
+  and the GNOME, XFCE and Ubuntu projects.
+
+## License
+
+[GNU GPL version 3 only](LICENSE). Drivers and other parts have their own licenses: [NOTICE.md](NOTICE.md),
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+AnTux is an independent project. It is not affiliated with or endorsed by Canonical, Ubuntu, GNOME, Termux, Google, Qualcomm,
+MediaTek, Arm or Samsung.

@@ -1,5 +1,5 @@
 /*
- * DroidDesk, GNOME on Qualcomm Adreno only: keeps GNOME still when the phone's screen changes its refresh rate.
+ * AnTux, GNOME on Qualcomm Adreno only: keeps GNOME still when the phone's screen changes its refresh rate.
  *
  * Such a screen drops from 120 to 60 or 24 Hz when nothing moves, and Anland's app reports each change. Anland's window
  * manager then makes a new monitor, and GNOME lays out its whole interface again. That is movement, so Android goes back to

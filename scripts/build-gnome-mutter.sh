@@ -1,11 +1,11 @@
 #!/bin/bash
-# DroidDesk: build Anland's window manager (Mutter) with docs/gnome-mutter-idle.patch, for GNOME's session.
+# AnTux: build Anland's window manager (Mutter) with docs/gnome-mutter-idle.patch, for GNOME's session.
 #
 # Usage: build-gnome-mutter.sh [--install-deps]     on arm64, as root, in an Ubuntu 26.04 container of its own:
 #   proot-distro install ubuntu:26.04 --name mutter-build      (needs about 3 GB; remove it afterwards)
 #   MUTTER_SRC=/tmp/mutter-src   source and build folder       JOBS=5   compilers at the same time
 # The result is mutter-quiet-50.1-0ubuntu91-arm64.tar.gz in the source folder. The setup unpacks it into
-# /usr/local/lib/droiddesk/mutter. Mutter's license is GPL-2.0-or-later.
+# /usr/local/lib/antux/mutter. Mutter's license is GPL-2.0-or-later.
 set -euo pipefail
 
 REPO="https://github.com/lfdevs/mutter.git"
@@ -35,8 +35,8 @@ rm -rf "$SRC"; mkdir -p "$SRC/quiet" "$SRC/stock"
 git clone -q --depth 1 -b "$TAG" "$REPO" "$SRC/mutter"
 cd "$SRC/mutter"
 [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "[-] The source is not the expected version." >&2; exit 1; }
-cp "$PATCH_FILE" debian/patches/anland/droiddesk-idle.patch
-echo anland/droiddesk-idle.patch >> debian/patches/series
+cp "$PATCH_FILE" debian/patches/anland/antux-idle.patch
+echo anland/antux-idle.patch >> debian/patches/series
 QUILT_PATCHES=debian/patches quilt push -a
 export DEB_BUILD_OPTIONS=nocheck
 debian/rules override_dh_auto_configure  # the options of Anland's package

@@ -1,19 +1,19 @@
 # XFCE4 on Termux:X11
 
-XFCE4 is DroidDesk's normal desktop. It runs directly in Termux, without PRoot; only apps from Ubuntu's `apt` use PRoot.
+XFCE4 is AnTux's normal desktop. It runs directly in Termux, without PRoot; only apps from Ubuntu's `apt` use PRoot.
 GNOME is the other choice, see [gnome.md](gnome.md). The two never share settings, scripts or helpers.
 
 ## Use
 
 ```bash
-droiddesk-xfce4 start            # the same as: bash ~/start-x11.sh
-droiddesk-xfce4 stop             # or Log Out, at the end of the panel
-droiddesk-xfce4 restart
-droiddesk-xfce4 doctor           # checks GPU, window manager, idle CPU use, sound, CPU cores, clipboard; changes nothing
-droiddesk-xfce4 sound            # no sound any more: starts the sound server again, XFCE4 stays open
-droiddesk-xfce4 full-screen on   # with a real keyboard: without Android's bar and the row of extra keys
-droiddesk-xfce4 screen smooth    # smooth 60 FPS video on the whole tablet screen, but less sharp; back: screen sharp
-droiddesk-xfce4 fast-cores on    # programs open faster, with a small Termux window in the corner
+antux-xfce4 start            # the same as: bash ~/start-x11.sh
+antux-xfce4 stop             # or Log Out, at the end of the panel
+antux-xfce4 restart
+antux-xfce4 doctor           # checks GPU, window manager, idle CPU use, sound, CPU cores, clipboard; changes nothing
+antux-xfce4 sound            # no sound any more: starts the sound server again, XFCE4 stays open
+antux-xfce4 full-screen on   # with a real keyboard: without Android's bar and the row of extra keys
+antux-xfce4 screen smooth    # smooth 60 FPS video on the whole tablet screen, but less sharp; back: screen sharp
+antux-xfce4 fast-cores on    # programs open faster, with a small Termux window in the corner
 ```
 
 On a phone, Android keeps a corner of that window visible: about 3 mm of the right edge, at the bottom. It also redraws all the
@@ -35,7 +35,7 @@ accessibility service: Termux:X11's preferences > Keyboard.
 - **Compositor off** (Settings > Window Manager Tweaks). With it, moving windows needs about a third more CPU, browsers are a
   little slower, and Chromium can't use Vulkan. Lost without it: transparency and shadows.
 - **`vblank_mode=off`.** `glx` halves the pictures per second while a window moves (56 instead of 112), `xpresent` gives 87.
-- **`DROIDDESK_WSI_AHB=1`**, set by `start-x11.sh`: pictures in Android buffers, see below. `0` turns it off.
+- **`ANTUX_WSI_AHB=1`**, set by `start-x11.sh`: pictures in Android buffers, see below. `0` turns it off.
 - **`ZINK_DEBUG=norp,sync`**, set by `start-x11.sh`. Without it, Firefox missed text and buttons, and Chromium stayed blank.
 
 ## Settings that matter on Qualcomm Adreno
@@ -47,7 +47,7 @@ Measured on a Galaxy Z Fold 7 (Snapdragon 8 Elite, Adreno 830), inner screen. Al
   in full-screen video with smooth timing; with `fifo`, none of 700. `mailbox` shows only about 50 uneven pictures per second.
 - **Compositor off, `vblank_mode=off`**, as on Mali. `xpresent` shows 49 instead of 117 pictures per second while a window moves.
   Chromium uses Vulkan, but only without the compositor: about 50% more pictures per second.
-- **`droiddesk-xfce4 follow-screen`**, started by `start-x11.sh`. Phones slow their screen down to 60 Hz while nothing moves, and
+- **`antux-xfce4 follow-screen`**, started by `start-x11.sh`. Phones slow their screen down to 60 Hz while nothing moves, and
   Termux:X11 reads the rate only when it lays out the screen. After opening or closing the phone, programs stayed at 60 Hz. This helper
   waits for a new screen size, makes Termux:X11 read the rate again, and sets the size of panel and desktop icons. It uses no CPU time while waiting.
 - **Apps from Ubuntu** use Zink on Turnip from [Mesa for Android containers](https://github.com/lfdevs/mesa-for-android-container). In

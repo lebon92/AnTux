@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 #######################################################
-#  DroidDesk — Termux Linux Setup Script
+#  AnTux — Termux Linux Setup Script
 #
 #  Features:
 #  - Accurate GPU detection (ARM Mali / MediaTek / Exynos,
@@ -12,10 +12,10 @@
 #    OpenGL 4.6 + OpenCL 3.0 (auto-enabled on MediaTek Mali, opt-in
 #    on other Mali GPUs via `mali-panvk enable`)
 #  - Qualcomm Adreno: Official Mesa Zink + Turnip (Freedreno)
-#  - One desktop per install: XFCE4, or GNOME on Wayland (alpha, MediaTek Mali)
+#  - One desktop per install: XFCE4, or GNOME on Wayland
 #  - Fast Cloudflare CDN Termux mirrors + IPv4/timeout guards
 #  - Self-healing dpkg/apt recovery & clean Ctrl+C handling
-#  - Full installation logging (~/droiddesk-setup.log)
+#  - Full installation logging (~/antux-setup.log)
 #  - Termux-X11 display + AAudio PulseAudio
 #  - HiDPI-aware dark XFCE4 theme + DejaVu Sans Mono fix
 #  - Ubuntu PRoot container (proot-distro 5.4+ compatible) +
@@ -26,8 +26,8 @@ set -o pipefail
 
 # ============== CONFIGURATION ==============
 # Release tag without the "v": X.Y.Z-alpha.N, then X.Y.Z-beta.N, then X.Y.Z (stable)
-DROIDDESK_VERSION="2.1.0-alpha.8"
-VERSION_FILE="$HOME/.config/droiddesk-version"
+ANTUX_VERSION="2.1.0"
+VERSION_FILE="$HOME/.config/antux-version"
 TOTAL_STEPS=12
 CURRENT_STEP=0
 DESKTOP_ENV="${DESKTOP_ENV:-}"
@@ -40,8 +40,8 @@ PROOT_LABEL="Ubuntu"
 
 TERMUX_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 TERMUX_TMP="${TMPDIR:-${TERMUX_PREFIX}/tmp}"
-LOG_FILE="$HOME/droiddesk-setup.log"
-SDCARD_LOG="/sdcard/Download/droiddesk-setup.log"
+LOG_FILE="$HOME/antux-setup.log"
+SDCARD_LOG="/sdcard/Download/antux-setup.log"
 
 # Display & UI scale defaults (auto-detected per device form factor; override via env vars)
 UI_PROFILE=""
@@ -62,10 +62,10 @@ fi
 # ARM Mali only: install & enable the open mali-panvk driver for Ubuntu PRoot apps.
 # "auto" (default): auto-enabled on MediaTek ARM Mali hardware (with Mali-G615 safety guard);
 # opt-in on non-MediaTek Mali. Override with 1 (force enable) or 0 (disable).
-DROIDDESK_MALI_PANVK="${DROIDDESK_MALI_PANVK:-auto}"
+ANTUX_MALI_PANVK="${ANTUX_MALI_PANVK:-auto}"
 # The same driver for the Termux desktop and all Termux apps, also with "auto" on MediaTek Mali.
-DROIDDESK_TERMUX_PANVK="${DROIDDESK_TERMUX_PANVK:-auto}"
-for _opt in DROIDDESK_MALI_PANVK DROIDDESK_TERMUX_PANVK; do
+ANTUX_TERMUX_PANVK="${ANTUX_TERMUX_PANVK:-auto}"
+for _opt in ANTUX_MALI_PANVK ANTUX_TERMUX_PANVK; do
     case "${!_opt,,}" in
         1|on|yes|true|enable|enabled)     printf -v "$_opt" 1 ;;
         0|off|no|false|disable|disabled)  printf -v "$_opt" 0 ;;
@@ -76,7 +76,7 @@ for _opt in DROIDDESK_MALI_PANVK DROIDDESK_TERMUX_PANVK; do
             ;;
     esac
 done
-TERMUX_PANVK_DIR="${TERMUX_PREFIX}/opt/droiddesk-mali-panvk"
+TERMUX_PANVK_DIR="${TERMUX_PREFIX}/opt/antux-mali-panvk"
 IS_MEDIATEK=0
 # Set by step_proot: 1 when Ubuntu apps really run on mali-panvk after this setup.
 PANVK_ACTIVE=0
@@ -146,7 +146,7 @@ init_setup_log() {
     mkdir -p "$TERMUX_TMP"
     {
         echo "============================================================"
-        echo "DroidDesk ${DROIDDESK_VERSION} Setup Log - $(date)"
+        echo "AnTux ${ANTUX_VERSION} Setup Log - $(date)"
         echo "PREFIX=$TERMUX_PREFIX HOME=$HOME TMPDIR=$TERMUX_TMP"
         echo "============================================================"
     } > "$LOG_FILE"
@@ -315,13 +315,13 @@ show_banner() {
     cat << 'BANNER'
     ╔══════════════════════════════════════════════╗
     ║                                              ║
-    ║       DroidDesk Termux Linux Setup           ║
+    ║         AnTux Termux Linux Setup             ║
     ║  X11 + PRoot + XFCE4 + Mali/Adreno Setup     ║
     ║                                              ║
     ╚══════════════════════════════════════════════╝
 BANNER
     echo -e "${NC}"
-    echo -e "  ${WHITE}DroidDesk ${DROIDDESK_VERSION}${NC} (${CYAN}$(version_channel "$DROIDDESK_VERSION")${NC})"
+    echo -e "  ${WHITE}AnTux ${ANTUX_VERSION}${NC} (${CYAN}$(version_channel "$ANTUX_VERSION")${NC})"
     echo -e "  ${GRAY}Full installation log: ${LOG_FILE}${NC}"
     echo ""
 }
@@ -338,27 +338,43 @@ version_channel() {
 installed_version() {
     if [ -s "$VERSION_FILE" ]; then
         head -1 "$VERSION_FILE"
-    elif [ -x "${TERMUX_PREFIX}/bin/termux-panvk" ]; then
-        echo "1.3.1-lebon92.10-alpha"  # the alphas before 2.0.0-alpha.3 didn't save their version
     fi
 }
 
-# Ask before an older version replaces a newer one, for example an alpha by the last stable release
+# AnTux was called DroidDesk before 2.1.0. Its files have other names, so both would be mixed: clean installs only
+check_old_install() {
+    local pd="${TERMUX_PREFIX}/var/lib/proot-distro" f
+    for f in "$HOME/.config/droiddesk-version" "$HOME/uninstall-droiddesk.sh" "$TERMUX_PREFIX/bin/droiddesk-gnome" \
+             "$TERMUX_PREFIX/bin/droiddesk-xfce4" "$TERMUX_PREFIX/opt/droiddesk-mali-panvk" "$pd/containers/ubuntu-gnome" \
+             "$pd/containers/ubuntu/rootfs/usr/local/lib/droiddesk" "$pd/installed-rootfs/ubuntu/usr/local/lib/droiddesk"; do
+        [ -e "$f" ] || continue
+        echo -e "  ${YELLOW}[!] DroidDesk, the old name of AnTux, is installed here. It can't be upgraded: AnTux needs a clean install.${NC}"
+        echo "      Found: $f"
+        echo "      1. Save your files, also those inside Ubuntu."
+        echo "      2. Remove the old version: bash ~/uninstall-droiddesk.sh, and let it remove Ubuntu too."
+        echo "         If that is not possible, clear Termux's storage in Android's settings. This deletes everything in Termux."
+        echo "      3. Download this setup again and run it."
+        echo "      Nothing was changed."
+        exit 1
+    done
+}
+
+# Ask before an older version replaces a newer one
 check_installed_version() {
     local installed answer=""
     installed=$(installed_version)
     [ -n "$installed" ] || return 0
-    echo -e "  [*] Installed now: DroidDesk ${installed} ($(version_channel "$installed"))"
+    echo -e "  [*] Installed now: AnTux ${installed} ($(version_channel "$installed"))"
     echo ""
     command -v dpkg >/dev/null 2>&1 || return 0
     # dpkg sorts "~" before everything else: 2.0.0~alpha.3 < 2.0.0~beta.1 < 2.0.0
-    dpkg --compare-versions "${DROIDDESK_VERSION/-/\~}" lt "${installed/-/\~}" 2>/dev/null || return 0
+    dpkg --compare-versions "${ANTUX_VERSION/-/\~}" lt "${installed/-/\~}" 2>/dev/null || return 0
     echo -e "  ${YELLOW}[!] This setup is OLDER than the version you have.${NC}"
-    echo "      Going on replaces ${installed} with ${DROIDDESK_VERSION}, and you lose what the newer version added."
-    if [ "${DROIDDESK_ALLOW_OLDER:-0}" = "1" ]; then
-        echo "      Going on because DROIDDESK_ALLOW_OLDER=1."
+    echo "      Going on replaces ${installed} with ${ANTUX_VERSION}, and you lose what the newer version added."
+    if [ "${ANTUX_ALLOW_OLDER:-0}" = "1" ]; then
+        echo "      Going on because ANTUX_ALLOW_OLDER=1."
     elif [ ! -t 0 ]; then
-        echo "      Stopped, nothing was changed. To install it anyway: DROIDDESK_ALLOW_OLDER=1 bash setup.sh"
+        echo "      Stopped, nothing was changed. To install it anyway: ANTUX_ALLOW_OLDER=1 bash setup.sh"
         exit 1
     else
         read -r -p "  Install the older version anyway? (y/N): " answer
@@ -403,7 +419,7 @@ select_desktop() {
     echo -e "${YELLOW}============================================================${NC}"
     echo ""
     echo -e "  ${GREEN}1) XFCE4${NC} - Lightweight, with HiDPI/tablet scaling and dark theme"
-    echo -e "  ${WHITE}2) GNOME (alpha)${NC} - Ubuntu's full GNOME desktop on Wayland, instead of XFCE4"
+    echo -e "  ${WHITE}2) GNOME${NC} - Ubuntu's full GNOME desktop on Wayland, instead of XFCE4"
     echo -e "     ${GRAY}MediaTek Mali or Qualcomm Adreno GPUs. Needs 4 GB of free space and the Anland Termux app.${NC}"
     echo ""
 
@@ -428,18 +444,18 @@ select_desktop() {
 check_one_desktop() {
     local pd="${TERMUX_PREFIX}/var/lib/proot-distro/containers" xfce=false gnome=false other=""
     [ -f "$HOME/start-x11.sh" ] && xfce=true
-    { [ -d "$pd/ubuntu-gnome" ] || [ -e "$pd/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session" ]; } && gnome=true
+    { [ -d "$pd/ubuntu-gnome" ] || [ -e "$pd/ubuntu/rootfs/usr/local/bin/antux-gnome-session" ]; } && gnome=true
     if [ "$xfce$gnome" = "truetrue" ]; then
         echo -e "  ${YELLOW}[!]${NC} XFCE4 and GNOME are both installed. This setup updates ${DE_NAME} only."
-        echo "      To keep one: bash ~/uninstall-droiddesk.sh, then run this setup again."
+        echo "      To keep one: bash ~/uninstall-antux.sh, then run this setup again."
         echo ""
         return 0
     fi
     [ "$WANT_GNOME" = true ] && [ "$xfce" = true ] && other="XFCE4"
     [ "$WANT_GNOME" = false ] && [ "$gnome" = true ] && other="GNOME"
     [ -n "$other" ] || return 0
-    echo -e "  ${YELLOW}[!] ${other} is installed on this device, and a DroidDesk install has one desktop.${NC}"
-    echo "      To change to ${DE_NAME}: bash ~/uninstall-droiddesk.sh, then run this setup again."
+    echo -e "  ${YELLOW}[!] ${other} is installed on this device, and an AnTux install has one desktop.${NC}"
+    echo "      To change to ${DE_NAME}: bash ~/uninstall-antux.sh, then run this setup again."
     echo "      Nothing was changed."
     exit 1
 }
@@ -448,12 +464,12 @@ check_one_desktop() {
 check_gnome_device() {
     [ "$WANT_GNOME" = true ] || return 0
     if [ "$GPU_DRIVER" = "freedreno" ] && [ ! -e /dev/mali0 ] && [ -r /dev/kgsl-3d0 ] && [ -w /dev/kgsl-3d0 ]; then
-        return 0  # Qualcomm Adreno: droiddesk-gnome installs the driver and checks it
+        return 0  # Qualcomm Adreno: antux-gnome installs the driver and checks it
     fi
     if [ "$IS_MEDIATEK" -ne 1 ] || [ ! -r /dev/mali0 ] || [ ! -w /dev/mali0 ]; then
         echo -e "  ${RED}[!] GNOME needs a Qualcomm Adreno GPU, or a MediaTek device with an accessible ARM Mali GPU.${NC} Choose XFCE4 on this device."
-    elif [ "$DROIDDESK_MALI_PANVK" = "0" ]; then
-        echo -e "  ${RED}[!] GNOME needs the Mali GPU driver, but DROIDDESK_MALI_PANVK=0 turns it off.${NC}"
+    elif [ "$ANTUX_MALI_PANVK" = "0" ]; then
+        echo -e "  ${RED}[!] GNOME needs the Mali GPU driver, but ANTUX_MALI_PANVK=0 turns it off.${NC}"
     else
         return 0
     fi
@@ -504,7 +520,7 @@ setup_environment() {
         GPU_DRIVER="mali_virgl"
         if [ "$IS_MEDIATEK" -eq 1 ]; then
             echo -e "  [*] GPU     : ${GREEN}ARM Mali (MediaTek)${NC}"
-            if [ "$DROIDDESK_MALI_PANVK" != "0" ]; then
+            if [ "$ANTUX_MALI_PANVK" != "0" ]; then
                 echo -e "      ${CYAN}Mode: Official Mesa desktop + mali-panvk Vulkan/Zink for Ubuntu apps (enabled after a GPU check)${NC}"
             else
                 echo -e "      ${CYAN}Mode: Official Mesa (llvmpipe desktop) + VirGL/ANGLE (mali-panvk opted out)${NC}"
@@ -629,7 +645,7 @@ setup_environment() {
         fi
     fi
 
-    if [ "${ANDROID_SDK:-0}" -ge 29 ] 2>/dev/null && [ -t 0 ] && [ "${DROIDDESK_SKIP_OVERLAY_PROMPT:-0}" != "1" ] && command -v am >/dev/null 2>&1; then
+    if [ "${ANDROID_SDK:-0}" -ge 29 ] 2>/dev/null && [ -t 0 ] && [ "${ANTUX_SKIP_OVERLAY_PROMPT:-0}" != "1" ] && command -v am >/dev/null 2>&1; then
         echo ""
         echo -e "  ${YELLOW}[!] Android ${ANDROID_VERSION}: Termux needs 'Display over other apps' (Appear on top)${NC}"
         echo -e "      ${GRAY}to start sessions from background (Termux:Widget / returning from Termux:X11).${NC}"
@@ -702,7 +718,7 @@ install_mesa() {
     # + vulkan-loader-generic, which would otherwise silently remove vulkan-loader-android.
     # Trailing '-' tells apt to atomically replace the conflicting loader if already installed.
     if [ "$GPU_DRIVER" = "freedreno" ] || \
-       { [ -e "$TERMUX_PANVK_DIR/enabled" ] && [ "$DROIDDESK_TERMUX_PANVK" != "0" ]; }; then
+       { [ -e "$TERMUX_PANVK_DIR/enabled" ] && [ "$ANTUX_TERMUX_PANVK" != "0" ]; }; then
         install_pkg "libc++ mesa vulkan-loader-generic vulkan-loader-android-" "Official Mesa, libc++ & Generic Vulkan Loader"
     else
         install_pkg "libc++ mesa vulkan-loader-android mesa-vulkan-icd-virtio vulkan-loader-generic-" "Official Mesa, libc++ & Android Vulkan Loader"
@@ -751,9 +767,9 @@ step_gpu() {
 # mali-panvk for the Termux desktop and Termux apps: MediaTek Mali only
 setup_termux_panvk() {
     write_termux_panvk
-    if [ "$DROIDDESK_TERMUX_PANVK" = "0" ]; then
+    if [ "$ANTUX_TERMUX_PANVK" = "0" ]; then
         if [ -e "$TERMUX_PANVK_DIR/enabled" ]; then
-            run_logged "Turning the Mali GPU desktop off (DROIDDESK_TERMUX_PANVK=0)..." termux-panvk disable || true
+            run_logged "Turning the Mali GPU desktop off (ANTUX_TERMUX_PANVK=0)..." termux-panvk disable || true
         fi
         return 0
     fi
@@ -761,7 +777,7 @@ setup_termux_panvk() {
     install_pkg_group "Libraries for the Mali GPU driver" \
         libandroid-shmem libdrm libx11 libxcb libxshmfence xcb-util-keysyms curl unzip
     local flag="--auto"
-    [ "$DROIDDESK_TERMUX_PANVK" = "1" ] && flag=""
+    [ "$ANTUX_TERMUX_PANVK" = "1" ] && flag=""
     # shellcheck disable=SC2086
     run_logged "Setting up the Mali GPU for the desktop and Termux apps..." termux-panvk enable $flag || true
     if [ ! -e "$TERMUX_PANVK_DIR/enabled" ]; then
@@ -772,26 +788,26 @@ setup_termux_panvk() {
 write_termux_panvk() {
     cat > "${TERMUX_PREFIX}/bin/termux-panvk" << 'TPANVK'
 #!/data/data/com.termux/files/usr/bin/bash
-# DroidDesk: Mali GPU driver for the Termux desktop and all Termux apps on MediaTek devices.
+# AnTux: Mali GPU driver for the Termux desktop and all Termux apps on MediaTek devices.
 # mali-panvk (https://github.com/JimVulkan/mali-panvk, MIT license) built for Android's C library,
 # with Mesa's Zink for OpenGL. ~/.config/linux-gpu.sh selects it while it is enabled.
 # Ubuntu apps have their own build of the driver: see 'mali-panvk' inside Ubuntu.
 set -u
 umask 022
 
-DRIVER_REV="2"
-RELEASE="v2.1.0-alpha.7"
+DRIVER_REV="3"
+RELEASE="v2.1.0"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
-ZIP_NAME="mali-panvk-termux-27.0.0-devel-f434375-droiddesk-r2.zip"
-ZIP_URL="${DROIDDESK_TERMUX_PANVK_URL:-https://github.com/lebon92/DroidDesk/releases/download/${RELEASE}/${ZIP_NAME}}"
-ZIP_SHA256="ee5cab03ef1ce5b7b77fd713ff30321ed9521e63074dabead338a7a5faf58be4"
-DRIVER_SHA256="790d44e8c8e511016b12e1237c28089dff05bbc7db9ab41b492f0fe38d9c89af"
+ZIP_NAME="mali-panvk-termux-27.0.0-devel-f434375-antux-r3.zip"
+ZIP_URL="${ANTUX_TERMUX_PANVK_URL:-https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}}"
+ZIP_SHA256="8a8c0be800a09310f294ec0f9020ddf8f6bf95aff369922ad7327cddb7e3b0ae"
+DRIVER_SHA256="250303ba76bc095029fc8a05298dffd906ef1056d2987af5636264767617c453"
 
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
-DIR="${DROIDDESK_TERMUX_PANVK_DIR:-$PREFIX/opt/droiddesk-mali-panvk}"
+DIR="${ANTUX_TERMUX_PANVK_DIR:-$PREFIX/opt/antux-mali-panvk}"
 DIR="${DIR%/}"
-STATE="$HOME/.config/droiddesk-gpu-session"
-MALI_DEV="${DROIDDESK_MALI_DEV:-/dev/mali0}"
+STATE="$HOME/.config/antux-gpu-session"
+MALI_DEV="${ANTUX_MALI_DEV:-/dev/mali0}"
 WORK=""
 trap '[ -n "$WORK" ] && rm -rf "$WORK"' EXIT
 
@@ -879,8 +895,8 @@ fetch_driver() {
 
 check_device() {
     gpu_ok || die "No accessible ARM Mali GPU ($MALI_DEV). mali-panvk is only for ARM Mali; nothing was changed."
-    is_mediatek || [ "${DROIDDESK_PANVK_ALLOW_ANY_MALI:-0}" = 1 ] || \
-        die "This is not a MediaTek device. To try anyway: DROIDDESK_PANVK_ALLOW_ANY_MALI=1 termux-panvk enable"
+    is_mediatek || [ "${ANTUX_PANVK_ALLOW_ANY_MALI:-0}" = 1 ] || \
+        die "This is not a MediaTek device. To try anyway: ANTUX_PANVK_ALLOW_ANY_MALI=1 termux-panvk enable"
     command -v vulkaninfo >/dev/null 2>&1 && command -v eglinfo >/dev/null 2>&1 || die "Missing tools. Run: pkg install vulkan-tools mesa-demos"
 }
 
@@ -888,12 +904,12 @@ guard_g615() {
     local auto="$1" android_name
     link_android_vulkan || die "Could not write to $DIR"
     android_name=$(android_gpu_name)
-    [ "${DROIDDESK_PANVK_ALLOW_G615:-0}" = 1 ] && return 0
+    [ "${ANTUX_PANVK_ALLOW_G615:-0}" = 1 ] && return 0
     case "$android_name" in
         *[Gg]615*)
             echo "[!] $android_name: kernel reboots have been reported on some Mali-G615 devices." >&2
             [ "$auto" -eq 0 ] || return 1
-            die "Not enabled. At your own risk: DROIDDESK_PANVK_ALLOW_G615=1 termux-panvk enable" ;;
+            die "Not enabled. At your own risk: ANTUX_PANVK_ALLOW_G615=1 termux-panvk enable" ;;
         "")
             echo "[!] Android did not report the GPU's name, so a Mali-G615 can't be ruled out." >&2
             [ "$auto" -eq 0 ] || return 1 ;;
@@ -925,7 +941,7 @@ cmd_enable() {
         probe "$DIR/icd.json" full >/dev/null || { rm -f "$DIR/enabled"; die "The driver does not work on this GPU. The desktop uses software rendering."; }
     else
         fetch_driver
-        install_checked "$WORK/x/libvulkan_panfrost.so" "$WORK/x/NOTICE.txt" "$UPSTREAM_BASE, DroidDesk Termux build ($RELEASE, rev $DRIVER_REV)"
+        install_checked "$WORK/x/libvulkan_panfrost.so" "$WORK/x/NOTICE.txt" "$UPSTREAM_BASE, AnTux Termux build ($RELEASE, rev $DRIVER_REV)"
         rm -f "$DIR/custom"
     fi
     finish_enable
@@ -958,7 +974,7 @@ cmd_status() {
     echo "Driver: $(cat "$DIR/VERSION" 2>/dev/null || echo "not installed")"
     [ -r "$DIR/gpu_name" ] && echo "GPU: $(cat "$DIR/gpu_name")"
     if gpu_ok; then echo "Mali GPU: accessible"; else echo "Mali GPU: not accessible"; fi
-    echo "This shell: ${DROIDDESK_GPU_ACTIVE:-not started from the desktop}"
+    echo "This shell: ${ANTUX_GPU_ACTIVE:-not started from the desktop}"
 }
 
 cmd_test() {
@@ -972,7 +988,7 @@ cmd_test() {
 # ---- Crash protection, called by ~/start-x11.sh ----
 # The state file holds the start script's PID, Android's boot ID and "starting" or "running".
 # session-begin returns 1, with the reason on stdout, if this start should use software rendering.
-boot_id() { cat "${DROIDDESK_BOOT_ID:-/proc/sys/kernel/random/boot_id}" 2>/dev/null; }
+boot_id() { cat "${ANTUX_BOOT_ID:-/proc/sys/kernel/random/boot_id}" 2>/dev/null; }
 
 session_begin() {
     local pid="$1" old_pid="" old_boot="" phase="" reason
@@ -1121,7 +1137,7 @@ apt-get clean
 BOOTEOF
     chmod +x "$bootstrap_host"
     run_logged "Updating, upgrading & bootstrapping ${PROOT_LABEL} packages..." \
-        proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$bootstrap_guest" "${DROIDDESK_SKIP_PROOT_UPGRADE:-0}"
+        proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$bootstrap_guest" "${ANTUX_SKIP_PROOT_UPGRADE:-0}"
     rm -f "$bootstrap_host"
 
     # Configure user, prompt, and PRoot gpu-run helper
@@ -1145,9 +1161,9 @@ printf 'Defaults !requiretty\n%s ALL=(ALL) NOPASSWD: ALL\n' "$SETUP_USERNAME" > 
 chmod 0440 /etc/sudoers.d/proot-compat
 chmod u+s /usr/bin/sudo 2>/dev/null || true
 
-if ! grep -q 'DROIDDESK_PROOT_RC' "$USER_HOME/.bashrc" 2>/dev/null; then
+if ! grep -q 'ANTUX_PROOT_RC' "$USER_HOME/.bashrc" 2>/dev/null; then
     cat >> "$USER_HOME/.bashrc" << 'PBASH'
-# DROIDDESK_PROOT_RC
+# ANTUX_PROOT_RC
 export PS1='\[\033[01;32m\]\u@linux\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
 alias ll='ls -la --color=auto'
 alias update='apt update && apt upgrade -y'
@@ -1164,10 +1180,10 @@ if [ $# -eq 0 ]; then
     echo "Usage: gpu-run <command> [args...]"
     echo "Example: gpu-run glxgears -info"
     echo "         gpu-run eglinfo -B"
-    echo "Pick a driver for one app: DROIDDESK_GPU=panvk|virgl|software gpu-run <command>"
+    echo "Pick a driver for one app: ANTUX_GPU=panvk|virgl|software gpu-run <command>"
     exit 1
 fi
-VIRGL_FIX=/usr/local/lib/droiddesk/virgl-hidden-window-fix.so
+VIRGL_FIX=/usr/local/lib/antux/virgl-hidden-window-fix.so
 strip_virgl_preload() {
     case ":${LD_PRELOAD:-}:" in
         *":$VIRGL_FIX:"*)
@@ -1183,11 +1199,11 @@ strip_virgl_preload() {
             ;;
     esac
 }
-if [ "${DROIDDESK_GPU:-}" = "software" ]; then
+if [ "${ANTUX_GPU:-}" = "software" ]; then
     unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE \
           VTEST_SOCKET_NAME MESA_GL_VERSION_OVERRIDE MESA_GLES_VERSION_OVERRIDE
     strip_virgl_preload
-    export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe DROIDDESK_GPU_ACTIVE=software
+    export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe ANTUX_GPU_ACTIVE=software
     exec "$@"
 fi
 TARGET_BIN=$(command -v -- "$1" 2>/dev/null || true)
@@ -1195,17 +1211,17 @@ IS_TERMUX_BIN=0
 case "$TARGET_BIN" in
     /data/data/com.termux/*) IS_TERMUX_BIN=1 ;;
 esac
-GPU_ENV="${DROIDDESK_GPU_ENV:-/usr/local/lib/droiddesk/gpu-env.sh}"
+GPU_ENV="${ANTUX_GPU_ENV:-/usr/local/lib/antux/gpu-env.sh}"
 # Qualcomm Adreno
-if [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e /dev/mali0 ]; then
-    if [ "${DROIDDESK_GPU:-}" = "panvk" ]; then
-        echo "[gpu-run] Error: DROIDDESK_GPU=panvk needs an ARM Mali GPU; this device has a Qualcomm Adreno GPU." >&2
+if [ -e "${ANTUX_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e /dev/mali0 ]; then
+    if [ "${ANTUX_GPU:-}" = "panvk" ]; then
+        echo "[gpu-run] Error: ANTUX_GPU=panvk needs an ARM Mali GPU; this device has a Qualcomm Adreno GPU." >&2
         exit 1
     fi
-    if [ "${DROIDDESK_GPU:-}" != "virgl" ]; then
+    if [ "${ANTUX_GPU:-}" != "virgl" ]; then
         if [ "$IS_TERMUX_BIN" -eq 1 ]; then
             # Termux's Turnip supports Adreno on Android, whatever Ubuntu's does
-            unset LIBGL_ALWAYS_SOFTWARE VK_DRIVER_FILES VK_ICD_FILENAMES VTEST_SOCKET_NAME DROIDDESK_GPU_ACTIVE
+            unset LIBGL_ALWAYS_SOFTWARE VK_DRIVER_FILES VK_ICD_FILENAMES VTEST_SOCKET_NAME ANTUX_GPU_ACTIVE
             strip_virgl_preload
             export GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink TU_DEBUG=noconform
             export MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2
@@ -1215,33 +1231,33 @@ if [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e /dev/mali0 ]; then
             # shellcheck disable=SC1090
             . "$GPU_ENV"
         fi
-        if [ "${DROIDDESK_GPU_ACTIVE:-}" != "adreno" ]; then
+        if [ "${ANTUX_GPU_ACTIVE:-}" != "adreno" ]; then
             echo "[gpu-run] Ubuntu's Turnip driver has no Adreno support for Android; using software rendering." >&2
         fi
         exec "$@"
     fi
 fi
 if [ "$IS_TERMUX_BIN" -eq 1 ]; then
-    if [ "${DROIDDESK_GPU:-}" = "panvk" ]; then
+    if [ "${ANTUX_GPU:-}" = "panvk" ]; then
         echo "[gpu-run] Error: mali-panvk is an Ubuntu (glibc) driver and cannot be used with Termux binary '$1'." >&2
         exit 1
     fi
-    unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE DROIDDESK_GPU_ACTIVE
+    unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE ANTUX_GPU_ACTIVE
     strip_virgl_preload
-elif [ "${DROIDDESK_GPU:-}" != "virgl" ]; then
+elif [ "${ANTUX_GPU:-}" != "virgl" ]; then
     if [ -r "$GPU_ENV" ]; then
         # shellcheck disable=SC1090
         . "$GPU_ENV"
-        if [ "${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ]; then
+        if [ "${ANTUX_GPU_ACTIVE:-}" = "panvk" ]; then
             exec "$@"
         fi
     fi
-    if [ "${DROIDDESK_GPU:-}" = "panvk" ]; then
-        echo "[gpu-run] Error: DROIDDESK_GPU=panvk requested, but mali-panvk is not available (run 'mali-panvk status')." >&2
+    if [ "${ANTUX_GPU:-}" = "panvk" ]; then
+        echo "[gpu-run] Error: ANTUX_GPU=panvk requested, but mali-panvk is not available (run 'mali-panvk status')." >&2
         exit 1
     fi
 fi
-unset VK_DRIVER_FILES VK_ICD_FILENAMES DROIDDESK_GPU_ACTIVE
+unset VK_DRIVER_FILES VK_ICD_FILENAMES ANTUX_GPU_ACTIVE
 if [ ! -S /tmp/.virgl_test ]; then
     echo "[gpu-run] Warning: /tmp/.virgl_test not found (is start-x11.sh running?). Falling back to llvmpipe." >&2
     unset VTEST_SOCKET_NAME MESA_GL_VERSION_OVERRIDE MESA_GLES_VERSION_OVERRIDE
@@ -1272,8 +1288,8 @@ chmod +x /usr/local/bin/gpu-run
 
 # ---- Ubuntu PRoot workstation defaults (AppImage without FUSE + UTF-8 locale) ----
 mkdir -p /etc/profile.d
-cat > /etc/profile.d/droiddesk-workstation.sh << 'PWSENV'
-# DroidDesk: allow AppImage apps to run in PRoot without /dev/fuse, keep UTF-8 locale for Qt/GTK,
+cat > /etc/profile.d/antux-workstation.sh << 'PWSENV'
+# AnTux: allow AppImage apps to run in PRoot without /dev/fuse, keep UTF-8 locale for Qt/GTK,
 # and give apps a private runtime folder. Read by login shells and by ~/start-proot.sh.
 export APPIMAGE_EXTRACT_AND_RUN=1
 case "${XDG_RUNTIME_DIR:-}" in
@@ -1287,17 +1303,17 @@ if [ -z "${LANG:-}" ] || [ "${LANG:-}" = "C" ] || [ "${LANG:-}" = "POSIX" ]; the
     export LANG="C.UTF-8"
 fi
 PWSENV
-chmod 0644 /etc/profile.d/droiddesk-workstation.sh
+chmod 0644 /etc/profile.d/antux-workstation.sh
 
 # ---- mali-panvk (ARM Mali: auto-enabled on MediaTek, optional on other Mali GPUs) ----
-mkdir -p /usr/local/lib/droiddesk
-cat > /usr/local/lib/droiddesk/gpu-env.sh << 'PGPUENV'
-# DroidDesk: choose the OpenGL/Vulkan driver for Ubuntu apps. Sourced, not executed.
+mkdir -p /usr/local/lib/antux
+cat > /usr/local/lib/antux/gpu-env.sh << 'PGPUENV'
+# AnTux: choose the OpenGL/Vulkan driver for Ubuntu apps. Sourced, not executed.
 # ARM Mali: mali-panvk + Zink once 'mali-panvk enable' has succeeded, software rendering otherwise.
 # Qualcomm Adreno: Zink + Turnip if Ubuntu's Turnip can use Android's Adreno driver (/dev/kgsl-3d0).
 #   Ubuntu's own packages can't, and OpenGL apps fail to start with Zink then, so they get software.
-# Override for one shell or app with DROIDDESK_GPU=panvk or DROIDDESK_GPU=software.
-_dd_panvk="${DROIDDESK_PANVK_DIR:-/usr/local/lib/droiddesk/mali-panvk}"
+# Override for one shell or app with ANTUX_GPU=panvk or ANTUX_GPU=software.
+_dd_panvk="${ANTUX_PANVK_DIR:-/usr/local/lib/antux/mali-panvk}"
 _dd_panvk="${_dd_panvk%/}"
 _dd_min_rev=4
 _dd_rev=""
@@ -1311,7 +1327,7 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 if [ -z "${LANG:-}" ] || [ "${LANG:-}" = "C" ] || [ "${LANG:-}" = "POSIX" ]; then
     export LANG="C.UTF-8"
 fi
-_dd_vfix="/usr/local/lib/droiddesk/virgl-hidden-window-fix.so"
+_dd_vfix="/usr/local/lib/antux/virgl-hidden-window-fix.so"
 case ":${LD_PRELOAD:-}:" in
     *":$_dd_vfix:"*)
         _dd_lp=":${LD_PRELOAD}:"
@@ -1323,54 +1339,54 @@ case ":${LD_PRELOAD:-}:" in
         ;;
 esac
 unset _dd_vfix VTEST_SOCKET_NAME MESA_GL_VERSION_OVERRIDE MESA_GLES_VERSION_OVERRIDE
-if [ "${DROIDDESK_GPU:-}" != "software" ] && [ "${DROIDDESK_GPU:-}" != "virgl" ] && \
-   { [ -e "$_dd_panvk/enabled" ] || [ "${DROIDDESK_GPU:-}" = "panvk" ]; } && \
+if [ "${ANTUX_GPU:-}" != "software" ] && [ "${ANTUX_GPU:-}" != "virgl" ] && \
+   { [ -e "$_dd_panvk/enabled" ] || [ "${ANTUX_GPU:-}" = "panvk" ]; } && \
    [ "$_dd_rev" -ge "$_dd_min_rev" ] 2>/dev/null && \
    [ -r "$_dd_panvk/libvulkan_panfrost.so" ] && [ -s "$_dd_panvk/icd.json" ] && \
    [ -r /dev/mali0 ] && [ -w /dev/mali0 ]; then
     # MESA_NO_ERROR goes too: without Mesa's checks, an app's invalid GL call would reach the GPU.
     unset LIBGL_ALWAYS_SOFTWARE MESA_NO_ERROR
     export VK_DRIVER_FILES="$_dd_panvk/icd.json" VK_ICD_FILENAMES="$_dd_panvk/icd.json"
-    export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink DROIDDESK_GPU_ACTIVE=panvk
+    export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink ANTUX_GPU_ACTIVE=panvk
     export MESA_SHADER_CACHE_MAX_SIZE="${MESA_SHADER_CACHE_MAX_SIZE:-2G}"
     export RUSTICL_ENABLE="${RUSTICL_ENABLE:-zink,llvmpipe}"
-elif [ "${DROIDDESK_GPU:-}" != "software" ] && [ "${DROIDDESK_GPU:-}" != "virgl" ] && \
-   [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e /dev/mali0 ] && \
-   grep -qs /dev/kgsl-3d0 "${DROIDDESK_TURNIP:-/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so}" \
+elif [ "${ANTUX_GPU:-}" != "software" ] && [ "${ANTUX_GPU:-}" != "virgl" ] && \
+   [ -e "${ANTUX_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e /dev/mali0 ] && \
+   grep -qs /dev/kgsl-3d0 "${ANTUX_TURNIP:-/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so}" \
        /usr/local/lib/aarch64-linux-gnu/libvulkan_freedreno.so /usr/local/lib/libvulkan_freedreno.so; then
     unset LIBGL_ALWAYS_SOFTWARE VK_DRIVER_FILES VK_ICD_FILENAMES
-    export GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink DROIDDESK_GPU_ACTIVE=adreno
+    export GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink ANTUX_GPU_ACTIVE=adreno
     export MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLES_VERSION_OVERRIDE=3.2 TU_DEBUG=noconform
 else
-    if [ "${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ] || [ "${MESA_LOADER_DRIVER_OVERRIDE:-}" = "zink" ]; then
+    if [ "${ANTUX_GPU_ACTIVE:-}" = "panvk" ] || [ "${MESA_LOADER_DRIVER_OVERRIDE:-}" = "zink" ]; then
         unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE
     fi
-    export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe DROIDDESK_GPU_ACTIVE=software
+    export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe ANTUX_GPU_ACTIVE=software
 fi
 unset _dd_panvk _dd_min_rev _dd_rev
 PGPUENV
 
 cat > /usr/local/bin/mali-panvk << 'PMALIPANVK'
 #!/bin/bash
-# DroidDesk: hardware OpenGL 4.6 / Vulkan 1.4 / OpenCL 3.0 for Ubuntu apps on ARM Mali.
+# AnTux: hardware OpenGL 4.6 / Vulkan 1.4 / OpenCL 3.0 for Ubuntu apps on ARM Mali.
 # Uses the open mali-panvk Vulkan driver (https://github.com/JimVulkan/mali-panvk, MIT license),
-# built from pinned upstream source with DroidDesk's C patch series (WSI sync, X11 fence,
+# built from pinned upstream source with AnTux's C patch series (WSI sync, X11 fence,
 # GS struct outputs, VS multi-viewport, Bifrost RA vector-PHI, and CSF tiler heap fixes) —
 # or installed from a local build via 'install-file' — with Mesa's Zink providing OpenGL.
 set -u
 umask 022
 
 DRIVER_REV="5"
-RELEASE="v1.3.1-lebon92.9"
+RELEASE="v2.1.0"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
-ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-droiddesk.zip"
-ZIP_URL="https://github.com/lebon92/DroidDesk/releases/download/${RELEASE}/${ZIP_NAME}"
+ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-antux.zip"
+ZIP_URL="https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}"
 ZIP_SHA256="973da2c36259d4262b74b290311fb30888afef3f450b75cd3987f62d48932f11"
 DRIVER_SHA256="72365748a43991165c1a083279395ff06e938898aa380360bafdb83cbb5e6687"
 
-DIR="${DROIDDESK_PANVK_DIR:-/usr/local/lib/droiddesk/mali-panvk}"
+DIR="${ANTUX_PANVK_DIR:-/usr/local/lib/antux/mali-panvk}"
 DIR="${DIR%/}"
-GPU_ENV="${DROIDDESK_GPU_ENV:-/usr/local/lib/droiddesk/gpu-env.sh}"
+GPU_ENV="${ANTUX_GPU_ENV:-/usr/local/lib/antux/gpu-env.sh}"
 TEST_LOG="/tmp/mali-panvk-test-$(id -u).log"
 WORK=""
 SWAPPED=0
@@ -1378,7 +1394,7 @@ trap 'rollback_driver >/dev/null; [ -n "$WORK" ] && rm -rf "$WORK"' EXIT
 trap 'exit 130' INT TERM
 
 die() { echo "[-] $*" >&2; exit 1; }
-[ -n "$DIR" ] && [ "$DIR" != "/" ] || die "Invalid DROIDDESK_PANVK_DIR: '$DIR'"
+[ -n "$DIR" ] && [ "$DIR" != "/" ] || die "Invalid ANTUX_PANVK_DIR: '$DIR'"
 DRIVER="$DIR/libvulkan_panfrost.so"
 
 sha_ok() { [ -r "$1" ] && echo "$2  $1" | sha256sum -c --status - >/dev/null 2>&1; }
@@ -1459,10 +1475,10 @@ rollback_driver() {
 
 # The GPU's name as Android's own Vulkan driver reports it, without loading mali-panvk.
 android_gpu_name() {
-    local tool="${DROIDDESK_VULKANINFO:-/data/data/com.termux/files/usr/bin/vulkaninfo}"
+    local tool="${ANTUX_VULKANINFO:-/data/data/com.termux/files/usr/bin/vulkaninfo}"
     [ -x "$tool" ] || return 0
     env -u LD_PRELOAD -u VK_DRIVER_FILES -u VK_ICD_FILENAMES \
-        LD_LIBRARY_PATH=/data/data/com.termux/files/usr/opt/droiddesk-mali-panvk/android-vulkan \
+        LD_LIBRARY_PATH=/data/data/com.termux/files/usr/opt/antux-mali-panvk/android-vulkan \
         timeout -k 5 20 "$tool" --summary 2>/dev/null </dev/null | \
         sed -n 's/^[[:space:]]*deviceName[[:space:]]*= //p' | grep -i -m1 'mali' || true
 }
@@ -1508,7 +1524,7 @@ install_driver() {
     sha_ok "$WORK/x/libvulkan_panfrost.so" "$DRIVER_SHA256" || die "Unexpected driver file. Nothing was installed."
 
     write_icd_and_swap "$WORK/x/libvulkan_panfrost.so" "$WORK/x/NOTICE.txt" \
-        "$UPSTREAM_BASE — DroidDesk C build ($RELEASE, rev $DRIVER_REV)" 0
+        "$UPSTREAM_BASE — AnTux C build ($RELEASE, rev $DRIVER_REV)" 0
 }
 
 check_dmabuf_heap() {
@@ -1533,7 +1549,7 @@ probe() {
     local out name egl_log off_log off_rc off_faults disp_num
     egl_log=$(mktemp "/tmp/mali-panvk-egl-$(id -u).XXXXXX") || return 1
     # shellcheck source=/dev/null
-    ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"; unset DISPLAY WAYLAND_DISPLAY
+    ( export ANTUX_GPU=panvk; . "$GPU_ENV"; unset DISPLAY WAYLAND_DISPLAY
       exec timeout -k 5 60 eglinfo -B ) > "$egl_log" 2>&1 || true
     out=$(cat "$egl_log")
     off_faults=$(count_gpu_faults "$egl_log")
@@ -1547,7 +1563,7 @@ probe() {
         if [ -S "/tmp/.X11-unix/X${disp_num}" ]; then
             off_log=$(mktemp "/tmp/mali-panvk-probe-$(id -u).XXXXXX") || { echo "$name"; return 0; }
             # shellcheck source=/dev/null
-            ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"; unset WAYLAND_DISPLAY
+            ( export ANTUX_GPU=panvk; . "$GPU_ENV"; unset WAYLAND_DISPLAY
               exec timeout -k 5 30 glmark2 --off-screen -s 256x256 -b build:use-vbo=true:duration=1 ) > "$off_log" 2>&1
             off_rc=$?
             off_faults=$(count_gpu_faults "$off_log")
@@ -1575,7 +1591,7 @@ cmd_enable() {
     # Name the GPU with Android's driver first: the checks below already run mali-panvk on it.
     local name android_name
     android_name=$(android_gpu_name)
-    if [ "$auto_mode" -eq 1 ] && [ "${DROIDDESK_PANVK_ALLOW_G615:-0}" != "1" ]; then
+    if [ "$auto_mode" -eq 1 ] && [ "${ANTUX_PANVK_ALLOW_G615:-0}" != "1" ]; then
         case "$android_name" in
             *[Gg]615*)
                 echo "[!] $android_name: not enabled automatically, because kernel reboots have been"
@@ -1668,7 +1684,7 @@ cmd_status() {
     elif sha_ok "$DRIVER" "$DRIVER_SHA256" && rev_ok; then
         echo "Driver: $(cat "$DIR/VERSION" 2>/dev/null)"
     else
-        echo "Driver: outdated or from another DroidDesk version (run 'mali-panvk enable' to update)"
+        echo "Driver: outdated or from another AnTux version (run 'mali-panvk enable' to update)"
     fi
     if [ -r "$DIR/gpu_name" ]; then
         echo "GPU model: $(cat "$DIR/gpu_name" 2>/dev/null)"
@@ -1689,7 +1705,7 @@ cmd_status() {
     else
         echo "DMA-buf heap: none readable"
     fi
-    echo "This shell: ${DROIDDESK_GPU_ACTIVE:-not set by DroidDesk}"
+    echo "This shell: ${ANTUX_GPU_ACTIVE:-not set by AnTux}"
 }
 
 cmd_test() {
@@ -1724,7 +1740,7 @@ cmd_test() {
         echo "[*] Running extended GPU test (6 OpenGL scenes + native Vulkan if installed)..."
         echo "    Please watch it: the picture should be steady, without black flashes."
         # shellcheck source=/dev/null
-        ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"
+        ( export ANTUX_GPU=panvk; . "$GPU_ENV"
           exec timeout -k 5 120 glmark2 -s 1280x720 \
             -b build:use-vbo=true:duration=3 \
             -b shadow:duration=3 \
@@ -1736,7 +1752,7 @@ cmd_test() {
         echo "[*] Drawing three test scenes in a window (about 20 seconds)..."
         echo "    Please watch it: the picture should be steady, without black flashes."
         # shellcheck source=/dev/null
-        ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"
+        ( export ANTUX_GPU=panvk; . "$GPU_ENV"
           exec timeout -k 5 60 glmark2 -s 1280x720 -b build:use-vbo=true:duration=5 -b refract:duration=5 -b terrain:duration=5 ) > "$TEST_LOG" 2>&1
     fi
     rc=$?
@@ -1750,7 +1766,7 @@ cmd_test() {
         echo "[*] Running native Vulkan benchmark (vkmark)..."
         vk_log="/tmp/mali-panvk-vktest-$(id -u).log"
         # shellcheck source=/dev/null
-        ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"
+        ( export ANTUX_GPU=panvk; . "$GPU_ENV"
           exec timeout -k 5 60 vkmark -s 1280x720 -b vertex:duration=2 -b shading:shading=phong:duration=2 -b cube:duration=2 ) > "$vk_log" 2>&1
         vk_rc=$?
         grep -E 'Device Name:|FPS:|vkmark Score' "$vk_log" 2>/dev/null | sed 's/^/    /'
@@ -1761,7 +1777,7 @@ cmd_test() {
         echo "[*] Checking native Vulkan WSI (vkcube --wsi xcb)..."
         vk_log="/tmp/mali-panvk-vktest-$(id -u).log"
         # shellcheck source=/dev/null
-        ( export DROIDDESK_GPU=panvk; . "$GPU_ENV"
+        ( export ANTUX_GPU=panvk; . "$GPU_ENV"
           exec timeout -k 3 4 vkcube --wsi xcb ) > "$vk_log" 2>&1
         vk_rc=$?
         vk_faults=$(count_gpu_faults "$vk_log")
@@ -1798,18 +1814,18 @@ chmod +x /usr/local/bin/mali-panvk
 # Without this, PRoot falls back to Termux's xdg-open, which always opens Android's browser
 cat > /usr/local/bin/xdg-open << 'PXDGOPEN'
 #!/bin/bash
-# DroidDesk: open web links in the Linux desktop's Firefox (installed in Termux)
+# AnTux: open web links in the Linux desktop's Firefox (installed in Termux)
 # when Termux-X11 is running; everything else goes to Android via termux-open.
 T=/data/data/com.termux/files
 # Scrub all Ubuntu (glibc) GPU settings so Termux (bionic) apps never inherit Zink/PanVK or VirGL overrides
 unset LD_PRELOAD VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE \
       GALLIUM_DRIVER LIBGL_ALWAYS_SOFTWARE MESA_GL_VERSION_OVERRIDE \
-      MESA_GLES_VERSION_OVERRIDE VTEST_SOCKET_NAME DROIDDESK_GPU_ACTIVE
+      MESA_GLES_VERSION_OVERRIDE VTEST_SOCKET_NAME ANTUX_GPU_ACTIVE
 if [ -r "$T/home/.config/linux-gpu.sh" ]; then
   # shellcheck disable=SC1091
   . "$T/home/.config/linux-gpu.sh"
   # As in start-x11.sh: without this, Firefox misses text and buttons on the Mali GPU
-  [ "${DROIDDESK_GPU_ACTIVE:-}" != panvk ] || export ZINK_DEBUG="${ZINK_DEBUG:-norp,sync}"
+  [ "${ANTUX_GPU_ACTIVE:-}" != panvk ] || export ZINK_DEBUG="${ZINK_DEBUG:-norp,sync}"
   # Only the Adreno settings ask for "immediate", which makes full-screen pictures flash black
   [ -e /dev/mali0 ] || [ "${MESA_VK_WSI_PRESENT_MODE:-}" != immediate ] || export MESA_VK_WSI_PRESENT_MODE=fifo
 else
@@ -1837,10 +1853,10 @@ if [ ! -s /etc/machine-id ]; then
 fi
 
 # Automatic post-install PRoot compatibility hook (zero-cost no-op unless target app is installed)
-cat > /usr/local/bin/droiddesk-post-install-fix.sh << 'DDFIXEOF'
+cat > /usr/local/bin/antux-post-install-fix.sh << 'DDFIXEOF'
 #!/bin/bash
-# DroidDesk automatic post-install fixes for apps that hit Android/PRoot quirks.
-# Triggered by /etc/dpkg/dpkg.cfg.d/99-droiddesk-app-fixes on apt/dpkg operations.
+# AnTux automatic post-install fixes for apps that hit Android/PRoot quirks.
+# Triggered by /etc/dpkg/dpkg.cfg.d/99-antux-app-fixes on apt/dpkg operations.
 # Exits immediately (<1ms) if none of the handled apps are installed.
 
 # ---- Citrix Workspace app for Linux (icaclient) ----
@@ -1943,7 +1959,7 @@ export GTK_A11Y=none
 export MESA_NO_ERROR=1
 # Citrix always stays on software rendering (never inherit mali-panvk/Zink or VirGL)
 unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE \
-      VTEST_SOCKET_NAME MESA_GL_VERSION_OVERRIDE MESA_GLES_VERSION_OVERRIDE DROIDDESK_GPU_ACTIVE
+      VTEST_SOCKET_NAME MESA_GL_VERSION_OVERRIDE MESA_GLES_VERSION_OVERRIDE ANTUX_GPU_ACTIVE
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
 export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
@@ -1968,7 +1984,7 @@ export GTK_A11Y=none
 export MESA_NO_ERROR=1
 # Citrix always stays on software rendering (never inherit mali-panvk/Zink or VirGL)
 unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE \
-      VTEST_SOCKET_NAME MESA_GL_VERSION_OVERRIDE MESA_GLES_VERSION_OVERRIDE DROIDDESK_GPU_ACTIVE
+      VTEST_SOCKET_NAME MESA_GL_VERSION_OVERRIDE MESA_GLES_VERSION_OVERRIDE ANTUX_GPU_ACTIVE
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
 export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
@@ -2001,11 +2017,11 @@ fi
 
 exit 0
 DDFIXEOF
-chmod +x /usr/local/bin/droiddesk-post-install-fix.sh
+chmod +x /usr/local/bin/antux-post-install-fix.sh
 
 mkdir -p /etc/dpkg/dpkg.cfg.d
-echo 'post-invoke=if [ -x /usr/local/bin/droiddesk-post-install-fix.sh ]; then /usr/local/bin/droiddesk-post-install-fix.sh || true; fi' > /etc/dpkg/dpkg.cfg.d/99-droiddesk-app-fixes
-/usr/local/bin/droiddesk-post-install-fix.sh || true
+echo 'post-invoke=if [ -x /usr/local/bin/antux-post-install-fix.sh ]; then /usr/local/bin/antux-post-install-fix.sh || true; fi' > /etc/dpkg/dpkg.cfg.d/99-antux-app-fixes
+/usr/local/bin/antux-post-install-fix.sh || true
 CFGEOF
     chmod +x "$usercfg_host"
     run_logged "Configuring ${PROOT_LABEL} user & Mali gpu-run helper..." \
@@ -2013,20 +2029,20 @@ CFGEOF
     rm -f "$usercfg_host"
 
     # mali-panvk GPU driver for Ubuntu apps (never fatal for the setup):
-    # - DROIDDESK_MALI_PANVK=auto (default): auto-enable on MediaTek ARM Mali hardware (with Mali-G615 guard),
+    # - ANTUX_MALI_PANVK=auto (default): auto-enable on MediaTek ARM Mali hardware (with Mali-G615 guard),
     #   and refresh any already-enabled installation on upgrades.
-    # - DROIDDESK_MALI_PANVK=1: force enable on any accessible ARM Mali GPU.
-    # - DROIDDESK_MALI_PANVK=0: opt out (even on MediaTek).
+    # - ANTUX_MALI_PANVK=1: force enable on any accessible ARM Mali GPU.
+    # - ANTUX_MALI_PANVK=0: opt out (even on MediaTek).
     local panvk_already_enabled=0 want_panvk=0 panvk_auto_flag="" panvk_refresh_failed=0
-    if [ -n "$pd_root" ] && [ -e "$pd_root/usr/local/lib/droiddesk/mali-panvk/enabled" ]; then
+    if [ -n "$pd_root" ] && [ -e "$pd_root/usr/local/lib/antux/mali-panvk/enabled" ]; then
         panvk_already_enabled=1
-    elif [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled" ] || \
-         [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}/usr/local/lib/droiddesk/mali-panvk/enabled" ]; then
+    elif [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/antux/mali-panvk/enabled" ] || \
+         [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}/usr/local/lib/antux/mali-panvk/enabled" ]; then
         panvk_already_enabled=1
     fi
-    if [ "$DROIDDESK_MALI_PANVK" = "1" ]; then
+    if [ "$ANTUX_MALI_PANVK" = "1" ]; then
         want_panvk=1
-    elif [ "$DROIDDESK_MALI_PANVK" = "0" ]; then
+    elif [ "$ANTUX_MALI_PANVK" = "0" ]; then
         want_panvk=0
     elif [ "$panvk_already_enabled" = "1" ]; then
         want_panvk=1
@@ -2036,7 +2052,7 @@ CFGEOF
     fi
     # Look the GPU up with Android's own driver before mali-panvk runs on it, so the reason is on screen
     # (mali-panvk enable --auto repeats this check for itself).
-    if [ -n "$panvk_auto_flag" ] && [ "${DROIDDESK_PANVK_ALLOW_G615:-0}" != "1" ] && \
+    if [ -n "$panvk_auto_flag" ] && [ "${ANTUX_PANVK_ALLOW_G615:-0}" != "1" ] && \
        [ -r /dev/mali0 ] && [ -w /dev/mali0 ]; then
         local android_gpu
         android_gpu=$(android_gpu_name)
@@ -2053,8 +2069,8 @@ CFGEOF
                 ;;
         esac
     fi
-    if [ "$DROIDDESK_MALI_PANVK" = "0" ] && [ "$panvk_already_enabled" = "1" ]; then
-        run_logged "Turning mali-panvk off in ${PROOT_LABEL} (DROIDDESK_MALI_PANVK=0)..." \
+    if [ "$ANTUX_MALI_PANVK" = "0" ] && [ "$panvk_already_enabled" = "1" ]; then
+        run_logged "Turning mali-panvk off in ${PROOT_LABEL} (ANTUX_MALI_PANVK=0)..." \
             proot-distro login "$PROOT_DISTRO" --shared-tmp -- /usr/local/bin/mali-panvk disable || \
             echo -e "  ${YELLOW}[!]${NC} mali-panvk could not be turned off. Inside ${PROOT_LABEL}, run: mali-panvk disable"
     fi
@@ -2072,13 +2088,13 @@ CFGEOF
         elif [ "$GPU_DRIVER" = "mali_virgl" ]; then
             echo -e "  ${YELLOW}[!]${NC} mali-panvk skipped: /dev/mali0 is missing or not accessible on this device."
         else
-            echo -e "  ${YELLOW}[!]${NC} DROIDDESK_MALI_PANVK=1 ignored: no ARM Mali GPU on this device."
+            echo -e "  ${YELLOW}[!]${NC} ANTUX_MALI_PANVK=1 ignored: no ARM Mali GPU on this device."
         fi
     fi
     PANVK_ACTIVE=0
     if [ "$GPU_DRIVER" = "mali_virgl" ] && \
-       { [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled" ] || \
-         [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}/usr/local/lib/droiddesk/mali-panvk/enabled" ]; }; then
+       { [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/antux/mali-panvk/enabled" ] || \
+         [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}/usr/local/lib/antux/mali-panvk/enabled" ]; }; then
         PANVK_ACTIVE=1
     fi
     if [ "$panvk_refresh_failed" -eq 1 ] && [ "$PANVK_ACTIVE" -eq 1 ]; then
@@ -2116,7 +2132,7 @@ cat > "\$_RC_HOST" << 'RCEOF'
 export DISPLAY=:0
 export PULSE_SERVER=127.0.0.1
 # This is not a login shell, so /etc/profile.d is not read on its own (locale, AppImage, runtime folder)
-[ -r /etc/profile.d/droiddesk-workstation.sh ] && . /etc/profile.d/droiddesk-workstation.sh
+[ -r /etc/profile.d/antux-workstation.sh ] && . /etc/profile.d/antux-workstation.sh
 export NO_AT_BRIDGE=1
 export GTK_A11Y=none
 export MESA_NO_ERROR=1
@@ -2126,13 +2142,13 @@ if [ "\$GPU_DRIVER" = "mali_virgl" ]; then
     cat >> "\$_RC_HOST" << 'MALIRCEOF'
 # Safe software rendering by default; use 'gpu-run <app>' for Mali VirGL/ANGLE 3D!
 # When 'mali-panvk' is enabled (default on MediaTek Mali), every app in this shell uses the Mali GPU.
-if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then
-    . /usr/local/lib/droiddesk/gpu-env.sh
+if [ -r /usr/local/lib/antux/gpu-env.sh ]; then
+    . /usr/local/lib/antux/gpu-env.sh
 else
     export LIBGL_ALWAYS_SOFTWARE=1
     export GALLIUM_DRIVER=llvmpipe
 fi
-if [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ]; then
+if [ "\${ANTUX_GPU_ACTIVE:-}" = "panvk" ]; then
     echo "  GPU: ARM Mali (mali-panvk + Zink | turn off: 'mali-panvk disable')"
 else
     echo "  GPU: ARM Mali (default: llvmpipe | 3D accel: 'gpu-run <app>')"
@@ -2140,8 +2156,8 @@ fi
 MALIRCEOF
 elif [ "\$GPU_DRIVER" = "freedreno" ]; then
     cat >> "\$_RC_HOST" << 'ADRENORCEOF'
-. /usr/local/lib/droiddesk/gpu-env.sh
-if [ "\${DROIDDESK_GPU_ACTIVE:-}" = "adreno" ]; then
+. /usr/local/lib/antux/gpu-env.sh
+if [ "\${ANTUX_GPU_ACTIVE:-}" = "adreno" ]; then
     echo "  GPU: Qualcomm Adreno (Zink + Turnip)"
 else
     echo "  GPU: software rendering (Ubuntu's Turnip driver has no Adreno support for Android;"
@@ -2381,24 +2397,24 @@ build_launch_cmd() {
 
     if [ "$GPU_IS_ADRENO" = "true" ] && [ "$USE_CITRIX_BINDS" != "true" ]; then
         # gpu-env.sh picks Zink only if Ubuntu's Turnip works on Android's Adreno driver
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi; dbus-run-session $APP_CMD \"\$@\""
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi; dbus-run-session $APP_CMD \"\$@\""
     elif [ "$USE_CITRIX_BINDS" = "true" ]; then
-        PROOT_LAUNCH_CMD="unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE VTEST_SOCKET_NAME DROIDDESK_GPU_ACTIVE; export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD \"\$@\""
+        PROOT_LAUNCH_CMD="unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE VTEST_SOCKET_NAME ANTUX_GPU_ACTIVE; export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD \"\$@\""
     elif [ "$IS_CHROMIUM_ELECTRON" = "true" ]; then
         # When mali-panvk is active, pass ANGLE/Vulkan flags so Chromium/VS Code/Electron use Mali GPU instead of CPU
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan --disable-gpu-sandbox \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; if [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan --disable-gpu-sandbox \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
     elif [ "$USE_GPU_RUN" = "true" ] && echo "$appname $CLEAN_EXEC" | grep -qiE "(^|[ /._-])blender([ .-]|$)"; then
         # When mali-panvk is active, Blender's native Vulkan backend doubles viewport FPS with full EEVEE shadows
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --gpu-backend vulkan \"\$@\"; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; if [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --gpu-backend vulkan \"\$@\"; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
     elif [ "$USE_GPU_RUN" = "true" ] && echo "$appname $CLEAN_EXEC" | grep -qiE "(^|[ /._-])mpv([ .-]|$)"; then
         # When mali-panvk is active, route mpv video output through libplacebo Vulkan (strip trailing -- so flags aren't parsed as files)
         MPV_BASE_CMD=$(echo "$APP_CMD" | sed 's/[[:space:]]*--[[:space:]]*$//')
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; fi; if [ \"\${DROIDDESK_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $MPV_BASE_CMD --vo=gpu-next --gpu-api=vulkan -- \"\$@\"; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; if [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $MPV_BASE_CMD --vo=gpu-next --gpu-api=vulkan -- \"\$@\"; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
     elif [ "$USE_GPU_RUN" = "true" ]; then
         PROOT_LAUNCH_CMD="if [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
     else
         # gpu-env.sh activates mali-panvk if enabled in Ubuntu, otherwise software rendering
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/droiddesk/gpu-env.sh ]; then . /usr/local/lib/droiddesk/gpu-env.sh; else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi; dbus-run-session $APP_CMD \"\$@\""
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi; dbus-run-session $APP_CMD \"\$@\""
     fi
 }
 
@@ -2585,9 +2601,9 @@ step_gnome_base() {
 }
 
 step_gnome() {
-    local tool="${TERMUX_PREFIX}/bin/droiddesk-gnome"
+    local tool="${TERMUX_PREFIX}/bin/antux-gnome"
     update_progress
-    echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Installing Ubuntu's GNOME desktop (alpha, about 5 to 10 minutes)...${NC}"
+    echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Installing Ubuntu's GNOME desktop (about 5 to 10 minutes)...${NC}"
     echo ""
     if [ "$PANVK_ACTIVE" -ne 1 ] && [ "$GPU_DRIVER" != "freedreno" ]; then
         echo -e "  ${RED}[!] The Mali GPU driver could not be enabled, and GNOME needs it.${NC} Run this setup again and choose XFCE4."
@@ -2595,33 +2611,33 @@ step_gnome() {
     fi
     cat > "$tool" << 'DDGNOME'
 #!/data/data/com.termux/files/usr/bin/bash
-# DroidDesk (alpha): Ubuntu's GNOME desktop on Wayland, drawn by the Mali or Adreno GPU.
+# AnTux: Ubuntu's GNOME desktop on Wayland, drawn by the Mali or Adreno GPU.
 # GNOME 50 can't use X11, so Anland (https://github.com/lfdevs/anland-termux) shows it: its Android app,
 # its small daemon in Termux, and its build of GNOME's window manager (Mutter) in Ubuntu.
-# GNOME runs in the Ubuntu container that DroidDesk's setup made. 2.1.0-alpha.1 used a second one, "ubuntu-gnome".
+# GNOME runs in the Ubuntu container that AnTux's setup made. 2.1.0-alpha.1 used a second one, "ubuntu-gnome".
 set -u
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 TMP="${TMPDIR:-$PREFIX/tmp}"
 PD="$PREFIX/var/lib/proot-distro/containers"
-NAME="${DROIDDESK_GNOME_CONTAINER:-ubuntu}"
-[ ! -d "$PD/ubuntu-gnome/rootfs/etc" ] || NAME="${DROIDDESK_GNOME_CONTAINER:-ubuntu-gnome}"
+NAME="${ANTUX_GNOME_CONTAINER:-ubuntu}"
+[ ! -d "$PD/ubuntu-gnome/rootfs/etc" ] || NAME="${ANTUX_GNOME_CONTAINER:-ubuntu-gnome}"
 ROOT="$PD/$NAME/rootfs"
 DRIVER_SRC="$ROOT/usr/local"
 [ "$NAME" != ubuntu-gnome ] || DRIVER_SRC="$PD/ubuntu/rootfs/usr/local"
 APP=com.anland.termux
 SOCK="$TMP/anland/display_daemon.sock"
-LOG="$TMP/droiddesk-gnome.log"
-ILOG="$TMP/droiddesk-gnome-install.log"  # the setup copies it into its own log
-DLOG="$TMP/droiddesk-gnome-display.log"
-REQ="$TMP/droiddesk-gnome.request"
-PIDF="$TMP/droiddesk-gnome.pid"
+LOG="$TMP/antux-gnome.log"
+ILOG="$TMP/antux-gnome-install.log"  # the setup copies it into its own log
+DLOG="$TMP/antux-gnome-display.log"
+REQ="$TMP/antux-gnome.request"
+PIDF="$TMP/antux-gnome.pid"
 ANLAND_URL="https://github.com/lfdevs/anland-termux/releases/download/5.13.4"
 MUTTER_ZIP=mutter_anland-5.13-50.1-0ubuntu91.zip
 MUTTER_SHA=49c5491edd99c53785658bd9a8979217851358e35de0b9597f428b2abc18dcec
 XWL_DEB=xwayland_24.1.10-92_arm64.deb
 XWL_SHA=62b6ff60164b46e4eecad5b2e752d89c5fa47f58749570b654924d46e30bcf3d
-# DroidDesk's build of the same Mutter, which rests when nothing changes. Source: scripts/build-gnome-mutter.sh
-QUIET_URL="${DROIDDESK_QUIET_URL:-https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.3/mutter-quiet-50.1-0ubuntu91-arm64.tar.gz}"
+# AnTux's build of the same Mutter, which rests when nothing changes. Source: scripts/build-gnome-mutter.sh
+QUIET_URL="${ANTUX_QUIET_URL:-https://github.com/lebon92/AnTux/releases/download/v2.1.0/mutter-quiet-50.1-0ubuntu91-arm64.tar.gz}"
 QUIET_SHA=31bd6d1df4f80b5d2c9407a6250d4b68b2e59dee55153eb2a44fc9b76e25cd4b
 # Qualcomm Adreno only: Mesa's Freedreno (OpenGL) and Turnip (Vulkan) for Android's GPU device, by the developer of Anland
 ADRENO_URL="https://github.com/lfdevs/mesa-for-android-container/releases/download/mesa-27.0.0-devel-20261129-r2/mesa-for-android-container_27.0.0-devel-20261129-r2_ubuntu_resolute_arm64.tar.gz"
@@ -2639,7 +2655,7 @@ app_help() {
 }
 # Chromium and Electron apps ask for the list of PCI cards. Android has none, and the library they use then ends their
 # GPU process. An empty list keeps them on the GPU.
-PCI=(); [ ! -e "$ROOT/usr/local/share/droiddesk/pci-devices" ] || PCI=(--bind "$ROOT/usr/local/share/droiddesk/pci-devices:/proc/bus/pci/devices")
+PCI=(); [ ! -e "$ROOT/usr/local/share/antux/pci-devices" ] || PCI=(--bind "$ROOT/usr/local/share/antux/pci-devices:/proc/bus/pci/devices")
 guest() { local u="$1"; shift; proot-distro login "$NAME" --user "$u" --shared-tmp "${PCI[@]}" "${QUIET[@]}" -- "$@"; }
 QUIET=()
 # Anland's window manager redraws the whole screen 120 times a second, also when nothing changes. This is the same version
@@ -2647,19 +2663,19 @@ QUIET=()
 # the installed packages stay as they are, and after an update of them this build is no longer used.
 # Android lets apps use the fast CPU cores only while they are visible. GNOME belongs to Termux, so behind the Anland app it
 # runs on the slow cores alone. The GPU does most of the drawing, so that is fine for many things; Firefox scrolls at about half
-# the speed. A small Termux window in the corner prevents that, but only for those who ask for it: droiddesk-gnome fast-cores on
+# the speed. A small Termux window in the corner prevents that, but only for those who ask for it: antux-gnome fast-cores on
 # The helper's source is docs/TermuxWindow.java. Without numbers it opens Termux full screen again.
 window_helper() {
-    local dex="$ROOT/usr/local/share/droiddesk/window.dex"
+    local dex="$ROOT/usr/local/share/antux/window.dex"
     [ -s "$dex" ] || return 1
     ( unset LD_LIBRARY_PATH LD_PRELOAD; CLASSPATH="$dex" timeout 10 /system/bin/app_process / TermuxWindow "$@" ) </dev/null 2>/dev/null
 }
 termux_window() {
-    [ -e "$ROOT/usr/local/share/droiddesk/fast-cores-on" ] && window_helper "$@" | grep -q '^result [0-9]'
+    [ -e "$ROOT/usr/local/share/antux/fast-cores-on" ] && window_helper "$@" | grep -q '^result [0-9]'
 }
 fast_window() { ( termux_window 2955 1843 3335 2183 && sleep 0.3 && am start --user 0 -n "$APP/.MainActivity" ) >/dev/null 2>&1; }
 write_termux_window() {
-    local dex="$ROOT/usr/local/share/droiddesk/window.dex"
+    local dex="$ROOT/usr/local/share/antux/window.dex"
     mkdir -p "${dex%/*}"; rm -f "$dex"
     base64 -d > "$dex" << 'B'
 ZGV4CjAzOQAdOMp9Fr0SoGx3qi0NPBh2j4vWD+fhUB3UEQAAcAAAAHhWNBIAAAAAAAAAABARAABiAAAAcAAAAB4AAAD4AQAAHQAAAHACAAADAAAAzAMAACQAAADk
@@ -2716,8 +2732,8 @@ B
     chmod 400 "$dex"  # Android refuses code that can be changed
 }
 use_quiet_build() {
-    local lib=usr/lib/aarch64-linux-gnu q="$ROOT/usr/local/lib/droiddesk/mutter" f
-    [ "${DROIDDESK_QUIET:-1}" = 1 ] && [ -s "$q/for" ] || return 0
+    local lib=usr/lib/aarch64-linux-gnu q="$ROOT/usr/local/lib/antux/mutter" f
+    [ "${ANTUX_QUIET:-1}" = 1 ] && [ -s "$q/for" ] || return 0
     [ "$(cat "$q/for")" = "$(sha256sum < "$ROOT/$lib/libmutter-18.so.0.0.0")" ] || { echo "[*] Anland's window manager was updated: using it as it is."; return 0; }
     for f in libmutter-18 mutter-18/libmutter-clutter-18 mutter-18/libmutter-cogl-18 mutter-18/libmutter-mtk-18; do
         QUIET+=(--bind "$q/${f##*/}.so.0:/$lib/$f.so.0.0.0")
@@ -2730,7 +2746,7 @@ is_adreno() { [ -e /dev/kgsl-3d0 ] && [ ! -e /dev/mali0 ]; }
 # packages stay as they are. Nothing of this happens on a device with a Mali GPU.
 install_adreno_driver() {
     is_adreno || return 0
-    local a="$ROOT/usr/local/lib/droiddesk/adreno" lib="$ROOT/usr/local/lib/aarch64-linux-gnu" w="$TMP/droiddesk-adreno" f v
+    local a="$ROOT/usr/local/lib/antux/adreno" lib="$ROOT/usr/local/lib/aarch64-linux-gnu" w="$TMP/antux-adreno" f v
     if [ "$(cat "$a/build" 2>/dev/null)" != "$ADRENO_SHA" ]; then
         echo "[*] GPU driver for Qualcomm Adreno..."
         rm -rf "$w"; mkdir -p "$w" "$a" "$lib/gbm"; rm -f "$a/build"
@@ -2747,12 +2763,12 @@ install_adreno_driver() {
     fi
     printf '{"file_format_version": "1.0.1", "ICD": {"api_version": "1.4.368", "library_arch": "64", "library_path": "/usr/local/lib/aarch64-linux-gnu/libvulkan_freedreno.so"}}\n' > "$a/icd.json"
     cat > "$a/env.sh" << 'E'
-# DroidDesk, GNOME on Qualcomm Adreno only: Freedreno draws OpenGL and Turnip Vulkan, both straight on Android's GPU device
+# AnTux, GNOME on Qualcomm Adreno only: Freedreno draws OpenGL and Turnip Vulkan, both straight on Android's GPU device
 if [ -e /dev/kgsl-3d0 ] && [ ! -e /dev/mali0 ]; then
     unset LIBGL_ALWAYS_SOFTWARE MESA_GL_VERSION_OVERRIDE MESA_GLES_VERSION_OVERRIDE TU_DEBUG VK_ICD_FILENAMES
     export MESA_LOADER_DRIVER_OVERRIDE=kgsl GALLIUM_DRIVER=freedreno TURNIP_KMD=kgsl FD_FORCE_KGSL=1 XWAYLAND_FORCE_KGSL_SURFACELESS=1
-    export VK_DRIVER_FILES=/usr/local/lib/droiddesk/adreno/icd.json GBM_BACKENDS_PATH=/usr/local/lib/aarch64-linux-gnu/gbm
-    export DROIDDESK_GPU_ACTIVE=adreno
+    export VK_DRIVER_FILES=/usr/local/lib/antux/adreno/icd.json GBM_BACKENDS_PATH=/usr/local/lib/aarch64-linux-gnu/gbm
+    export ANTUX_GPU_ACTIVE=adreno
 fi
 E
     # Keeps GNOME still when the phone's screen changes its refresh rate. Source: docs/gnome-steady-refresh.c
@@ -2787,7 +2803,7 @@ B
     case "$v" in *FD[0-9]*|*Adreno*) echo "[+] GPU: $v" ;; *) die "The Adreno driver does not answer on this GPU (${v:-no answer}). GNOME needs it. Use XFCE4 on this device." ;; esac
 }
 gpu_name() {
-    guest ubuntu bash -c '. /usr/local/lib/droiddesk/gpu-env.sh; [ ! -r /usr/local/lib/droiddesk/adreno/env.sh ] || . /usr/local/lib/droiddesk/adreno/env.sh; EGL_PLATFORM=surfaceless eglinfo -B 2>/dev/null' | sed -n 's/.*OpenGL.* renderer[^:]*: //p' | head -1
+    guest ubuntu bash -c '. /usr/local/lib/antux/gpu-env.sh; [ ! -r /usr/local/lib/antux/adreno/env.sh ] || . /usr/local/lib/antux/adreno/env.sh; EGL_PLATFORM=surfaceless eglinfo -B 2>/dev/null' | sed -n 's/.*OpenGL.* renderer[^:]*: //p' | head -1
 }
 
 check_gpu() {
@@ -2796,76 +2812,76 @@ check_gpu() {
         return 0
     fi
     [ -r /dev/mali0 ] && [ -w /dev/mali0 ] || die "GNOME needs an accessible ARM Mali GPU. Use XFCE4 on this device."
-    [ -e "$DRIVER_SRC/lib/droiddesk/mali-panvk/enabled" ] || \
+    [ -e "$DRIVER_SRC/lib/antux/mali-panvk/enabled" ] || \
         die "GNOME needs the Mali GPU driver. Enable it in Ubuntu (bash ~/start-proot.sh) with: mali-panvk enable"
 }
 
 write_helper() {  # the packed library comes from the standard input
-    local f="$ROOT/usr/local/lib/droiddesk/$1"
+    local f="$ROOT/usr/local/lib/antux/$1"
     base64 -d | gzip -dc > "$f.new" && mv -f "$f.new" "$f"
 }
 write_guest_files() {
     write_termux_window
     mkdir -p "$ROOT/usr/local/lib" "$ROOT/usr/local/bin" "$ROOT/usr/lib/firefox/defaults/pref"
     if [ "$DRIVER_SRC" != "$ROOT/usr/local" ]; then  # 2.1.0-alpha.1: the driver is in the other container
-        rm -rf "$ROOT/usr/local/lib/droiddesk"
-        cp -a "$DRIVER_SRC/lib/droiddesk" "$ROOT/usr/local/lib/" || return 1
+        rm -rf "$ROOT/usr/local/lib/antux"
+        cp -a "$DRIVER_SRC/lib/antux" "$ROOT/usr/local/lib/" || return 1
         cp -a "$DRIVER_SRC/bin/gpu-run" "$DRIVER_SRC/bin/mali-panvk" "$ROOT/usr/local/bin/" || return 1
     fi
     rm -f "$ROOT/usr/local/bin/xdg-open"  # that one opens links in XFCE4's Firefox; GNOME has its own
     # Firefox doesn't recognise this GPU by itself
-    printf 'pref("webgl.force-enabled", true);\npref("gfx.webrender.all", true);\n' > "$ROOT/usr/lib/firefox/defaults/pref/droiddesk.js"
+    printf 'pref("webgl.force-enabled", true);\npref("gfx.webrender.all", true);\n' > "$ROOT/usr/lib/firefox/defaults/pref/antux.js"
     # Zink (OpenGL on the Vulkan driver) leaves out steps that Firefox's pictures need: text was missing in parts of a page, and
     # white and coloured blocks flashed when tabs opened. norp and sync turn these shortcuts off. Chromium doesn't need it.
     cat > "$ROOT/usr/local/bin/firefox" << 'E'
 #!/bin/sh
-[ -z "${DROIDDESK_GNOME:-}" ] || export ZINK_DEBUG="${ZINK_DEBUG:-norp,sync}"
+[ -z "${ANTUX_GNOME:-}" ] || export ZINK_DEBUG="${ZINK_DEBUG:-norp,sync}"
 exec /usr/bin/firefox "$@"
 E
     chmod 755 "$ROOT/usr/local/bin/firefox"
-    mkdir -p "$ROOT/usr/local/share/droiddesk" "$ROOT/etc/chromium.d"; : > "$ROOT/usr/local/share/droiddesk/pci-devices"
+    mkdir -p "$ROOT/usr/local/share/antux" "$ROOT/etc/chromium.d"; : > "$ROOT/usr/local/share/antux/pci-devices"
     # Chromium's sandbox needs kernel features that Android keeps from apps. Only in GNOME: XFCE4 starts it its own way.
-    # gbmheap.so stands in for the Linux graphics device that Chromium needs to draw on the GPU. DROIDDESK_CHROMIUM_GPU=0 leaves it out.
-    cat > "$ROOT/etc/chromium.d/droiddesk-gnome" << 'E'
-# DroidDesk, GNOME only
-if [ "${DROIDDESK_GNOME:-}" = 1 ]; then
+    # gbmheap.so stands in for the Linux graphics device that Chromium needs to draw on the GPU. ANTUX_CHROMIUM_GPU=0 leaves it out.
+    cat > "$ROOT/etc/chromium.d/antux-gnome" << 'E'
+# AnTux, GNOME only
+if [ "${ANTUX_GNOME:-}" = 1 ]; then
     CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --ozone-platform=wayland"
-    if [ "${DROIDDESK_CHROMIUM_GPU:-1}" = 1 ] && [ -s /usr/local/lib/droiddesk/gbmheap.so ] && [ -r /dev/dma_heap/system ] && [ -w /dev/mali0 ]; then
+    if [ "${ANTUX_CHROMIUM_GPU:-1}" = 1 ] && [ -s /usr/local/lib/antux/gbmheap.so ] && [ -r /dev/dma_heap/system ] && [ -w /dev/mali0 ]; then
         CHROMIUM_FLAGS="$CHROMIUM_FLAGS --render-node-override=/dev/mali0"
-        export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/usr/local/lib/droiddesk/gbmheap.so"
-    elif [ "${DROIDDESK_CHROMIUM_GPU:-1}" = 1 ] && [ "${DROIDDESK_GPU_ACTIVE:-}" = adreno ] && [ -s /usr/local/lib/droiddesk/gbmheap.so ] && [ -r /dev/dma_heap/system ] && [ -w /dev/kgsl-3d0 ]; then
+        export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/usr/local/lib/antux/gbmheap.so"
+    elif [ "${ANTUX_CHROMIUM_GPU:-1}" = 1 ] && [ "${ANTUX_GPU_ACTIVE:-}" = adreno ] && [ -s /usr/local/lib/antux/gbmheap.so ] && [ -r /dev/dma_heap/system ] && [ -w /dev/kgsl-3d0 ]; then
         CHROMIUM_FLAGS="$CHROMIUM_FLAGS --render-node-override=/dev/kgsl-3d0"
-        export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/usr/local/lib/droiddesk/gbmheap.so"
+        export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/usr/local/lib/antux/gbmheap.so"
     fi
 fi
 E
     mkdir -p "$ROOT/usr/share/applications"
-    rm -f "$ROOT/usr/share/applications/droiddesk-stop-gnome.desktop"  # earlier builds; Power Off in the top-right menu replaces it
+    rm -f "$ROOT/usr/share/applications/antux-stop-gnome.desktop"  # earlier builds; Power Off in the top-right menu replaces it
     # GNOME's own terminal doesn't work here: hide it (/usr/local comes before /usr/share)
     mkdir -p "$ROOT/usr/local/share/applications"
     printf '[Desktop Entry]\nType=Application\nName=Terminal\nExec=ptyxis\nNoDisplay=true\n' > "$ROOT/usr/local/share/applications/org.gnome.Ptyxis.desktop"
-    cat > "$ROOT/usr/share/applications/droiddesk-termux.desktop" << 'E'
+    cat > "$ROOT/usr/share/applications/antux-termux.desktop" << 'E'
 [Desktop Entry]
 Type=Application
 Name=Termux Terminal
 Comment=Open a Termux terminal, outside Ubuntu
-Exec=/usr/local/bin/droiddesk-open termux
+Exec=/usr/local/bin/antux-open termux
 Icon=utilities-terminal
-StartupWMClass=droiddesk-termux
+StartupWMClass=antux-termux
 Keywords=shell;prompt;command;android;
 E
-    cat > "$ROOT/usr/share/applications/droiddesk-ubuntu.desktop" << 'E'
+    cat > "$ROOT/usr/share/applications/antux-ubuntu.desktop" << 'E'
 [Desktop Entry]
 Type=Application
 Name=Ubuntu Terminal
 Comment=Open a terminal in GNOME's Ubuntu (PRoot)
-Exec=/usr/local/bin/droiddesk-open ubuntu
+Exec=/usr/local/bin/antux-open ubuntu
 Icon=org.gnome.Ptyxis
-StartupWMClass=droiddesk-ubuntu
+StartupWMClass=antux-ubuntu
 Categories=System;TerminalEmulator;
 Keywords=shell;prompt;command;proot;
 E
-    cat > "$ROOT/usr/local/bin/droiddesk-gnome-power" << 'E'
+    cat > "$ROOT/usr/local/bin/antux-gnome-power" << 'E'
 #!/usr/bin/gjs -m
 // GNOME's power menu asks org.gnome.SessionManager to shut down. That is gnome-session, which needs systemd.
 // This stand-in answers instead: it opens GNOME's own confirmation window, then closes GNOME (not the device).
@@ -2922,7 +2938,7 @@ service.export(bus, '/org/gnome/SessionManager');
 Gio.bus_own_name_on_connection(bus, 'org.gnome.SessionManager', Gio.BusNameOwnerFlags.NONE, null, null);
 new GLib.MainLoop(null, false).run();
 E
-    cat > "$ROOT/usr/local/bin/droiddesk-gnome-terminal" << 'E'
+    cat > "$ROOT/usr/local/bin/antux-gnome-terminal" << 'E'
 #!/bin/bash
 # The shell of "Ubuntu Terminal". It takes over GNOME's environment, so apps started here open in GNOME.
 P=$(pgrep -x gnome-shell | head -1)
@@ -2930,11 +2946,11 @@ if [ -n "$P" ]; then
     while IFS= read -r -d '' v; do
         case "$v" in ANLAND*|EGL_PLATFORM=*|TERM=*|COLORTERM=*|PWD=*|OLDPWD=*|SHLVL=*|_=*) ;; *) export "${v?}" ;; esac
     done < "/proc/$P/environ"
-    export WAYLAND_DISPLAY=wayland-droiddesk DISPLAY=:0
+    export WAYLAND_DISPLAY=wayland-antux DISPLAY=:0
     for v in "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*; do [ ! -f "$v" ] || export XAUTHORITY="$v"; done
 fi
 cd || exit 1
-next="${XDG_RUNTIME_DIR:-/tmp/droiddesk-gnome}/terminal-next"  # what 'droiddesk-open ubuntu COMMAND' left for this window
+next="${XDG_RUNTIME_DIR:-/tmp/antux-gnome}/terminal-next"  # what 'antux-open ubuntu COMMAND' left for this window
 if mv "$next" "$next.$$" 2>/dev/null; then
     { read -r dir; read -r run; } < "$next.$$"; rm -f "$next.$$"
     cd "$dir" 2>/dev/null
@@ -2942,11 +2958,11 @@ if mv "$next" "$next.$$" 2>/dev/null; then
 fi
 exec bash -l
 E
-    cat > "$ROOT/usr/local/bin/droiddesk-open" << 'E'
+    cat > "$ROOT/usr/local/bin/antux-open" << 'E'
 #!/bin/bash
-# Ask 'droiddesk-gnome start', which runs in Termux, to start something there: termux, ubuntu (terminals) or software
+# Ask 'antux-gnome start', which runs in Termux, to start something there: termux, ubuntu (terminals) or software
 # "ubuntu COMMAND..." runs a command in the new terminal. Programs made for a terminal, such as htop, use that.
-req=/tmp/droiddesk-gnome.request; what="$1"; shift
+req=/tmp/antux-gnome.request; what="$1"; shift
 [ -p "$req" ] || exit 1
 case "${1:-}" in -e|--) shift ;; esac
 if [ "$what" = ubuntu ] && [ "$PWD" != / ]; then
@@ -2954,7 +2970,7 @@ if [ "$what" = ubuntu ] && [ "$PWD" != / ]; then
 fi
 echo "$what" > "$req"
 E
-    cat > "$ROOT/usr/local/bin/droiddesk-gnome-permissions" << 'E'
+    cat > "$ROOT/usr/local/bin/antux-gnome-permissions" << 'E'
 #!/usr/bin/gjs -m
 // Installing apps from GNOME Software asks polkit for permission. The real polkit can't tell in PRoot who is asking.
 // This stand-in allows software installs, which 'sudo apt' allows here too, and nothing else. It ends when unused.
@@ -2985,7 +3001,7 @@ function used() {
 }
 
 const service = Gio.DBusExportedObject.wrapJSObject(XML, {
-    BackendName: 'droiddesk',
+    BackendName: 'antux',
     BackendVersion: '1',
     BackendFeatures: 0,
     EnumerateActions: () => [],
@@ -3002,10 +3018,10 @@ Gio.bus_own_name_on_connection(Gio.DBus.system, 'org.freedesktop.PolicyKit1', Gi
 used();
 loop.run();
 E
-    local ext="$ROOT/usr/local/share/gnome-shell/extensions/droiddesk@lebon92"; mkdir -p "$ext"
-    printf '{"uuid": "droiddesk@lebon92", "name": "DroidDesk", "description": "Leaves volume, network and battery to Android and remembers the scale of each screen size.", "shell-version": ["50"], "url": "https://github.com/lebon92/DroidDesk"}\n' > "$ext/metadata.json"
+    local ext="$ROOT/usr/local/share/gnome-shell/extensions/antux@lebon92"; mkdir -p "$ext"
+    printf '{"uuid": "antux@lebon92", "name": "AnTux", "description": "Leaves volume, network and battery to Android and remembers the scale of each screen size.", "shell-version": ["50"], "url": "https://github.com/lebon92/AnTux"}\n' > "$ext/metadata.json"
     cat > "$ext/extension.js" << 'E'
-// DroidDesk: small GNOME adjustments for Android. Android has the volume, network and battery controls,
+// AnTux: small GNOME adjustments for Android. Android has the volume, network and battery controls,
 // and the screen can change size at any time (tablet, external monitor).
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -3013,9 +3029,9 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const HIDE = ['_network', '_bluetooth', '_volumeOutput', '_volumeInput', '_brightness', '_powerProfiles', '_rfkill', '_backlight', '_autoRotate', '_thunderbolt'];
 const CONFIG = GLib.get_user_config_dir();
-const SCALES = `${CONFIG}/droiddesk-gnome-scales.json`; // {"2960x1848": 2}: the last scale used on each screen size
+const SCALES = `${CONFIG}/antux-gnome-scales.json`; // {"2960x1848": 2}: the last scale used on each screen size
 // Phones and foldables with a Qualcomm GPU: small screens with many pixels. MediaTek tablets keep the rules they had.
-const ADRENO = GLib.getenv('DROIDDESK_GPU_ACTIVE') === 'adreno';
+const ADRENO = GLib.getenv('ANTUX_GPU_ACTIVE') === 'adreno';
 const DISPLAY = ['org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig'];
 
 function write(path, text) {
@@ -3036,12 +3052,12 @@ function firstScale(width, height) {
     return Math.max(width, height) >= 2400 ? 2 : 1;
 }
 
-export default class DroidDesk {
+export default class AnTux {
     enable() {
         GLib.unsetenv('EGL_PLATFORM'); // meant for GNOME Shell alone, not for the apps it starts
         this._hidden = [];
         this._size = null;
-        this._wanted = Number(GLib.getenv('DROIDDESK_SCALE')) || 0; // GNOME_SCALE=... droiddesk-gnome start
+        this._wanted = Number(GLib.getenv('ANTUX_SCALE')) || 0; // GNOME_SCALE=... antux-gnome start
         try {
             this._scales = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(SCALES)[1]));
         } catch {
@@ -3099,7 +3115,7 @@ export default class DroidDesk {
         this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => {
             this._timer = 0;
             if (!Main.layoutManager._startingUp)
-                this._checkScale().catch(e => logError(e, 'droiddesk: display scale'));
+                this._checkScale().catch(e => logError(e, 'antux: display scale'));
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -3170,7 +3186,7 @@ export default class DroidDesk {
 }
 E
     # Lets OpenGL apps, Firefox too, show pictures made by the GPU. Source: docs/gnome-gldirect.c
-    mkdir -p "$ROOT/usr/local/lib/droiddesk"
+    mkdir -p "$ROOT/usr/local/lib/antux"
     write_helper gldirect.so << 'B'
 H4sIAAAAAAACA+2Yb3BU1RXA73tvk2z+GIIBEiWSDVBLRdYAQVGYYTd/CNRQMQkVB6ZvXzab7MpmN+xuLBhb1tYZp+UL2/CvghodP7CZdsrYpIWOlRX6wVY7
 QwmJUdFuUnXswEwTQyxP2bye+959yds32dIPtdMP5wdvz55z77l/zz3vbg7UNWzmOY7oCOS3ZFYjxMHkcUMdB1lPsuHzDlKq1s0imXEVp0vCWqef2fAkUpo1
@@ -3214,71 +3230,71 @@ WH6L+DPOPX1emv/75N/nz38B+Vs9INgHAQA=
 B
     # Lets Chromium put its pages together on the GPU. Source: docs/gnome-gbmheap.c
     write_helper gbmheap.so << 'B'
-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
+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
+gYO5E/F5bIipSdwjuK6YQEZYm5h/ME3/XO7PVDSnkbMY18wJ+I1p5P9rGn51Gvkfp+m/PQ2/Ow2vpJlXC4+5VPjTyJmfxs7BNP2fSdP/I2Vi/ss0/K/TyHlBm9j+
+pWn4Z9PY+Rdp/LM2jd6WNHaWpem/JY3e71Xis9hKV3K+ulaz+TpXcl56SuH8NTw/JuKW9/emyHmUyx8osut5nP9nzue6kvPW7Vx+ZyHXm5DDOH8lX1duz5dczjJX
+ct7s4f2dheP+JdRw+QOc7+ByCrmccFGy/ZM535LCn+ByvCn8Ds53X5PMb+FynCn+iSXmxTNRHecvJPycIv9r3l8vTOb/yOXP5/Knc/4uzh9IkbOTy5lTYNdD3A8F
+iXkVjudrwnouh6XYfytf99eLk+2fx/s/U5R8Hx/heiu5/BzO38f7H0yJk4PcHifnV3L+bc4f4H7Wuf1vcTmulLhiHs/qxuYmT1vI1xryeJhnafVyTyDYGlxd3xYK
+tlYvL29obgpW+2oagnbbxC0e/1qfp7a+yddQ/0SQtYVaG4JNrDHY6G95nGr+xhYWaGh7vBE9ocn/mMdf95hndbuvNQDeFwi0Ui/8j9qa1G61vvoGVt/sDzWw5haI
+9Tc0twXZ6ppGj7816AsFYe6aen+Q+X0NDc1+q8FmUEBk8+OstjUYFPnVwZCnNpDK1EBhsCngafI1JvWub/PUNrc2+kKetvaWlubWUPCSoby9sTlQX1sfbPW0NPia
+gh5/c3tTyOpa08xtxcSCra1NzR5Y6gvVNzclN3t+Xh+qGxPTdvMPtiYa6xvJKFbrb4KHOJeYeWN7U6OvJcGSqdxZAvPz+kCoTiTqgvWr60IiY89PZGpakqRCW30g
+eClDI21viG3NtbVtwSRxiUmJ3AROFBZurDaxijpfU6BhAubS3rDE096GRQv4Qj5xwCUkebJRcCf3bTAUbFrDWlqbV7f6Gj31TWv40nra6rAudjjBG020CbCOgYb6
+psesTdHWYu2RxuY1QRZcG/SjaG9qs8V5PCTQGttQX+O/sa35xttYQ2AeBrevnefztfrrbltA7E1sybKlZeWem2+86faxn7csSGxv1frPLjVesxmHUBN5lfdV/t//
+vaGNn9u2R36TQTr3a4lzj8pe1cbz0B6rXWN/4pzdXx3rnzifa/xG1vkjngdTeDbNLj5P4Zfx/onzaYJP1Pea/PnHYT/HJNAt8E6BPyDwUwX+oMCLR+TPBf4qgY8L
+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
 B
     # Keeps Termux's sound server from freezing (start_audio loads it). Source: docs/gnome-aaudio-close.c
     write_helper aaudio-close.so << 'B'
@@ -3301,39 +3317,39 @@ K4VvUHHfx3GLdOv+n6raJ2rlixM1vmvEopO9Eti38u/T6BL+M9t7BHueV2cbavcXtP+cnp3bV76jG/zf
 2aD9Yb/9UuP3Nfj36bxw+/NLzL//AZ3EpWioEQAA
 B
     # Programs that use ALSA: Ubuntu sends them to PipeWire, which doesn't run in PRoot. Not over a file of the user.
-    if [ -e "$ROOT/usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_pulse.so" ] && { [ ! -e "$ROOT/etc/asound.conf" ] || grep -q DroidDesk "$ROOT/etc/asound.conf"; }; then
-        printf '# DroidDesk, GNOME: play through the sound server in Termux\npcm.!default { type pulse }\nctl.!default { type pulse }\n' > "$ROOT/etc/asound.conf"
+    if [ -e "$ROOT/usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_pulse.so" ] && { [ ! -e "$ROOT/etc/asound.conf" ] || grep -q AnTux "$ROOT/etc/asound.conf"; }; then
+        printf '# AnTux, GNOME: play through the sound server in Termux\npcm.!default { type pulse }\nctl.!default { type pulse }\n' > "$ROOT/etc/asound.conf"
     fi
     # Settings pages for hardware that Android manages or that PRoot can't reach. Hidden=true in /usr/local wins over /usr/share.
     local page
     for page in bluetooth network power sound printers color wellbeing; do  # not wifi, wwan, sharing, wacom: Settings crashes without them
         printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nHidden=true\n' "$page" > "$ROOT/usr/local/share/applications/gnome-$page-panel.desktop"
     done
-    # Software is off unless 'droiddesk-gnome software on' was used: every search in GNOME would start it
-    if [ -e "$ROOT/usr/local/share/droiddesk/software-on" ]; then rm -f "$ROOT/usr/local/share/applications/org.gnome.Software.desktop"
+    # Software is off unless 'antux-gnome software on' was used: every search in GNOME would start it
+    if [ -e "$ROOT/usr/local/share/antux/software-on" ]; then rm -f "$ROOT/usr/local/share/applications/org.gnome.Software.desktop"
     else printf '[Desktop Entry]\nType=Application\nName=Software\nExec=gnome-software\nNoDisplay=true\n' > "$ROOT/usr/local/share/applications/org.gnome.Software.desktop"; fi
     # Services the system bus starts when a program asks for them
-    local services="$ROOT/usr/local/share/droiddesk/system-services"; rm -rf "$services"; mkdir -p "$services" "$ROOT/run/dbus"
-    if [ -x "$ROOT/usr/libexec/packagekitd" ] && [ -e "$ROOT/usr/local/share/droiddesk/software-on" ]; then
-        printf '[D-BUS Service]\nName=org.freedesktop.PackageKit\nExec=/usr/local/bin/droiddesk-open software\n' > "$services/org.freedesktop.PackageKit.service"
-        printf '[D-BUS Service]\nName=org.freedesktop.PolicyKit1\nExec=/usr/local/bin/droiddesk-gnome-permissions\n' > "$services/org.freedesktop.PolicyKit1.service"
+    local services="$ROOT/usr/local/share/antux/system-services"; rm -rf "$services"; mkdir -p "$services" "$ROOT/run/dbus"
+    if [ -x "$ROOT/usr/libexec/packagekitd" ] && [ -e "$ROOT/usr/local/share/antux/software-on" ]; then
+        printf '[D-BUS Service]\nName=org.freedesktop.PackageKit\nExec=/usr/local/bin/antux-open software\n' > "$services/org.freedesktop.PackageKit.service"
+        printf '[D-BUS Service]\nName=org.freedesktop.PolicyKit1\nExec=/usr/local/bin/antux-gnome-permissions\n' > "$services/org.freedesktop.PolicyKit1.service"
     fi
-    ln -sfn /tmp/droiddesk-gnome/system_bus "$ROOT/run/dbus/system_bus_socket"
-    cat > "$ROOT/usr/local/bin/droiddesk-gnome-session" << 'E'
+    ln -sfn /tmp/antux-gnome/system_bus "$ROOT/run/dbus/system_bus_socket"
+    cat > "$ROOT/usr/local/bin/antux-gnome-session" << 'E'
 #!/bin/bash
-# Started by 'droiddesk-gnome start' in Termux. Arguments: keyboard layout, variant, display scale (0: the last one used)
-export USER LOGNAME LANG="${LANG:-C.UTF-8}" XDG_RUNTIME_DIR=/tmp/droiddesk-gnome
+# Started by 'antux-gnome start' in Termux. Arguments: keyboard layout, variant, display scale (0: the last one used)
+export USER LOGNAME LANG="${LANG:-C.UTF-8}" XDG_RUNTIME_DIR=/tmp/antux-gnome
 USER=$(id -un); LOGNAME=$USER; cd || exit 1
 case "$LANG" in C|POSIX) LANG=C.UTF-8 ;; esac
 rm -rf "$XDG_RUNTIME_DIR"; mkdir -p -m 700 "$XDG_RUNTIME_DIR"
-. /usr/local/lib/droiddesk/gpu-env.sh
-[ ! -r /usr/local/lib/droiddesk/adreno/env.sh ] || . /usr/local/lib/droiddesk/adreno/env.sh
-case "${DROIDDESK_GPU_ACTIVE:-}" in panvk|adreno) ;; *) echo "[!] The GPU driver is not active: GNOME will be very slow." ;; esac
+. /usr/local/lib/antux/gpu-env.sh
+[ ! -r /usr/local/lib/antux/adreno/env.sh ] || . /usr/local/lib/antux/adreno/env.sh
+case "${ANTUX_GPU_ACTIVE:-}" in panvk|adreno) ;; *) echo "[!] The GPU driver is not active: GNOME will be very slow." ;; esac
 unset DISPLAY WAYLAND_DISPLAY SSH_CONNECTION SSH_CLIENT SSH_TTY
 export XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_DESKTOP=ubuntu
 export GNOME_SHELL_SESSION_MODE=ubuntu XDG_DATA_DIRS=/usr/share/ubuntu:/usr/local/share:/usr/share
 export PULSE_SERVER=127.0.0.1 MOZ_ENABLE_WAYLAND=1
-export DROIDDESK_GNOME=1
+export ANTUX_GNOME=1
 export GIO_USE_VOLUME_MONITOR=unix  # no helpers for cameras, phones and USB disks: PRoot can't reach any
 export ANLAND=1 ANLAND_NO_DRM_DEVICE=1 ANLAND_SOCKET=/tmp/anland/display_daemon.sock EGL_PLATFORM=surfaceless
 export MESA_LOG=null  # the driver would report a harmless message for every frame
@@ -3346,17 +3362,17 @@ mkdir -p "$HOME/Desktop"; command -v xdg-user-dirs-update >/dev/null && xdg-user
 cat > "$XDG_RUNTIME_DIR/system-bus.conf" << C
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig><type>system</type><listen>unix:path=$XDG_RUNTIME_DIR/system_bus</listen><auth>EXTERNAL</auth>
-<servicedir>/usr/local/share/droiddesk/system-services</servicedir>
+<servicedir>/usr/local/share/antux/system-services</servicedir>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
 C
 dbus-daemon --config-file="$XDG_RUNTIME_DIR/system-bus.conf" --fork
 export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/system_bus"
-exec dbus-run-session -- /usr/local/bin/droiddesk-gnome-shell "$@"
+exec dbus-run-session -- /usr/local/bin/antux-gnome-shell "$@"
 E
-    cat > "$ROOT/usr/local/bin/droiddesk-gnome-shell" << 'E'
+    cat > "$ROOT/usr/local/bin/antux-gnome-shell" << 'E'
 #!/bin/bash
 # Inside the session bus: first settings, display scale, then GNOME Shell
-layout="${1:-us}"; variant="${2:-}"; export DROIDDESK_SCALE="${3:-0}"; mark="$HOME/.config/droiddesk-gnome-first-run"
+layout="${1:-us}"; variant="${2:-}"; export ANTUX_SCALE="${3:-0}"; mark="$HOME/.config/antux-gnome-first-run"
 if [ ! -e "$mark" ]; then
     gsettings set org.gnome.desktop.input-sources sources "[('xkb', '$layout${variant:++$variant}')]"
     gsettings set org.gnome.shell favorite-apps "['org.gnome.Nautilus.desktop', 'chromium.desktop', 'firefox.desktop', 'org.gnome.TextEditor.desktop', 'org.gnome.Settings.desktop']"
@@ -3372,7 +3388,7 @@ gsettings set org.gnome.desktop.lockdown disable-log-out true  # Power Off is th
 gsettings set org.gnome.software allow-updates false 2>/dev/null; gsettings set org.gnome.software download-updates false 2>/dev/null
 
 # Shortcuts are added once: what you remove or rename stays that way
-added="$HOME/.config/droiddesk-gnome-shortcuts"; touch "$added"
+added="$HOME/.config/antux-gnome-shortcuts"; touch "$added"
 once() { ! grep -qxF -- "$1" "$added" && echo "$1" >> "$added"; }
 bookmark() { # folder, name in the Files sidebar
     [ -r "$1" ] && once "folder $1" || return 0
@@ -3390,9 +3406,9 @@ bookmark "$termux/usr" "Termux (/usr)"
 bookmark / "Ubuntu Root (/)"
 if once "dock terminals"; then
     dock=$(gsettings get org.gnome.shell favorite-apps)
-    term="'firefox.desktop'"; new="'droiddesk-termux.desktop', 'droiddesk-ubuntu.desktop'"
+    term="'firefox.desktop'"; new="'antux-termux.desktop', 'antux-ubuntu.desktop'"
     case "$dock" in
-        *droiddesk-termux*) ;;
+        *antux-termux*) ;;
         *"$term"*) gsettings set org.gnome.shell favorite-apps "${dock%%"$term"*}$term, $new${dock#*"$term"}" ;;
         *"']") gsettings set org.gnome.shell favorite-apps "${dock%]}, $new]" ;;
     esac
@@ -3404,8 +3420,8 @@ undock() { # takes an app out of the dock
         *", $p"*) gsettings set org.gnome.shell favorite-apps "${dock%%", $p"*}${dock#*", $p"}" ;;
     esac
 }
-once "dock without ptyxis" && undock org.gnome.Ptyxis.desktop  # it doesn't work in PRoot; droiddesk-gnome also hides it in the app list
-once "dock without power icon" && undock droiddesk-stop-gnome.desktop
+once "dock without ptyxis" && undock org.gnome.Ptyxis.desktop  # it doesn't work in PRoot; antux-gnome also hides it in the app list
+once "dock without power icon" && undock antux-stop-gnome.desktop
 
 extensions() { # enabled|disabled, extension: adds it to that list
     local list; list=$(gsettings get org.gnome.shell "$1-extensions")
@@ -3415,55 +3431,55 @@ extensions() { # enabled|disabled, extension: adds it to that list
         *) gsettings set org.gnome.shell "$1-extensions" "['$2']" ;;
     esac
 }
-once "droiddesk extension" && extensions enabled droiddesk@lebon92
+once "antux extension" && extensions enabled antux@lebon92
 if once "no snap and web search"; then  # there is no Snap in PRoot; web search asks Firefox at every key
     for e in snapd-prompting@canonical.com snapd-search-provider@canonical.com web-search-provider@ubuntu.com; do extensions disabled "$e"; done
 fi
-if [ -e /usr/local/share/droiddesk/software-on ]; then gsettings set org.gnome.desktop.search-providers disabled "[]"
+if [ -e /usr/local/share/antux/software-on ]; then gsettings set org.gnome.desktop.search-providers disabled "[]"
 else gsettings set org.gnome.desktop.search-providers disabled "['org.gnome.Software.desktop']"; fi
-[ -e "$HOME/.config/xdg-terminals.list" ] || echo droiddesk-ubuntu.desktop > "$HOME/.config/xdg-terminals.list"
+[ -e "$HOME/.config/xdg-terminals.list" ] || echo antux-ubuntu.desktop > "$HOME/.config/xdg-terminals.list"
 
 # Parts of GNOME that gnome-session would start: keyboard shortcuts such as Ctrl+Alt+T, and size and fonts for X11 apps
 (   for _ in $(seq 60); do gdbus call --session --timeout 2 -d org.gnome.Shell -o /org/gnome/Shell -m org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && break; sleep 0.5; done
-    sleep 2; export WAYLAND_DISPLAY=wayland-droiddesk DISPLAY=:0
+    sleep 2; export WAYLAND_DISPLAY=wayland-antux DISPLAY=:0
     for v in "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*; do [ ! -f "$v" ] || export XAUTHORITY="$v"; done
     for v in media-keys xsettings; do "/usr/libexec/gsd-$v" & done
 ) >/dev/null 2>&1 &
 # Apps that the session bus starts, such as Software, need to know the screen
-[ ! -s /usr/local/lib/droiddesk/gldirect.so ] || export LD_PRELOAD=/usr/local/lib/droiddesk/gldirect.so
-dbus-update-activation-environment WAYLAND_DISPLAY=wayland-droiddesk ${LD_PRELOAD:+LD_PRELOAD="$LD_PRELOAD"}
-[ ! -x /usr/local/bin/droiddesk-gnome-power ] || /usr/local/bin/droiddesk-gnome-power &
-[ "${DROIDDESK_GPU_ACTIVE:-}" != adreno ] || [ ! -s /usr/local/lib/droiddesk/steady-refresh.so ] || export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/usr/local/lib/droiddesk/steady-refresh.so"
-exec gnome-shell --wayland --anland --anland-socket="$ANLAND_SOCKET" --wayland-display=wayland-droiddesk
+[ ! -s /usr/local/lib/antux/gldirect.so ] || export LD_PRELOAD=/usr/local/lib/antux/gldirect.so
+dbus-update-activation-environment WAYLAND_DISPLAY=wayland-antux ${LD_PRELOAD:+LD_PRELOAD="$LD_PRELOAD"}
+[ ! -x /usr/local/bin/antux-gnome-power ] || /usr/local/bin/antux-gnome-power &
+[ "${ANTUX_GPU_ACTIVE:-}" != adreno ] || [ ! -s /usr/local/lib/antux/steady-refresh.so ] || export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/usr/local/lib/antux/steady-refresh.so"
+exec gnome-shell --wayland --anland --anland-socket="$ANLAND_SOCKET" --wayland-display=wayland-antux
 E
-    chmod 755 "$ROOT/usr/local/bin/droiddesk-gnome-session" "$ROOT/usr/local/bin/droiddesk-gnome-shell" "$ROOT/usr/local/bin/droiddesk-open" "$ROOT/usr/local/bin/droiddesk-gnome-terminal" \
-        "$ROOT/usr/local/bin/droiddesk-gnome-power" "$ROOT/usr/local/bin/droiddesk-gnome-permissions"
+    chmod 755 "$ROOT/usr/local/bin/antux-gnome-session" "$ROOT/usr/local/bin/antux-gnome-shell" "$ROOT/usr/local/bin/antux-open" "$ROOT/usr/local/bin/antux-gnome-terminal" \
+        "$ROOT/usr/local/bin/antux-gnome-power" "$ROOT/usr/local/bin/antux-gnome-permissions"
 }
 
 # GNOME also works without it, so a failed download doesn't stop the installation
 install_quiet_build() {
-    local q="$ROOT/usr/local/lib/droiddesk/mutter" f="$TMP/droiddesk-mutter.tar.gz"
+    local q="$ROOT/usr/local/lib/antux/mutter" f="$TMP/antux-mutter.tar.gz"
     [ "$(cat "$q/build" 2>/dev/null)" != "$QUIET_SHA" ] || return 0
-    echo "[*] DroidDesk's build of the window manager, which saves battery..."
+    echo "[*] AnTux's build of the window manager, which saves battery..."
     rm -rf "$q.new"; mkdir -p "$q.new"
     if curl -4 -fsSL --retry 3 -o "$f" "$QUIET_URL" && echo "$QUIET_SHA  $f" | sha256sum -c --status && tar -xzf "$f" -C "$q.new"; then
         echo "$QUIET_SHA" > "$q.new/build"; rm -rf "$q"; mv "$q.new" "$q"
     else
         rm -rf "$q.new"
-        echo "[!] It could not be downloaded. GNOME works, but uses more battery. Try again later with: droiddesk-gnome update"
+        echo "[!] It could not be downloaded. GNOME works, but uses more battery. Try again later with: antux-gnome update"
     fi
     rm -f "$f"
 }
 
 do_install() {
     check_gpu
-    running && die "GNOME is running. Stop it first: droiddesk-gnome stop"
+    running && die "GNOME is running. Stop it first: antux-gnome stop"
     local free; free=$(df -Pk "$PREFIX" 2>/dev/null | awk 'NR==2 {print int($4 / 1024)}')
     [ "${free:-9999}" -ge 4000 ] || die "GNOME needs 4 GB of free space during the installation. Free now: $free MB."
     echo "[*] Anland daemon for Termux..."
     apt-get install -y -q anland > "$ILOG" 2>&1 || die "Could not install the 'anland' package (TUR repository)."
     grep -q '^VERSION_ID="26.04"' "$ROOT/etc/os-release" 2>/dev/null || die "GNOME needs Ubuntu 26.04 in the '$NAME' container."
-    local w="$TMP/droiddesk-gnome-setup"; rm -rf "$w"; mkdir -p "$w"
+    local w="$TMP/antux-gnome-setup"; rm -rf "$w"; mkdir -p "$w"
     echo "[*] Anland's window manager for GNOME..."
     curl -4 -fsSL --retry 3 -o "$w/m.zip" "$ANLAND_URL/$MUTTER_ZIP" && curl -4 -fsSL --retry 3 -o "$w/xwayland.deb" "$ANLAND_URL/$XWL_DEB" || die "Download failed."
     printf '%s  %s\n' "$MUTTER_SHA" "$w/m.zip" "$XWL_SHA" "$w/xwayland.deb" | sha256sum -c --status || die "A downloaded file does not have the expected checksum."
@@ -3504,18 +3520,18 @@ chromium_source() {
 { chromium_source && apt-get "${O[@]}" update && apt-get "${O[@]}" install -y --no-install-recommends chromium fonts-liberation; } || echo "Chromium was not installed"
 rm -f /etc/apt/keyrings/xtradeb.asc.new
 id ubuntu >/dev/null 2>&1 || useradd -m -s /bin/bash ubuntu
-echo 'ubuntu ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/droiddesk; chmod 0440 /etc/sudoers.d/droiddesk
+echo 'ubuntu ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/antux; chmod 0440 /etc/sudoers.d/antux
 ln -sf "/usr/share/zoneinfo/${1:-UTC}" /etc/localtime
 apt-get clean
 E
     echo "[*] GNOME, Firefox, Chromium and Ubuntu's look (about 6 minutes)..."
-    guest root bash /tmp/droiddesk-gnome-setup/guest.sh "$(getprop persist.sys.timezone 2>/dev/null)" >> "$ILOG" 2>&1 || { tail -5 "$ILOG" >&2; die "The installation in Ubuntu failed. Log: $ILOG"; }
+    guest root bash /tmp/antux-gnome-setup/guest.sh "$(getprop persist.sys.timezone 2>/dev/null)" >> "$ILOG" 2>&1 || { tail -5 "$ILOG" >&2; die "The installation in Ubuntu failed. Log: $ILOG"; }
     rm -rf "$w"
-    [ -e "$ROOT/usr/bin/chromium" ] || echo "[!] Chromium could not be installed. GNOME works without it. Try again later with: droiddesk-gnome install"
+    [ -e "$ROOT/usr/bin/chromium" ] || echo "[!] Chromium could not be installed. GNOME works without it. Try again later with: antux-gnome install"
     write_guest_files || die "Could not copy the Mali GPU driver."
     install_adreno_driver
     install_quiet_build
-    echo "[+] GNOME is installed. Start it with: droiddesk-gnome start"
+    echo "[+] GNOME is installed. Start it with: antux-gnome start"
     app_installed || app_help
 }
 
@@ -3526,7 +3542,7 @@ E
 stop_audio() { pkill -9 -x pulseaudio 2>/dev/null; }
 
 start_audio() {
-    local output pa="$TMP/droiddesk-gnome.pa" fix="$ROOT/usr/local/lib/droiddesk/aaudio-close.so"
+    local output pa="$TMP/antux-gnome.pa" fix="$ROOT/usr/local/lib/antux/aaudio-close.so"
     unset PULSE_SERVER  # with it, as in GNOME's Termux Terminal, the server refuses to start
     for output in aaudio aaudio sles none; do
         stop_audio
@@ -3552,7 +3568,7 @@ open_terminal() { # name of the shortcut, title, command
         # shellcheck disable=SC1091
         . "$HOME/.config/linux-gpu.sh"
         unset DISPLAY DBUS_SESSION_BUS_ADDRESS
-        export XDG_RUNTIME_DIR="$TMP/droiddesk-gnome" WAYLAND_DISPLAY=wayland-droiddesk GDK_BACKEND=wayland
+        export XDG_RUNTIME_DIR="$TMP/antux-gnome" WAYLAND_DISPLAY=wayland-antux GDK_BACKEND=wayland
         export XDG_SESSION_TYPE=wayland PULSE_SERVER=127.0.0.1
         # Termux's default is a window with only a close button
         # shellcheck disable=SC2016
@@ -3565,8 +3581,8 @@ serve_requests() {
     rm -f "$REQ"; mkfifo -m 600 "$REQ" || return 1
     while read -r what; do
         case "$what" in
-            termux) open_terminal droiddesk-termux "Termux" "$PREFIX/bin/bash" -l ;;
-            ubuntu) open_terminal droiddesk-ubuntu "Ubuntu" "$PREFIX/bin/proot-distro" login "$NAME" --user ubuntu --shared-tmp "${PCI[@]}" -- /usr/local/bin/droiddesk-gnome-terminal ;;
+            termux) open_terminal antux-termux "Termux" "$PREFIX/bin/bash" -l ;;
+            ubuntu) open_terminal antux-ubuntu "Ubuntu" "$PREFIX/bin/proot-distro" login "$NAME" --user ubuntu --shared-tmp "${PCI[@]}" -- /usr/local/bin/antux-gnome-terminal ;;
             # GNOME Software's helper needs root. The bus refuses root from GNOME's own PRoot, so it gets one of its own.
             software) guest root /usr/libexec/packagekitd >> "$LOG" 2>&1 < /dev/null & ;;
         esac
@@ -3574,13 +3590,13 @@ serve_requests() {
 }
 
 do_start() {
-    [ -x "$ROOT/usr/local/bin/droiddesk-gnome-session" ] || die "GNOME is not installed. Run: droiddesk-gnome install"
+    [ -x "$ROOT/usr/local/bin/antux-gnome-session" ] || die "GNOME is not installed. Run: antux-gnome install"
     app_installed || { echo "[-] The Anland Termux app is missing." >&2; app_help >&2; exit 1; }
     if running; then am start --user 0 -n "$APP/.MainActivity" >/dev/null 2>&1; echo "[*] GNOME is already running."; exit 0; fi
     pgrep -x xfce4-session >/dev/null && die "The XFCE4 desktop is running. Stop it first: bash ~/stop-linux.sh"
     check_gpu
     local layout="" variant="" scale="${GNOME_SCALE:-0}"  # 0: the scale last used on this screen
-    read -r layout variant 2>/dev/null < "$HOME/.config/droiddesk-gnome-layout"
+    read -r layout variant 2>/dev/null < "$HOME/.config/antux-gnome-layout"
     if [ -n "${XKB_LAYOUT:-}" ]; then layout="$XKB_LAYOUT"; variant="${XKB_VARIANT:-}"; fi
     command -v termux-wake-lock >/dev/null && termux-wake-lock >/dev/null 2>&1
     trap 'do_cleanup' EXIT; trap 'exit 130' INT TERM
@@ -3607,11 +3623,11 @@ do_start() {
     [ -r /sdcard ] || echo "[*] Android Storage is not shared with Termux. To see it in Files: termux-setup-storage, then start GNOME again."
     serve_requests &
     REQ_PID=$!
-    echo "[*] Starting GNOME. Stop it with Power Off in its top-right menu, or: droiddesk-gnome stop"
+    echo "[*] Starting GNOME. Stop it with Power Off in its top-right menu, or: antux-gnome stop"
     : > "$LOG"
     rm -f "$ROOT/run/reboot-required" "$ROOT/run/reboot-required.pkgs"  # a PC forgets these when it boots; GNOME's power window shows them
     use_quiet_build
-    guest ubuntu /usr/local/bin/droiddesk-gnome-session "${layout:-us}" "$variant" "$scale" >> "$LOG" 2>&1
+    guest ubuntu /usr/local/bin/antux-gnome-session "${layout:-us}" "$variant" "$scale" >> "$LOG" 2>&1
     echo "[*] GNOME ended. Log: $LOG"
 }
 
@@ -3624,7 +3640,7 @@ do_cleanup() {
     for _ in $(seq 20); do running || break; sleep 0.2; done
     pkill -9 -f "^([^ ]*/)?proot .*containers/$NAME/" 2>/dev/null
     pkill -x anland 2>/dev/null; pkill -f '^anland-bridge' 2>/dev/null
-    rm -rf "$TMP/droiddesk-gnome" "$TMP/droiddesk-gnome.pa"
+    rm -rf "$TMP/antux-gnome" "$TMP/antux-gnome.pa"
     pgrep -x xfce4-session >/dev/null || { stop_audio; command -v termux-wake-unlock >/dev/null && termux-wake-unlock; } >/dev/null 2>&1
     termux_window || am start --user 0 -n com.termux/.app.TermuxActivity >/dev/null 2>&1
     return 0
@@ -3651,14 +3667,14 @@ do_doctor() {
     if app_installed; then ok "Anland Termux app" "installed"; else no "Anland Termux app" "missing"; fi
 
     v=$(gpu_name)
-    case "$v" in *PanVK*|*FD[0-9]*|*Adreno*) ok "GPU" "$v" ;; *) is_adreno && no "GPU" "${v:-no answer}. GNOME needs the Adreno driver. Fix: droiddesk-gnome update" || no "GPU" "${v:-no answer}. GNOME needs the Mali driver: mali-panvk status in Ubuntu" ;; esac
+    case "$v" in *PanVK*|*FD[0-9]*|*Adreno*) ok "GPU" "$v" ;; *) is_adreno && no "GPU" "${v:-no answer}. GNOME needs the Adreno driver. Fix: antux-gnome update" || no "GPU" "${v:-no answer}. GNOME needs the Mali driver: mali-panvk status in Ubuntu" ;; esac
 
     v=$(sed -n '/^Package: libmutter-18-0$/,/^$/{s/^Status: //p;s/^Version: //p;}' "$ROOT/var/lib/dpkg/status" | tr '\n' ' ')
-    case "$v" in hold*) ok "Anland's window manager" "${v#* * * }" ;; *) no "Anland's window manager" "not held back from updates ($v). Fix: droiddesk-gnome install" ;; esac
-    if [ "$(cat "$ROOT/usr/local/lib/droiddesk/mutter/for" 2>/dev/null)" != "$(sha256sum < "$ROOT/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0")" ]; then no "Rest when idle" "off, GNOME uses more battery. Fix: droiddesk-gnome update"
-    elif [ -n "$p" ] && ! grep -q droiddesk/mutter "/proc/$p/maps"; then no "Rest when idle" "installed, but this session runs without it. Fix: droiddesk-gnome restart"
-    else ok "Rest when idle" "DroidDesk's build is in place"; fi
-    if [ -s "$ROOT/usr/local/lib/droiddesk/gldirect.so" ]; then ok "OpenGL apps" "fix is in place"; else no "OpenGL apps" "the fix is missing. Fix: droiddesk-gnome update"; fi
+    case "$v" in hold*) ok "Anland's window manager" "${v#* * * }" ;; *) no "Anland's window manager" "not held back from updates ($v). Fix: antux-gnome install" ;; esac
+    if [ "$(cat "$ROOT/usr/local/lib/antux/mutter/for" 2>/dev/null)" != "$(sha256sum < "$ROOT/usr/lib/aarch64-linux-gnu/libmutter-18.so.0.0.0")" ]; then no "Rest when idle" "off, GNOME uses more battery. Fix: antux-gnome update"
+    elif [ -n "$p" ] && ! grep -q antux/mutter "/proc/$p/maps"; then no "Rest when idle" "installed, but this session runs without it. Fix: antux-gnome restart"
+    else ok "Rest when idle" "AnTux's build is in place"; fi
+    if [ -s "$ROOT/usr/local/lib/antux/gldirect.so" ]; then ok "OpenGL apps" "fix is in place"; else no "OpenGL apps" "the fix is missing. Fix: antux-gnome update"; fi
 
     if [ -n "$p" ]; then
         q=$(awk '/^TracerPid/ {print $2}' "/proc/$p/status")
@@ -3667,13 +3683,13 @@ do_doctor() {
         if [ "$v" -le 10 ]; then ok "GNOME's CPU use now" "$v% of one core"; else info "GNOME's CPU use now" "$v% of one core. More than 10% is normal only while something moves on the screen"; fi
         v=$(awk '/^Cpus_allowed_list/ {print $2}' "/proc/$p/status")
         if grep -q moderate "/proc/$p/cpuset" 2>/dev/null; then
-            if [ -e "$ROOT/usr/local/share/droiddesk/fast-cores-on" ]; then no "Fast CPU cores" "not used (CPU $v). Is the small Termux window gone? Fix: droiddesk-gnome fast-cores now"; else info "Fast CPU cores" "not used (CPU $v), the normal setting. For more speed, with a small Termux window: droiddesk-gnome fast-cores on"; fi
+            if [ -e "$ROOT/usr/local/share/antux/fast-cores-on" ]; then no "Fast CPU cores" "not used (CPU $v). Is the small Termux window gone? Fix: antux-gnome fast-cores now"; else info "Fast CPU cores" "not used (CPU $v), the normal setting. For more speed, with a small Termux window: antux-gnome fast-cores on"; fi
         else ok "Fast CPU cores" "in use (CPU $v)"; fi
         v=$(guest ubuntu env PULSE_SERVER=127.0.0.1 timeout 4 pactl info 2>/dev/null | sed -n 's/^Default Sink: //p')
         case "$v" in
             AAudio*) ok "Sound" "Ubuntu reaches Android's output ($v)" ;;
-            "") no "Sound" "the sound server doesn't answer. Fix: droiddesk-gnome sound" ;;
-            *) no "Sound" "the output is $v instead of AAudio. Fix: droiddesk-gnome sound" ;;
+            "") no "Sound" "the sound server doesn't answer. Fix: antux-gnome sound" ;;
+            *) no "Sound" "the output is $v instead of AAudio. Fix: antux-gnome sound" ;;
         esac
     fi
 
@@ -3705,44 +3721,44 @@ case "${1:-status}" in
     software)
         [ -d "$ROOT/etc" ] || die "GNOME is not installed."
         case "${2:-}" in
-            on)  mkdir -p "$ROOT/usr/local/share/droiddesk"; touch "$ROOT/usr/local/share/droiddesk/software-on" ;;
-            off) rm -f "$ROOT/usr/local/share/droiddesk/software-on" ;;
-            *)   die "Use: droiddesk-gnome software on|off" ;;
+            on)  mkdir -p "$ROOT/usr/local/share/antux"; touch "$ROOT/usr/local/share/antux/software-on" ;;
+            off) rm -f "$ROOT/usr/local/share/antux/software-on" ;;
+            *)   die "Use: antux-gnome software on|off" ;;
         esac
         check_gpu; write_guest_files && echo "[+] Software is $2 when GNOME starts again." ;;
     fast-cores)
         case "${2:-}" in
-            on)  mkdir -p "$ROOT/usr/local/share/droiddesk"; touch "$ROOT/usr/local/share/droiddesk/fast-cores-on" ;;
-            off) rm -f "$ROOT/usr/local/share/droiddesk/fast-cores-on" ;;
-            now) fast_window || die "The window could not be opened. Turn it on first: droiddesk-gnome fast-cores on"
+            on)  mkdir -p "$ROOT/usr/local/share/antux"; touch "$ROOT/usr/local/share/antux/fast-cores-on" ;;
+            off) rm -f "$ROOT/usr/local/share/antux/fast-cores-on" ;;
+            now) fast_window || die "The window could not be opened. Turn it on first: antux-gnome fast-cores on"
                  echo "[+] The small Termux window is open again."; exit 0 ;;
-            *)   die "Use: droiddesk-gnome fast-cores on|off|now" ;;
+            *)   die "Use: antux-gnome fast-cores on|off|now" ;;
         esac
         echo "[+] The small Termux window that keeps GNOME on the fast CPU cores is $2 when GNOME starts again." ;;
     update)  # refresh the scripts in GNOME's Ubuntu after a new version of this command
         [ -d "$ROOT/etc" ] || die "GNOME is not installed."; check_gpu; write_guest_files && install_adreno_driver && install_quiet_build && echo "[+] Updated. The changes apply when GNOME starts again." ;;
     *)
-        echo "Usage: droiddesk-gnome install|start|stop|restart|status|doctor|sound|shell|software on/off|fast-cores on/off/now|update"
-        echo "Ubuntu's GNOME desktop on the Mali GPU (alpha)."
-        echo "GNOME_SCALE=1|1.33|2|2.67 droiddesk-gnome start   display scale (remembered for each screen size)"
+        echo "Usage: antux-gnome install|start|stop|restart|status|doctor|sound|shell|software on/off|fast-cores on/off/now|update"
+        echo "Ubuntu's GNOME desktop on the Mali or Adreno GPU."
+        echo "GNOME_SCALE=1|1.33|2|2.67 antux-gnome start   display scale (remembered for each screen size)"
         [ "${1:-}" = "--help" ] || exit 1 ;;
 esac
 DDGNOME
     chmod +x "$tool"
     mkdir -p "$HOME/.config"
-    printf '%s %s\n' "${XKB_LAYOUT:-us}" "${XKB_VARIANT:-}" > "$HOME/.config/droiddesk-gnome-layout"
-    local ok=true ilog="${TERMUX_TMP}/droiddesk-gnome-install.log"
+    printf '%s %s\n' "${XKB_LAYOUT:-us}" "${XKB_VARIANT:-}" > "$HOME/.config/antux-gnome-layout"
+    local ok=true ilog="${TERMUX_TMP}/antux-gnome-install.log"
     rm -f "$ilog"
-    run_logged "Installing GNOME in Ubuntu..." droiddesk-gnome install || ok=false
+    run_logged "Installing GNOME in Ubuntu..." antux-gnome install || ok=false
     [ ! -s "$ilog" ] || { echo; echo ">>> [Details of the GNOME installation]"; cat "$ilog"; } >> "$LOG_FILE"
     sync_log
     if [ "$ok" = false ]; then
-        echo -e "  ${RED}[!] GNOME could not be installed.${NC} See ${LOG_FILE}, then try again with: droiddesk-gnome install"
+        echo -e "  ${RED}[!] GNOME could not be installed.${NC} See ${LOG_FILE}, then try again with: antux-gnome install"
         exit 1
     fi
     cat > ~/stop-linux.sh << 'GSTOPEOF'
 #!/data/data/com.termux/files/usr/bin/bash
-droiddesk-gnome stop
+antux-gnome stop
 GSTOPEOF
     chmod +x ~/stop-linux.sh
     write_widget_shortcuts
@@ -3776,23 +3792,23 @@ EOF
         # succeeded (MediaTek), otherwise software rendering with VirGL + ANGLE through 'gpu-run <app>'.
         cat > ~/.config/linux-gpu.sh << EOF
 # Sourced by the desktop's start script, gpu-run and Ubuntu's xdg-open.
-# DROIDDESK_GPU=software or virgl keeps mali-panvk out. Turn it off for good with: termux-panvk disable
+# ANTUX_GPU=software or virgl keeps mali-panvk out. Turn it off for good with: termux-panvk disable
 _dd_tp="${TERMUX_PANVK_DIR}"
 if [ -e "\$_dd_tp/enabled" ] && [ -s "\$_dd_tp/icd.json" ] && [ -r /dev/mali0 ] && [ -w /dev/mali0 ] && \\
-   [ "\${DROIDDESK_GPU:-}" != "software" ] && [ "\${DROIDDESK_GPU:-}" != "virgl" ]; then
+   [ "\${ANTUX_GPU:-}" != "software" ] && [ "\${ANTUX_GPU:-}" != "virgl" ]; then
     unset LIBGL_ALWAYS_SOFTWARE MESA_NO_ERROR
     export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink ZINK_DESCRIPTORS=lazy
     export VK_DRIVER_FILES="\$_dd_tp/icd.json" VK_ICD_FILENAMES="\$_dd_tp/icd.json"
     export MESA_SHADER_CACHE_MAX_SIZE="\${MESA_SHADER_CACHE_MAX_SIZE:-2G}"
     export MOZ_WEBRENDER=1  # Firefox draws pages on the GPU
-    export DROIDDESK_GPU_ACTIVE=panvk
+    export ANTUX_GPU_ACTIVE=panvk
 else
     unset VK_DRIVER_FILES VK_ICD_FILENAMES MOZ_WEBRENDER ZINK_DESCRIPTORS
     export LIBGL_ALWAYS_SOFTWARE=1
     export MESA_LOADER_DRIVER_OVERRIDE=swrast
     export GALLIUM_DRIVER=llvmpipe
     export MESA_NO_ERROR=1
-    export DROIDDESK_GPU_ACTIVE=software
+    export ANTUX_GPU_ACTIVE=software
 fi
 unset _dd_tp
 export NO_AT_BRIDGE=1
@@ -3806,7 +3822,7 @@ EOF
     cat > "${TERMUX_PREFIX}/bin/gpu-run" << GPUEOF
 #!/data/data/com.termux/files/usr/bin/bash
 # Run a native Termux app on the GPU: mali-panvk if enabled (see 'termux-panvk'), otherwise VirGL + ANGLE
-# Pick for one app: DROIDDESK_GPU=panvk|virgl|software gpu-run <command>
+# Pick for one app: ANTUX_GPU=panvk|virgl|software gpu-run <command>
 TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
 VIRGL_SOCK="\${TERMUX_TMP}/.virgl_test"
 
@@ -3823,13 +3839,13 @@ if [ "${GPU_DRIVER}" = "freedreno" ]; then
     exec "\$@"
 fi
 
-if [ "\${DROIDDESK_GPU:-}" != "virgl" ]; then
+if [ "\${ANTUX_GPU:-}" != "virgl" ]; then
     . "\$HOME/.config/linux-gpu.sh"
-    if [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ] || [ "\${DROIDDESK_GPU:-}" = "software" ]; then
+    if [ "\${ANTUX_GPU_ACTIVE:-}" = "panvk" ] || [ "\${ANTUX_GPU:-}" = "software" ]; then
         exec "\$@"
     fi
-    if [ "\${DROIDDESK_GPU:-}" = "panvk" ]; then
-        echo "[gpu-run] Error: DROIDDESK_GPU=panvk requested, but mali-panvk is not enabled (see 'termux-panvk status')." >&2
+    if [ "\${ANTUX_GPU:-}" = "panvk" ]; then
+        echo "[gpu-run] Error: ANTUX_GPU=panvk requested, but mali-panvk is not enabled (see 'termux-panvk status')." >&2
         exit 1
     fi
 fi
@@ -3847,7 +3863,7 @@ fi
 unset LIBGL_ALWAYS_SOFTWARE
 unset MESA_LOADER_DRIVER_OVERRIDE
 unset VK_ICD_FILENAMES VK_DRIVER_FILES MOZ_WEBRENDER
-export DROIDDESK_GPU_ACTIVE=virgl
+export ANTUX_GPU_ACTIVE=virgl
 export VTEST_SOCKET_NAME="\$VIRGL_SOCK"
 export GALLIUM_DRIVER=virpipe
 export MESA_GL_VERSION_OVERRIDE=4.3COMPAT
@@ -3861,16 +3877,16 @@ GPUEOF
 
 # XFCE4's own command, sound fix and settings for Termux's Chromium. GNOME has files of its own and never uses these.
 write_xfce_tool() {
-    local lib="$HOME/.local/share/droiddesk-xfce4"
+    local lib="$HOME/.local/share/antux-xfce4"
     mkdir -p "$lib" "${TERMUX_PREFIX}/etc/chromium"
-    cat > "${TERMUX_PREFIX}/bin/droiddesk-xfce4" << 'DDXFCE'
+    cat > "${TERMUX_PREFIX}/bin/antux-xfce4" << 'DDXFCE'
 #!/data/data/com.termux/files/usr/bin/bash
-# DroidDesk: the XFCE4 desktop in Termux:X11. Start, stop, sound, fast CPU cores and a check of everything.
-# Only XFCE4 uses this command and its files; GNOME has its own (droiddesk-gnome).
+# AnTux: the XFCE4 desktop in Termux:X11. Start, stop, sound, fast CPU cores and a check of everything.
+# Only XFCE4 uses this command and its files; GNOME has its own (antux-gnome).
 set -u
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 TMP="${TMPDIR:-$PREFIX/tmp}"
-LIB="$HOME/.local/share/droiddesk-xfce4"
+LIB="$HOME/.local/share/antux-xfce4"
 
 die() { echo "[-] $*" >&2; exit 1; }
 running() { pgrep -x xfce4-session >/dev/null 2>&1; }
@@ -3880,7 +3896,7 @@ stop_audio() { pkill -9 -x pulseaudio 2>/dev/null; }
 # 44.1 kHz), and that one would play everything. The server could also freeze when it closes its Android output after a
 # pause: aaudio-close.so prevents that (docs/gnome-aaudio-close.c). Each start is checked; the last try has no output.
 start_audio() {
-    local output pa="$TMP/droiddesk-xfce4.pa" fix="$LIB/aaudio-close.so"
+    local output pa="$TMP/antux-xfce4.pa" fix="$LIB/aaudio-close.so"
     unset PULSE_SERVER  # with it, the server refuses to start
     for output in aaudio aaudio sles none; do
         stop_audio
@@ -3918,7 +3934,7 @@ fast_window() {
 x11_set() { timeout 10 termux-x11-preference "$@" </dev/null >/dev/null 2>&1 || die "Termux:X11 did not take the setting. Is its app open?"; }
 
 # Settings of the running desktop, as its programs see them
-is_adreno() { [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${DROIDDESK_MALI_DEV:-/dev/mali0}" ]; }
+is_adreno() { [ -e "${ANTUX_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${ANTUX_MALI_DEV:-/dev/mali0}" ]; }
 
 # Phones with a variable refresh rate slow their screen down to 60 Hz while nothing moves. Termux:X11 reads the rate only when
 # it lays out the screen, so after opening or closing a foldable phone it can stay at 60 Hz: Firefox then scrolls at 57 pictures
@@ -3977,54 +3993,54 @@ do_doctor() {
     no() { bad=$((bad + 1)); echo "[!] $1: $2"; }
     info() { echo "[*] $1: $2"; }
     if ! running; then
-        info "XFCE4" "not running. Start it for the complete check: droiddesk-xfce4 start"
+        info "XFCE4" "not running. Start it for the complete check: antux-xfce4 start"
         v=$(pgrep -f '^([^ ]*/)?(termux-x11|xfwm4|xfdesktop|xfce4-panel|xfconfd|xfsettingsd)( |$)' | wc -l)
-        if [ "$v" = 0 ]; then ok "Processes of an earlier session" "none"; else no "Processes of an earlier session" "$v. Fix: droiddesk-xfce4 stop"; fi
+        if [ "$v" = 0 ]; then ok "Processes of an earlier session" "none"; else no "Processes of an earlier session" "$v. Fix: antux-xfce4 stop"; fi
     else
         ok "XFCE4" "running"
-        for p in xfwm4 xfce4-panel xfdesktop xfsettingsd; do pgrep -x "$p" >/dev/null || no "$p" "not running. Fix: droiddesk-xfce4 restart"; done
-        if [ -S "$TMP/.X11-unix/X0" ]; then ok "Termux:X11" "answers ($(in_session xrandr | awk '/\*/ {print $1 " at " $2 + 0 " Hz"; exit}'))"; else no "Termux:X11" "no display. Fix: droiddesk-xfce4 restart"; fi
+        for p in xfwm4 xfce4-panel xfdesktop xfsettingsd; do pgrep -x "$p" >/dev/null || no "$p" "not running. Fix: antux-xfce4 restart"; done
+        if [ -S "$TMP/.X11-unix/X0" ]; then ok "Termux:X11" "answers ($(in_session xrandr | awk '/\*/ {print $1 " at " $2 + 0 " Hz"; exit}'))"; else no "Termux:X11" "no display. Fix: antux-xfce4 restart"; fi
 
         v=$( [ -r "$HOME/.config/linux-gpu.sh" ] && { set +u; . "$HOME/.config/linux-gpu.sh"; }; DISPLAY=:0 timeout 15 glxinfo -B 2>/dev/null | sed -n 's/^OpenGL renderer string: //p')
         case "$v" in
             "") no "GPU" "no answer from OpenGL" ;;
-            *llvmpipe*|*softpipe*) if [ "$(session_env DROIDDESK_GPU_ACTIVE)" = software ]; then info "GPU" "software rendering ($v)"; else no "GPU" "software rendering ($v)"; fi ;;
+            *llvmpipe*|*softpipe*) if [ "$(session_env ANTUX_GPU_ACTIVE)" = software ]; then info "GPU" "software rendering ($v)"; else no "GPU" "software rendering ($v)"; fi ;;
             *) ok "GPU" "$v" ;;
         esac
-        if [ "$(session_env DROIDDESK_GPU_ACTIVE)" = panvk ]; then
+        if [ "$(session_env ANTUX_GPU_ACTIVE)" = panvk ]; then
             case ",$(session_env ZINK_DEBUG)," in
                 *,sync,*) ok "Browser pictures" "fix is in place" ;;
-                *) no "Browser pictures" "this session started without the fix: Firefox can miss text, Chromium can stay blank. Fix: droiddesk-xfce4 restart" ;;
+                *) no "Browser pictures" "this session started without the fix: Firefox can miss text, Chromium can stay blank. Fix: antux-xfce4 restart" ;;
             esac
-            if grep -q DROIDDESK_WSI_AHB "$PREFIX/opt/droiddesk-mali-panvk/libvulkan_panfrost.so" 2>/dev/null; then
-                if [ "$(session_env DROIDDESK_WSI_AHB)" = 1 ]; then ok "Pictures of programs" "in Android buffers, without slow copies"; else info "Pictures of programs" "Android buffers are turned off (DROIDDESK_WSI_AHB)"; fi
-            else info "Pictures of programs" "this driver copies them: use 'droiddesk-xfce4 screen smooth' for 60 FPS video on the whole screen"; fi
+            if grep -q ANTUX_WSI_AHB "$PREFIX/opt/antux-mali-panvk/libvulkan_panfrost.so" 2>/dev/null; then
+                if [ "$(session_env ANTUX_WSI_AHB)" = 1 ]; then ok "Pictures of programs" "in Android buffers, without slow copies"; else info "Pictures of programs" "Android buffers are turned off (ANTUX_WSI_AHB)"; fi
+            else info "Pictures of programs" "this driver copies them: use 'antux-xfce4 screen smooth' for 60 FPS video on the whole screen"; fi
             v=$(in_session xfconf-query -c xfwm4 -p /general/use_compositing); t=$(in_session xfconf-query -c xfwm4 -p /general/vblank_mode)
             if [ "$v" = false ]; then ok "Window manager" "compositor off, the fastest setting on this GPU"
             else info "Window manager" "compositor on (vblank $t). Off is faster: Settings > Window Manager Tweaks > Compositor"; fi
         fi
 
         if is_adreno; then
-            if [ "$(session_env MESA_VK_WSI_PRESENT_MODE)" = immediate ]; then no "Full-screen video" "this session started without the fix for black flashes. Fix: droiddesk-xfce4 restart"; else ok "Full-screen video" "fix for black flashes is in place"; fi
+            if [ "$(session_env MESA_VK_WSI_PRESENT_MODE)" = immediate ]; then no "Full-screen video" "this session started without the fix for black flashes. Fix: antux-xfce4 restart"; else ok "Full-screen video" "fix for black flashes is in place"; fi
             if [ "$(in_session xfconf-query -c xfwm4 -p /general/use_compositing)" = false ]; then ok "Window manager" "compositor off: the fastest setting, and Chromium can use Vulkan"
             else info "Window manager" "compositor on. Chromium is a third slower with it. Off: Settings > Window Manager Tweaks > Compositor"; fi
-            if pgrep -f 'droiddesk-xfce4 follow-screen' >/dev/null; then ok "Folding and unfolding" "refresh rate and panel follow the screen"; else info "Folding and unfolding" "not followed: after it, programs can stay at 60 Hz. Fix: droiddesk-xfce4 restart"; fi
+            if pgrep -f 'antux-xfce4 follow-screen' >/dev/null; then ok "Folding and unfolding" "refresh rate and panel follow the screen"; else info "Folding and unfolding" "not followed: after it, programs can stay at 60 Hz. Fix: antux-xfce4 restart"; fi
         fi
 
         ticks() { cat /proc/[0-9]*/stat 2>/dev/null | sed 's/.*) //' | awk '{s += $12 + $13} END {print s + 0}'; }
         t=$(ticks); sleep 5; v=$(( ($(ticks) - t) / 5 ))  # 100 ticks per second: percent of one core
         if [ "$v" -le 15 ]; then ok "CPU use of the desktop now" "$v% of one core"; else info "CPU use of the desktop now" "$v% of one core. More than 15% is normal only while a program works"; fi
         if ! slow_cores; then ok "Fast CPU cores" "in use"
-        elif [ -e "$LIB/fast-cores-on" ]; then no "Fast CPU cores" "not used. Is the small Termux window gone? Fix: droiddesk-xfce4 fast-cores now"
-        else info "Fast CPU cores" "not used, the normal setting. Programs open faster with a small Termux window: droiddesk-xfce4 fast-cores on"; fi
+        elif [ -e "$LIB/fast-cores-on" ]; then no "Fast CPU cores" "not used. Is the small Termux window gone? Fix: antux-xfce4 fast-cores now"
+        else info "Fast CPU cores" "not used, the normal setting. Programs open faster with a small Termux window: antux-xfce4 fast-cores on"; fi
 
         v=$(PULSE_SERVER=127.0.0.1 timeout 4 pactl info 2>/dev/null | sed -n 's/^Default Sink: //p')
         case "$v" in
             AAudio*) ok "Sound" "Android's output ($v)" ;;
-            "") no "Sound" "the sound server doesn't answer. Fix: droiddesk-xfce4 sound" ;;
-            *) no "Sound" "the output is $v instead of AAudio. Fix: droiddesk-xfce4 sound" ;;
+            "") no "Sound" "the sound server doesn't answer. Fix: antux-xfce4 sound" ;;
+            *) no "Sound" "the output is $v instead of AAudio. Fix: antux-xfce4 sound" ;;
         esac
-        if [ "$(session_env PULSE_SERVER)" = 127.0.0.1 ]; then ok "Sound for programs" "PULSE_SERVER is set"; else no "Sound for programs" "PULSE_SERVER is not set. Fix: droiddesk-xfce4 restart"; fi
+        if [ "$(session_env PULSE_SERVER)" = 127.0.0.1 ]; then ok "Sound for programs" "PULSE_SERVER is set"; else no "Sound for programs" "PULSE_SERVER is not set. Fix: antux-xfce4 restart"; fi
         a=$(DISPLAY=:0 setxkbmap -query 2>/dev/null | awk '/^layout/ {print $2}'); ok "Keyboard layout" "${a:-unknown}"
         case "$(termux-x11-preference list 2>/dev/null </dev/null)" in
             *'"clipboardEnable"="true"'*) ok "Clipboard" "shared with Android" ;;
@@ -4052,13 +4068,13 @@ case "${1:-status}" in
     sound)   start_audio || exit 1; timeout 3 pactl info 2>/dev/null | grep "^Default Sink" ;;  # after a freeze, without a restart of XFCE4
     fast-cores)
         case "${2:-}" in
-            on)  mkdir -p "$LIB"; touch "$LIB/fast-cores-on"; echo "[+] The small Termux window opens when XFCE4 starts again. Now: droiddesk-xfce4 fast-cores now" ;;
+            on)  mkdir -p "$LIB"; touch "$LIB/fast-cores-on"; echo "[+] The small Termux window opens when XFCE4 starts again. Now: antux-xfce4 fast-cores now" ;;
             off) rm -f "$LIB/fast-cores-on"; echo "[+] The small Termux window no longer opens when XFCE4 starts. Close it if it is still there." ;;
             now) running || die "XFCE4 is not running."
                  fast_window || die "The window could not be opened. Allow Termux to 'Appear on top' in Android's settings and try again."
                  echo "[+] The small Termux window is open: XFCE4 uses the fast CPU cores." ;;
             auto) [ -e "$LIB/fast-cores-on" ] && fast_window ;;  # used by start-x11.sh
-            *)   die "Use: droiddesk-xfce4 fast-cores on|off|now" ;;
+            *)   die "Use: antux-xfce4 fast-cores on|off|now" ;;
         esac ;;
     follow-screen) follow_screen ;;  # used by start-x11.sh
     # Termux:X11 copies the pictures of Ubuntu's apps with the CPU, and with older drivers those of all apps. At 2960x1848
@@ -4068,22 +4084,22 @@ case "${1:-status}" in
         case "${2:-}" in
             smooth) x11_set displayResolutionMode:scaled displayScale:150; [ ! -x "$HOME/bin/display-profile.sh" ] || bash "$HOME/bin/display-profile.sh" monitor >/dev/null ;;
             sharp)  x11_set displayResolutionMode:native displayScale:100; [ ! -x "$HOME/bin/display-profile.sh" ] || bash "$HOME/bin/display-profile.sh" tablet >/dev/null ;;
-            *)      die "Use: droiddesk-xfce4 screen sharp|smooth" ;;
+            *)      die "Use: antux-xfce4 screen sharp|smooth" ;;
         esac
         echo "[+] The tablet's screen is set to '$2'. Open programs take the new text size when they start again." ;;
     full-screen)  # without Android's bar and Termux:X11's extra keys, for a real keyboard
         case "${2:-}" in
             on)  x11_set fullscreen:true showAdditionalKbd:false ;;
             off) x11_set fullscreen:false showAdditionalKbd:true ;;
-            *)   die "Use: droiddesk-xfce4 full-screen on|off" ;;
+            *)   die "Use: antux-xfce4 full-screen on|off" ;;
         esac
         echo "[+] Full screen is $2." ;;
     *)
-        echo "Usage: droiddesk-xfce4 start|stop|restart|status|doctor|sound|fast-cores on/off/now|screen sharp/smooth|full-screen on/off"
+        echo "Usage: antux-xfce4 start|stop|restart|status|doctor|sound|fast-cores on/off/now|screen sharp/smooth|full-screen on/off"
         [ "${1:-}" = "--help" ] || exit 1 ;;
 esac
 DDXFCE
-    chmod +x "${TERMUX_PREFIX}/bin/droiddesk-xfce4"
+    chmod +x "${TERMUX_PREFIX}/bin/antux-xfce4"
     # The same two helpers as GNOME's (docs/gnome-aaudio-close.c and docs/TermuxWindow.java), as copies for XFCE4
     base64 -d << 'XB' | gzip -dc > "$lib/aaudio-close.so"
 H4sIAAAAAAACA61YXWwUVRQ+M7MtW1jqIigolC6ikaBOK6A2/tGWFtvQhIKS+Lad7ky7E7c768zUtBRjY3wwwYduxKQxwRQfTNsHIYpCjFFEQ4yJBCMQXjRF4wNv
@@ -4158,35 +4174,35 @@ JAUAAAMgAAADAAAAlgkAAAEQAAAMAAAA4AkAAAIgAABiAAAAQgoAAAQgAAABAAAAyxAAAAAgAAABAAAA
 AAAAEBEAAA==
 XB
     chmod 400 "$lib/window.dex"  # Android refuses code that can be changed
-    cat > "${TERMUX_PREFIX}/etc/chromium/droiddesk-xfce4.conf" << 'E'
-# DroidDesk, XFCE4: settings for Termux's Chromium (pkg install chromium)
+    cat > "${TERMUX_PREFIX}/etc/chromium/antux-xfce4.conf" << 'E'
+# AnTux, XFCE4: settings for Termux's Chromium (pkg install chromium)
 # Without this, the first start waits for a password for a new "keyring" and shows no page until it gets one.
 CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic"
 # Vulkan is the fastest way on the Mali GPU, but only without the window manager's compositor: with it, Chromium wants a
 # transparent window, which the driver doesn't offer. It then uses OpenGL, as by default.
-if [ "${DROIDDESK_GPU_ACTIVE:-}" = panvk ] && [ "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null)" = false ]; then
+if [ "${ANTUX_GPU_ACTIVE:-}" = panvk ] && [ "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null)" = false ]; then
     CHROMIUM_FLAGS="$CHROMIUM_FLAGS --use-angle=vulkan"
 fi
-# The same on Qualcomm Adreno, whose settings have no DROIDDESK_GPU_ACTIVE: about 50% more pictures per second
-if [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${DROIDDESK_MALI_DEV:-/dev/mali0}" ] && [ "${GALLIUM_DRIVER:-}" = zink ] && [ -z "${DROIDDESK_GPU_ACTIVE:-}" ] && \
+# The same on Qualcomm Adreno, whose settings have no ANTUX_GPU_ACTIVE: about 50% more pictures per second
+if [ -e "${ANTUX_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${ANTUX_MALI_DEV:-/dev/mali0}" ] && [ "${GALLIUM_DRIVER:-}" = zink ] && [ -z "${ANTUX_GPU_ACTIVE:-}" ] && \
    [ "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null)" = false ]; then
     CHROMIUM_FLAGS="$CHROMIUM_FLAGS --use-angle=vulkan"
 fi
 E
-    echo -e "  ${GREEN}[+]${NC} Created droiddesk-xfce4 command (start, stop, doctor, sound...)"
+    echo -e "  ${GREEN}[+]${NC} Created antux-xfce4 command (start, stop, doctor, sound...)"
 }
 
 # XFCE4 on Qualcomm Adreno: a driver for Ubuntu's apps. Ubuntu's own Mesa can't use Android's GPU device, so they were drawn by
 # the CPU (glmark2: 82 instead of 573). It is the build that GNOME uses, in the same place: /usr/local, which Ubuntu searches
 # first. Its packages stay as they are, and gpu-env.sh finds the driver by itself. Never fatal: without it, the CPU draws.
 setup_ubuntu_adreno() {
-    [ "$GPU_DRIVER" = "freedreno" ] && [ -e "${DROIDDESK_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${DROIDDESK_MALI_DEV:-/dev/mali0}" ] || return 0
+    [ "$GPU_DRIVER" = "freedreno" ] && [ -e "${ANTUX_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${ANTUX_MALI_DEV:-/dev/mali0}" ] || return 0
     local url="https://github.com/lfdevs/mesa-for-android-container/releases/download/mesa-27.0.0-devel-20261129-r2/mesa-for-android-container_27.0.0-devel-20261129-r2_ubuntu_resolute_arm64.tar.gz"
     local sha=96a1191afa179017579b6e0a6a1be391baf40349f4c455a71cdfd79177d3d367
     local root="${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs" mark lib work f name
     [ -d "$root/etc" ] || root="${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}"
     grep -qs '^VERSION_ID="26.04"' "$root/etc/os-release" || return 0  # built for Ubuntu 26.04
-    mark="$root/usr/local/lib/droiddesk/adreno/build"; lib="$root/usr/local/lib/aarch64-linux-gnu"
+    mark="$root/usr/local/lib/antux/adreno/build"; lib="$root/usr/local/lib/aarch64-linux-gnu"
     [ "$(cat "$mark" 2>/dev/null)" != "$sha" ] || { echo -e "  ${GREEN}[+]${NC} ${PROOT_LABEL} apps already have the Adreno driver"; return 0; }
     work=$(mktemp -d "${TERMUX_TMP}/dd_adreno.XXXXXX") || return 0
     if run_logged "Downloading the Adreno GPU driver for ${PROOT_LABEL} apps (13 MB)..." curl -4 -fsSL --retry 3 -o "$work/mesa.tar.gz" "$url" && \
@@ -4196,7 +4212,7 @@ setup_ubuntu_adreno() {
             cp -f "$work/usr/lib/aarch64-linux-gnu/$f" "$lib/$f" || name=incomplete
         done
         ln -sf libGLX_mesa.so.0.0.0 "$lib/libGLX_mesa.so.0"; ln -sf libEGL_mesa.so.0.0.0 "$lib/libEGL_mesa.so.0"; ln -sf libgbm.so.1.0.0 "$lib/libgbm.so.1"
-        [ -n "$name" ] || name=$(proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash -c 'ldconfig; . /usr/local/lib/droiddesk/gpu-env.sh; EGL_PLATFORM=surfaceless timeout -k 5 40 eglinfo -B 2>/dev/null' </dev/null 2>/dev/null | sed -n 's/.*OpenGL.* renderer[^:]*: //p' | head -1)
+        [ -n "$name" ] || name=$(proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash -c 'ldconfig; . /usr/local/lib/antux/gpu-env.sh; EGL_PLATFORM=surfaceless timeout -k 5 40 eglinfo -B 2>/dev/null' </dev/null 2>/dev/null | sed -n 's/.*OpenGL.* renderer[^:]*: //p' | head -1)
         case "$name" in
             *Adreno*) echo "$sha" > "$mark"; echo -e "  ${GREEN}[+]${NC} ${PROOT_LABEL} apps use the GPU: ${name}" ;;
             *)  # take it out again: with a driver that doesn't answer, apps would not start
@@ -4232,7 +4248,7 @@ GPU_DRIVER="${GPU_DRIVER}"
 
 echo ""
 if pgrep -x gnome-shell >/dev/null 2>&1; then
-    echo "[!] GNOME is running. Stop it first: droiddesk-gnome stop"
+    echo "[!] GNOME is running. Stop it first: antux-gnome stop"
     exit 1
 fi
 echo "=============================================="
@@ -4244,21 +4260,21 @@ echo ""
 # Mali GPU desktop: software rendering for this start if the last one ended in a crash
 GPU_NOTE=""
 if command -v termux-panvk >/dev/null 2>&1; then
-    GPU_NOTE="\$(termux-panvk session-begin \$\$ 2>/dev/null)" || DROIDDESK_GPU=software
+    GPU_NOTE="\$(termux-panvk session-begin \$\$ 2>/dev/null)" || ANTUX_GPU=software
 fi
 source ~/.config/linux-gpu.sh 2>/dev/null || true
-unset DROIDDESK_GPU DBUS_SESSION_BUS_ADDRESS SESSION_MANAGER  # the last two: a restart from a terminal in XFCE4
+unset ANTUX_GPU DBUS_SESSION_BUS_ADDRESS SESSION_MANAGER  # the last two: a restart from a terminal in XFCE4
 if [ -n "\$GPU_NOTE" ]; then
     echo "[!] \$GPU_NOTE"
     echo "    This start uses software rendering. The next one tries the GPU again."
-elif [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ]; then
+elif [ "\${ANTUX_GPU_ACTIVE:-}" = "panvk" ]; then
     echo "[*] Desktop and apps: Mali GPU (mali-panvk + Zink). Turn off: termux-panvk disable"
     # Zink leaves out steps that browsers need: Firefox missed text and buttons, Chromium stayed blank. norp and sync turn
     # these shortcuts off. Cost: 5% in glmark2, nothing measurable in Firefox.
     export ZINK_DEBUG="\${ZINK_DEBUG:-norp,sync}"
     # The driver then draws into Android buffers: Termux:X11 shows those without a copy on the whole screen, and copies
     # them much faster into a window. Only for Termux:X11; drivers without this ignore it. 0 turns it off.
-    export DROIDDESK_WSI_AHB="\${DROIDDESK_WSI_AHB:-1}"
+    export ANTUX_WSI_AHB="\${ANTUX_WSI_AHB:-1}"
 elif [ "\$GPU_DRIVER" = "freedreno" ] && [ -e /dev/kgsl-3d0 ] && [ ! -e /dev/mali0 ]; then
     # Qualcomm Adreno: linux-gpu.sh asks for "immediate". On the whole screen, Termux:X11 then shows pictures that the GPU has
     # not finished: about one in ten was partly or completely black in full-screen video. fifo waits for the GPU.
@@ -4281,14 +4297,14 @@ rm -f "\$TERMUX_TMP"/.xfsm-ICE-* "\$TERMUX_TMP/.virgl_test" 2>/dev/null || true
 
 # ---- Start PulseAudio (AAudio on modern Android, OpenSL ES fallback) ----
 echo "[*] Starting PulseAudio..."
-droiddesk-xfce4 sound | grep "^\[!\]"
+antux-xfce4 sound | grep "^\[!\]"
 export PULSE_SERVER=127.0.0.1
 
 # ---- Start VirGL + ANGLE server for Mali GPU acceleration ----
 # Override backend if desired: VIRGL_BACKEND=angle-vulkan|angle-gl|native|off bash ~/start-x11.sh
 # Not needed when mali-panvk drives both the desktop and Ubuntu's apps.
-if [ -z "\${VIRGL_BACKEND:-}" ] && [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ] && \\
-   [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled" ]; then
+if [ -z "\${VIRGL_BACKEND:-}" ] && [ "\${ANTUX_GPU_ACTIVE:-}" = "panvk" ] && \\
+   [ -e "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/usr/local/lib/antux/mali-panvk/enabled" ]; then
     VIRGL_BACKEND=off
 fi
 if [ "\$GPU_DRIVER" = "mali_virgl" ] && command -v virgl_test_server_android >/dev/null 2>&1; then
@@ -4380,10 +4396,10 @@ fi
 
 # Bring Termux:X11 app to foreground if available
 am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
-# Only after 'droiddesk-xfce4 fast-cores on': a small Termux window, which gives XFCE4 the fast CPU cores
-(sleep 3; droiddesk-xfce4 fast-cores auto) >/dev/null 2>&1 &
+# Only after 'antux-xfce4 fast-cores on': a small Termux window, which gives XFCE4 the fast CPU cores
+(sleep 3; antux-xfce4 fast-cores auto) >/dev/null 2>&1 &
 # Only on Qualcomm Adreno: keeps 120 Hz and the panel's size right when a foldable phone opens or closes. Ends with Termux:X11
-(sleep 2; droiddesk-xfce4 follow-screen) >/dev/null 2>&1 &
+(sleep 2; antux-xfce4 follow-screen) >/dev/null 2>&1 &
 
 # Sync proot apps into desktop menu (background, non-blocking)
 [ -f ~/proot-menu-sync.sh ] && (bash ~/proot-menu-sync.sh >/dev/null 2>&1 &)
@@ -4419,7 +4435,7 @@ cleanup_x11_session() {
 trap 'cleanup_x11_session \$?' EXIT
 trap 'cleanup_x11_session 0; exit 130' INT TERM
 
-if [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ]; then
+if [ "\${ANTUX_GPU_ACTIVE:-}" = "panvk" ]; then
     (sleep 60; termux-panvk session-stable \$\$) >/dev/null 2>&1 &
     STABLE_PID=\$!
 elif [ -n "\$GPU_NOTE" ] && command -v notify-send >/dev/null 2>&1; then
@@ -4449,7 +4465,7 @@ LAUNCHEREOF
 TERMUX_TMP="\${TMPDIR:-${TERMUX_PREFIX}/tmp}"
 echo "Stopping all Linux desktop sessions cleanly..."
 command -v termux-panvk >/dev/null 2>&1 && termux-panvk session-stop
-command -v droiddesk-gnome >/dev/null 2>&1 && pgrep -x gnome-shell >/dev/null 2>&1 && droiddesk-gnome stop
+command -v antux-gnome >/dev/null 2>&1 && pgrep -x gnome-shell >/dev/null 2>&1 && antux-gnome stop
 
 # 1. Ask XFCE4 session to log out gracefully so open apps can flush/save state
 if pgrep -x "xfce4-session" >/dev/null 2>&1 && command -v xfce4-session-logout >/dev/null 2>&1; then
@@ -4515,16 +4531,16 @@ SDEOF
     echo -e "  ${GREEN}[+]${NC} Created ~/bin/shutdown-desktop.sh"
 
     write_uninstaller
-    echo -e "  ${GREEN}[+]${NC} Created ~/uninstall-droiddesk.sh"
+    echo -e "  ${GREEN}[+]${NC} Created ~/uninstall-antux.sh"
 }
 
 write_uninstaller() {
-    cat > ~/uninstall-droiddesk.sh << 'UNINSTEOF'
+    cat > ~/uninstall-antux.sh << 'UNINSTEOF'
 #!/data/data/com.termux/files/usr/bin/bash
 #######################################################
-#  DroidDesk — Uninstaller
+#  AnTux — Uninstaller
 #
-#  Stops running Linux sessions, removes DroidDesk
+#  Stops running Linux sessions, removes AnTux
 #  scripts, desktop/widget shortcuts & configs, and
 #  optionally removes the Ubuntu PRoot container and
 #  Termux desktop/GUI packages.
@@ -4549,10 +4565,10 @@ RESET_XFCE=""
 
 show_help() {
     cat << 'HELPEOF'
-Usage: bash uninstall-droiddesk.sh [OPTIONS]
+Usage: bash uninstall-antux.sh [OPTIONS]
 
 Options:
-  -y, --yes              Run non-interactively (removes DroidDesk files & Ubuntu container)
+  -y, --yes              Run non-interactively (removes AnTux files & Ubuntu container)
       --keep-ubuntu      Keep the Ubuntu PRoot container
       --reset-config     Also remove XFCE4 configuration (~/.config/xfce4)
       --remove-packages  Also uninstall Termux desktop, X11, and GUI packages
@@ -4591,7 +4607,7 @@ echo -e "${CYAN}"
 cat << 'BANNER'
     ╔══════════════════════════════════════════════╗
     ║                                              ║
-    ║          DroidDesk Uninstaller               ║
+    ║            AnTux Uninstaller                 ║
     ║     Clean Removal for Termux + Ubuntu        ║
     ║                                              ║
     ╚══════════════════════════════════════════════╝
@@ -4615,12 +4631,12 @@ else
     fi
 
     echo -e "${WHITE}This will stop any active Linux desktop session and remove:${NC}"
-    echo "  - DroidDesk launcher scripts (~/start-x11.sh, ~/start-proot.sh, ~/stop-linux.sh, etc.)"
+    echo "  - AnTux launcher scripts (~/start-x11.sh, ~/start-proot.sh, ~/stop-linux.sh, etc.)"
     echo "  - Desktop shortcuts (~/Desktop/*.desktop) and Termux:Widget shortcuts (~/.shortcuts/)"
-    echo "  - DroidDesk configs, PRoot app menu bridge, and setup log"
+    echo "  - AnTux configs, PRoot app menu bridge, and setup log"
     echo ""
 
-    read -r -p "Proceed with uninstalling DroidDesk? (y/N): " CONFIRM
+    read -r -p "Proceed with uninstalling AnTux? (y/N): " CONFIRM
     if [[ ! "${CONFIRM:-N}" =~ ^[Yy]$ ]]; then
         echo -e "${YELLOW}[*] Uninstall cancelled.${NC}"
         exit 0
@@ -4705,15 +4721,15 @@ else
     fi
 fi
 
-# ---- 3. Remove DroidDesk scripts, shortcuts, configs, and logs ----
-echo -e "${CYAN}[3/4] Removing DroidDesk scripts, shortcuts, and configuration...${NC}"
+# ---- 3. Remove AnTux scripts, shortcuts, configs, and logs ----
+echo -e "${CYAN}[3/4] Removing AnTux scripts, shortcuts, and configuration...${NC}"
 
 # Mali GPU driver for Termux: also switches back to Android's Vulkan loader
-if [ -d "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" ] && [ -x "${TERMUX_PREFIX}/bin/termux-panvk" ]; then
+if [ -d "${TERMUX_PREFIX}/opt/antux-mali-panvk" ] && [ -x "${TERMUX_PREFIX}/bin/termux-panvk" ]; then
     "${TERMUX_PREFIX}/bin/termux-panvk" remove >/dev/null 2>&1 || true
 fi
 
-# GNOME (alpha). 2.1.0-alpha.1 had a second container for it.
+# GNOME. A second container for it, if there is one
 if [ "$REMOVE_UBUNTU" = "yes" ] && [ -d "${TERMUX_PREFIX}/var/lib/proot-distro/containers/ubuntu-gnome" ]; then
     proot-distro remove ubuntu-gnome || true
 fi
@@ -4739,18 +4755,18 @@ rm -rf \
     "$HOME/start-proot.sh" \
     "$HOME/proot-menu-sync.sh" \
     "$HOME/stop-linux.sh" \
-    "$HOME/droiddesk-setup.log" \
+    "$HOME/antux-setup.log" \
     "$HOME/setup.sh" \
     "$HOME/bin/shutdown-desktop.sh" \
     "$HOME/bin/test-mali-gpu.sh" \
     "$HOME/bin/display-profile.sh" \
     "${TERMUX_PREFIX}/bin/gpu-run" \
     "${TERMUX_PREFIX}/bin/termux-panvk" \
-    "${TERMUX_PREFIX}/bin/droiddesk-gnome" \
-    "$HOME/.config/droiddesk-gnome-layout" \
-    "${TERMUX_PREFIX}/opt/droiddesk-mali-panvk" \
-    "$HOME/.config/droiddesk-gpu-session" \
-    "$HOME/.config/droiddesk-version" \
+    "${TERMUX_PREFIX}/bin/antux-gnome" \
+    "$HOME/.config/antux-gnome-layout" \
+    "${TERMUX_PREFIX}/opt/antux-mali-panvk" \
+    "$HOME/.config/antux-gpu-session" \
+    "$HOME/.config/antux-version" \
     "$HOME/Desktop/Firefox.desktop" \
     "$HOME/Desktop/Files.desktop" \
     "$HOME/Desktop/Terminal.desktop" \
@@ -4767,7 +4783,7 @@ rm -rf \
     "$HOME/.shortcuts/icons/Stop Linux Desktop.png" \
     "$HOME/.local/share/applications/proot-bridge" \
     "$HOME/.local/share/applications/proot-wfica.desktop" \
-    "$HOME/.local/share/applications/droiddesk-display-profile.desktop" \
+    "$HOME/.local/share/applications/antux-display-profile.desktop" \
     "$HOME/.local/share/mime/packages/Citrix-mime_types.xml" \
     "$HOME/.local/share/proot-wrappers" \
     "$HOME/.config/linux-gpu.sh" \
@@ -4776,9 +4792,9 @@ rm -rf \
     "$HOME/.config/xfce-first-run.sh" \
     "$HOME/.config/autostart/xfce-first-run.desktop" \
     "$HOME/.config/autostart/xfce4-power-manager.desktop" \
-    "$TERMUX_PREFIX/bin/droiddesk-xfce4" \
-    "$TERMUX_PREFIX/etc/chromium/droiddesk-xfce4.conf" \
-    "$HOME/.config/fontconfig/conf.d/60-droiddesk-monospace.conf" \
+    "$TERMUX_PREFIX/bin/antux-xfce4" \
+    "$TERMUX_PREFIX/etc/chromium/antux-xfce4.conf" \
+    "$HOME/.config/fontconfig/conf.d/60-antux-monospace.conf" \
     2>/dev/null || true
 
 if [ "$RESET_XFCE" = "yes" ] && [ -d "$HOME/.config/xfce4" ]; then
@@ -4787,17 +4803,17 @@ fi
 
 rmdir "$HOME/Desktop" "$HOME/bin" "$HOME/.shortcuts/icons" "$HOME/.shortcuts" 2>/dev/null || true
 
-# Remove DroidDesk-generated GTK panel CSS & Xresources only if created by DroidDesk
-if [ -f "$HOME/.config/gtk-3.0/gtk.css" ] && grep -q "DroidDesk responsive panel styling" "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null; then
+# Remove AnTux-generated GTK panel CSS & Xresources only if created by AnTux
+if [ -f "$HOME/.config/gtk-3.0/gtk.css" ] && grep -q "AnTux responsive panel styling" "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null; then
     rm -f "$HOME/.config/gtk-3.0/gtk.css" 2>/dev/null || true
 fi
 if [ -f "$HOME/.Xresources" ]; then
     # Older versions left a file with a single Xft.dpi line
-    if grep -q "DroidDesk HiDPI settings" "$HOME/.Xresources" || \
+    if grep -q "AnTux HiDPI settings" "$HOME/.Xresources" || \
        [ "$(grep -cv '^Xft\.dpi: [0-9]*$' "$HOME/.Xresources")" -eq 0 ]; then
         rm -f "$HOME/.Xresources"
     else
-        sed -i '/^! DroidDesk display profile$/,/^Xft\.dpi:/d' "$HOME/.Xresources"
+        sed -i '/^! AnTux display profile$/,/^Xft\.dpi:/d' "$HOME/.Xresources"
     fi
 fi
 
@@ -4811,15 +4827,15 @@ if [ -f "$HOME/.config/mimeapps.list" ]; then
 fi
 
 # XFCE4's helpers, hidden menu entries and dark setting
-rm -rf "$HOME/.local/share/droiddesk-xfce4" 2>/dev/null || true
-grep -lsx "X-DroidDesk=hidden" "$HOME/.local/share/applications"/*.desktop 2>/dev/null | while IFS= read -r f; do rm -f "$f"; done
-[ "$(head -1 "$HOME/.config/gtk-3.0/settings.ini" 2>/dev/null)" != "# DroidDesk: dark apps" ] || rm -f "$HOME/.config/gtk-3.0/settings.ini"
+rm -rf "$HOME/.local/share/antux-xfce4" 2>/dev/null || true
+grep -lsx "X-AnTux=hidden" "$HOME/.local/share/applications"/*.desktop 2>/dev/null | while IFS= read -r f; do rm -f "$f"; done
+[ "$(head -1 "$HOME/.config/gtk-3.0/settings.ini" 2>/dev/null)" != "# AnTux: dark apps" ] || rm -f "$HOME/.config/gtk-3.0/settings.ini"
 
 # Logs and runtime folders in Termux's temporary folder
-rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/droiddesk-gnome*.log "$TERMUX_TMP/droiddesk-xfce4.pa" "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
+rm -f "$TERMUX_TMP"/proot-*.log "$TERMUX_TMP"/antux-gnome*.log "$TERMUX_TMP/antux-xfce4.pa" "$TERMUX_TMP"/proot_rc.* "$TERMUX_TMP/virgl.log" "$TERMUX_TMP/termux-x11.log" 2>/dev/null || true
 rm -rf "$TERMUX_TMP"/runtime-[0-9]* 2>/dev/null || true
 
-# Remove DroidDesk-added file manager bookmarks while preserving user bookmarks
+# Remove AnTux-added file manager bookmarks while preserving user bookmarks
 if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
     _TMP_BM=$(mktemp "${TERMUX_TMP}/dd_bookmarks.XXXXXX")
     awk -v pfx="file://${TERMUX_PREFIX}" '
@@ -4873,7 +4889,7 @@ if [ "$REMOVE_PACKAGES" = "yes" ]; then
             apt-get clean || true
             echo -e "  ${GREEN}[+]${NC} Termux GUI packages uninstalled."
         else
-            echo -e "  [*] No DroidDesk Termux GUI packages found."
+            echo -e "  [*] No AnTux Termux GUI packages found."
         fi
     else
         echo -e "  ${YELLOW}[!]${NC} dpkg-query/apt-get not available; skipping package removal."
@@ -4883,13 +4899,13 @@ else
 fi
 
 # Clean up the installed home copy of the uninstaller itself (keep if running from a git repo checkout)
-if [ -f "$HOME/uninstall-droiddesk.sh" ]; then
-    rm -f "$HOME/uninstall-droiddesk.sh" 2>/dev/null || true
+if [ -f "$HOME/uninstall-antux.sh" ]; then
+    rm -f "$HOME/uninstall-antux.sh" 2>/dev/null || true
 fi
 
 echo ""
 echo -e "${GREEN}============================================================${NC}"
-echo -e "${GREEN}  DroidDesk uninstall complete!${NC}"
+echo -e "${GREEN}  AnTux uninstall complete!${NC}"
 echo -e "${GREEN}============================================================${NC}"
 echo ""
 echo "  Optional: To completely remove everything from Android, you can now"
@@ -4897,13 +4913,13 @@ echo "  uninstall Termux, Termux:X11, and Termux:Widget in Android Settings."
 echo ""
 exit 0
 UNINSTEOF
-    chmod +x ~/uninstall-droiddesk.sh
+    chmod +x ~/uninstall-antux.sh
 }
 
 write_terminal_settings() {
     mkdir -p ~/.config/fontconfig/conf.d ~/.config/xfce4/xfconf/xfce-perchannel-xml
     # Fix Android proportional font fallback for "monospace" in terminals
-    cat > ~/.config/fontconfig/conf.d/60-droiddesk-monospace.conf << 'FCEOF'
+    cat > ~/.config/fontconfig/conf.d/60-antux-monospace.conf << 'FCEOF'
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
 <fontconfig>
@@ -4975,7 +4991,7 @@ write_xfce_panel_css() {
     local btn_pad="\$3"
     mkdir -p "\$HOME/.config/gtk-3.0"
     cat > "\$HOME/.config/gtk-3.0/gtk.css" << CSSEOF
-/* DroidDesk responsive panel styling (profile: \${profile_label}) */
+/* AnTux responsive panel styling (profile: \${profile_label}) */
 .xfce4-panel {
     background-color: rgba(24, 26, 38, 0.96);
     color: #f8f8f2;
@@ -5062,7 +5078,7 @@ XWEOF
 
     # Termux has no separate "Adwaita-dark" theme: apps that ask for it turn light. Adwaita with this setting is dark.
     local gtk3="$HOME/.config/gtk-3.0/settings.ini"
-    [ -f "$gtk3" ] || printf '# DroidDesk: dark apps\n[Settings]\ngtk-application-prefer-dark-theme=1\n' > "$gtk3"
+    [ -f "$gtk3" ] || printf '# AnTux: dark apps\n[Settings]\ngtk-application-prefer-dark-theme=1\n' > "$gtk3"
 
     # Android locks, suspends and switches users, not XFCE4: its log-out window shows only what works
     cat > ~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml << 'SSEOF'
@@ -5086,7 +5102,7 @@ SSEOF
     mkdir -p ~/.local/share/applications
     for entry in xfce4-power-manager-settings xfce4-mail-reader org.kde.kwalletmanager org.gnome.Vte.App.Gtk3 org.gnome.Vte.App.Gtk4 vkcube vkcubepp; do
         [ -e ~/.local/share/applications/$entry.desktop ] || \
-            printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\nX-DroidDesk=hidden\n' "$entry" > ~/.local/share/applications/$entry.desktop
+            printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\nX-AnTux=hidden\n' "$entry" > ~/.local/share/applications/$entry.desktop
     done
 
     # ---- Keyboard layout (matches detected physical keyboard locale) ----
@@ -5340,7 +5356,7 @@ write_widget_shortcuts() {
     chmod 700 ~/.shortcuts
 
     if [ "$WANT_GNOME" = true ]; then
-        printf '#!/data/data/com.termux/files/usr/bin/bash\nexec droiddesk-gnome start\n' > "$HOME/.shortcuts/Ubuntu Desktop"
+        printf '#!/data/data/com.termux/files/usr/bin/bash\nexec antux-gnome start\n' > "$HOME/.shortcuts/Ubuntu Desktop"
     else
     cat > "$HOME/.shortcuts/Ubuntu Desktop" << 'WDESKEOF'
 #!/data/data/com.termux/files/usr/bin/bash
@@ -5473,7 +5489,7 @@ else
     gpu-run glxgears
     for ROOTFS in "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs" \\
                   "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}"; do
-        [ -e "\$ROOTFS/usr/local/lib/droiddesk/mali-panvk/enabled" ] || continue
+        [ -e "\$ROOTFS/usr/local/lib/antux/mali-panvk/enabled" ] || continue
         echo ""
         echo "=== 3. ${PROOT_LABEL} apps (mali-panvk + Zink) ==="
         proot-distro login "${PROOT_DISTRO}" --shared-tmp -- env DISPLAY="\${DISPLAY:-:0}" /usr/local/bin/mali-panvk test
@@ -5498,7 +5514,7 @@ if [ -z "$MODE" ] && [ -t 0 ]; then
 fi
 if [ "$MODE" = "--menu" ]; then
     echo "=============================================="
-    echo "  DroidDesk Display Profile Switcher"
+    echo "  AnTux Display Profile Switcher"
     echo "=============================================="
     echo "  1) Tablet HiDPI      (144 DPI, touch bars)"
     echo "  2) External Monitor  ( 96 DPI, 1080p/1440p)"
@@ -5545,19 +5561,19 @@ case "$MODE" in
 esac
 
 # Update Xft.dpi for Ubuntu PRoot GTK/Qt/X11 apps
-# Only the Xft.dpi line changes. A file that holds nothing else comes from an older DroidDesk.
+# Only the Xft.dpi line changes. A file that holds nothing else comes from an older AnTux.
 XRES="$HOME/.Xresources"
 if [ -s "$XRES" ] && [ "$(grep -cv '^Xft\.dpi: [0-9]*$' "$XRES" || true)" -gt 0 ]; then
-    if grep -q "DroidDesk HiDPI settings" "$XRES"; then
+    if grep -q "AnTux HiDPI settings" "$XRES"; then
         sed -i '/^Xft\.dpi:/d' "$XRES"
-        sed -i "s/^! DroidDesk HiDPI settings\$/&\nXft.dpi: $DPI/" "$XRES"
+        sed -i "s/^! AnTux HiDPI settings\$/&\nXft.dpi: $DPI/" "$XRES"
     else
-        sed -i '/^! DroidDesk display profile$/d; /^Xft\.dpi:/d' "$XRES"
+        sed -i '/^! AnTux display profile$/d; /^Xft\.dpi:/d' "$XRES"
         [ -z "$(tail -c 1 "$XRES")" ] || echo >> "$XRES"
-        printf '! DroidDesk display profile\nXft.dpi: %s\n' "$DPI" >> "$XRES"
+        printf '! AnTux display profile\nXft.dpi: %s\n' "$DPI" >> "$XRES"
     fi
 else
-    printf '! DroidDesk HiDPI settings\nXft.dpi: %s\n' "$DPI" > "$XRES"
+    printf '! AnTux HiDPI settings\nXft.dpi: %s\n' "$DPI" > "$XRES"
 fi
 command -v xrdb >/dev/null 2>&1 && xrdb -merge "$HOME/.Xresources" 2>/dev/null || true
 
@@ -5587,7 +5603,7 @@ DPPROFEOF
     chmod +x ~/bin/display-profile.sh
 
     mkdir -p ~/.local/share/applications
-    cat > ~/.local/share/applications/droiddesk-display-profile.desktop << EOF
+    cat > ~/.local/share/applications/antux-display-profile.desktop << EOF
 [Desktop Entry]
 Name=Display Profile (Tablet / Monitor)
 Comment=Switch XFCE4 and Ubuntu DPI between tablet and external USB-C monitors
@@ -5681,14 +5697,14 @@ COMPLETE
     echo ""
     if [ "$WANT_GNOME" = true ]; then
         if [[ "$(pm path com.anland.termux 2>/dev/null </dev/null)" != package:* ]]; then
-            echo -e "  ${YELLOW}First install the Anland Termux app, which shows GNOME. 'droiddesk-gnome start' gives the link.${NC}"
+            echo -e "  ${YELLOW}First install the Anland Termux app, which shows GNOME. 'antux-gnome start' gives the link.${NC}"
             echo ""
         fi
-        echo -e "  ${GREEN}1. Start GNOME:${NC}            ${WHITE}droiddesk-gnome start${NC}"
-        echo -e "  ${GREEN}2. Stop it:${NC}                 Power Off in its top-right menu, or ${WHITE}droiddesk-gnome stop${NC}"
+        echo -e "  ${GREEN}1. Start GNOME:${NC}            ${WHITE}antux-gnome start${NC}"
+        echo -e "  ${GREEN}2. Stop it:${NC}                 Power Off in its top-right menu, or ${WHITE}antux-gnome stop${NC}"
         echo -e "  ${GREEN}3. Terminals:${NC}               Termux Terminal and Ubuntu Terminal, in GNOME's dock"
         echo -e "  ${GREEN}4. Install Ubuntu apps:${NC}     ${WHITE}sudo apt install <package>${NC} in Ubuntu Terminal"
-        echo -e "  ${GREEN}5. Uninstall DroidDesk:${NC}     ${WHITE}bash ~/uninstall-droiddesk.sh${NC}"
+        echo -e "  ${GREEN}5. Uninstall AnTux:${NC}         ${WHITE}bash ~/uninstall-antux.sh${NC}"
         echo ""
         return 0
     fi
@@ -5725,10 +5741,10 @@ COMPLETE
     echo ""
     echo -e "  ${GREEN}5. Stop all sessions:${NC}"
     echo -e "     ${WHITE}bash ~/stop-linux.sh${NC}"
-    echo -e "     ${GRAY}Check of GPU, sound and speed: droiddesk-xfce4 doctor${NC}"
+    echo -e "     ${GRAY}Check of GPU, sound and speed: antux-xfce4 doctor${NC}"
     echo ""
-    echo -e "  ${GREEN}6. Uninstall DroidDesk later:${NC}"
-    echo -e "     ${WHITE}bash ~/uninstall-droiddesk.sh${NC}"
+    echo -e "  ${GREEN}6. Uninstall AnTux later:${NC}"
+    echo -e "     ${WHITE}bash ~/uninstall-antux.sh${NC}"
     echo ""
 }
 
@@ -5738,31 +5754,32 @@ main() {
         --uninstall|-u)
             shift
             write_uninstaller
-            exec bash "$HOME/uninstall-droiddesk.sh" "$@"
+            exec bash "$HOME/uninstall-antux.sh" "$@"
             ;;
         --help|-h)
-            echo "DroidDesk ${DROIDDESK_VERSION} ($(version_channel "$DROIDDESK_VERSION"))"
+            echo "AnTux ${ANTUX_VERSION} ($(version_channel "$ANTUX_VERSION"))"
             echo "Usage: bash setup.sh [OPTION]"
             echo ""
             echo "Options:"
-            echo "  -u, --uninstall   Run the interactive DroidDesk uninstaller"
+            echo "  -u, --uninstall   Run the interactive AnTux uninstaller"
             echo "  -h, --help        Show this help message"
             echo ""
             echo "Environment variables:"
-            echo "  DESKTOP_ENV=xfce4|gnome           Skip the desktop question (gnome: alpha)"
+            echo "  DESKTOP_ENV=xfce4|gnome           Skip the desktop question"
             echo "  XKB_LAYOUT=fr                     Override X11 keyboard layout"
             echo "  XFCE_DPI=144                      Override display DPI"
-            echo "  DROIDDESK_SKIP_OVERLAY_PROMPT=1   Skip Android overlay permission prompt"
-            echo "  DROIDDESK_ALLOW_OLDER=1           Replace a newer DroidDesk without asking"
-            echo "  DROIDDESK_SKIP_PROOT_UPGRADE=1    Skip apt upgrade inside Ubuntu PRoot"
-            echo "  DROIDDESK_MALI_PANVK=auto|1|0     ARM Mali GPU driver for Ubuntu apps (default: auto on MediaTek)"
-            echo "  DROIDDESK_TERMUX_PANVK=auto|1|0   ARM Mali GPU driver for the desktop and Termux apps (same default)"
+            echo "  ANTUX_SKIP_OVERLAY_PROMPT=1       Skip Android overlay permission prompt"
+            echo "  ANTUX_ALLOW_OLDER=1               Replace a newer AnTux without asking"
+            echo "  ANTUX_SKIP_PROOT_UPGRADE=1        Skip apt upgrade inside Ubuntu PRoot"
+            echo "  ANTUX_MALI_PANVK=auto|1|0         ARM Mali GPU driver for Ubuntu apps (default: auto on MediaTek)"
+            echo "  ANTUX_TERMUX_PANVK=auto|1|0       ARM Mali GPU driver for the desktop and Termux apps (same default)"
             exit 0
             ;;
     esac
 
     init_setup_log
     show_banner
+    check_old_install
     check_installed_version
     select_desktop
     check_one_desktop
@@ -5804,7 +5821,7 @@ main() {
             "$([ "$WANT_GNOME" = true ] && echo termux || echo "$SETUP_USERNAME")" >> "$BASHRC"
     fi
 
-    mkdir -p "${VERSION_FILE%/*}" && echo "$DROIDDESK_VERSION" > "$VERSION_FILE"
+    mkdir -p "${VERSION_FILE%/*}" && echo "$ANTUX_VERSION" > "$VERSION_FILE"
     show_completion
 }
 

@@ -28,7 +28,7 @@ index fa1367b..16e81a7 100644
 +
 +/* Termux:X11 shows a picture that covers the whole screen without copying it, but only from an AHardwareBuffer. The
 + * images of a swapchain are plain dma-bufs otherwise, which it copies with the CPU. The desktop's start script asks for
-+ * these buffers with DROIDDESK_WSI_AHB=1: other X servers don't understand them.
++ * these buffers with ANTUX_WSI_AHB=1: other X servers don't understand them.
 + */
 +const struct wsi_ahb_api *
 +wsi_ahb_api(void)
@@ -39,7 +39,7 @@ index fa1367b..16e81a7 100644
 +
 +   pthread_mutex_lock(&lock);
 +   if (state == UNKNOWN) {
-+      const char *wanted = getenv("DROIDDESK_WSI_AHB");
++      const char *wanted = getenv("ANTUX_WSI_AHB");
 +      void *lib = wanted && !strcmp(wanted, "1") ? dlopen("libnativewindow.so", RTLD_NOW) : NULL;
 +      if (lib) {
 +         api.allocate = dlsym(lib, "AHardwareBuffer_allocate");
@@ -164,12 +164,12 @@ index fa1367b..16e81a7 100644
 +
 +   image->ahb = ahb;
 +   image->dma_buf_fd = keep_fd;  /* the driver has the other one now */
-+   if (getenv("DROIDDESK_WSI_DEBUG"))
++   if (getenv("ANTUX_WSI_DEBUG"))
 +      fprintf(stderr, "wsi: Android buffer for %ux%u, stride %u\n", desc.width, desc.height, desc.stride * 4);
 +   return true;
 +
 +fail:
-+   if (getenv("DROIDDESK_WSI_DEBUG"))
++   if (getenv("ANTUX_WSI_DEBUG"))
 +      fprintf(stderr, "wsi: no Android buffer for %ux%u: %s (stride %u, wanted %u)\n", info->create.extent.width,
 +              info->create.extent.height, why, desc.stride * 4, (unsigned)layout.rowPitch);
 +   if (fd >= 0)
@@ -234,7 +234,7 @@ index 715962e..eed1091 100644
  
 +#ifdef __ANDROID__
 +#include <android/hardware_buffer.h>
-+/* Android's buffer functions, or NULL if DROIDDESK_WSI_AHB is not 1 or one of them is missing */
++/* Android's buffer functions, or NULL if ANTUX_WSI_AHB is not 1 or one of them is missing */
 +struct wsi_ahb_api {
 +   int (*allocate)(const AHardwareBuffer_Desc *, AHardwareBuffer **);
 +   void (*describe)(const AHardwareBuffer *, AHardwareBuffer_Desc *);
@@ -291,7 +291,7 @@ index 40a16cc..70f440f 100644
 +            goto out_fence;
 +         free(error);
 +         error = NULL;
-+         if (getenv("DROIDDESK_WSI_DEBUG"))
++         if (getenv("ANTUX_WSI_DEBUG"))
 +            fprintf(stderr, "wsi: the X server doesn't take Android buffers\n");
 +      }
 +   }

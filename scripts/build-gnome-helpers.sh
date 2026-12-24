@@ -1,5 +1,5 @@
 #!/bin/bash
-# DroidDesk: build GNOME's five small helpers from their sources and compare them with the ones inside the setup.
+# AnTux: build GNOME's five small helpers from their sources and compare them with the ones inside the setup.
 #
 #   gldirect.so  docs/gnome-gldirect.c   lets OpenGL apps show their pictures     needs: arm64 Ubuntu 26.04 with gcc, libc6-dev,
 #   gbmheap.so   docs/gnome-gbmheap.c    lets Chromium draw its pages on the GPU         libgbm-dev and libdrm-dev
@@ -14,7 +14,7 @@ set -euo pipefail
 
 TOP="$(cd "$(dirname "$0")/.." && pwd)"
 SETUP="$TOP/termux-linux-setup.sh"
-OUT="${1:-${TMPDIR:-/tmp}/droiddesk-helpers}"
+OUT="${1:-${TMPDIR:-/tmp}/antux-helpers}"
 mkdir -p "$OUT"; cd "$OUT"
 built=0 differs=0
 

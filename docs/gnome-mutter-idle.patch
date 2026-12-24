@@ -1,11 +1,11 @@
-DroidDesk's build of Anland's window manager (Mutter 50.1-0ubuntu91, https://github.com/lfdevs/mutter, branch
+AnTux's build of Anland's window manager (Mutter 50.1-0ubuntu91, https://github.com/lfdevs/mutter, branch
 ubuntu/resolute-updates, GPL-2.0-or-later). Two patches, in this order:
 
 1. "Render only on stage damage" by hjlee213, from https://github.com/lfdevs/mutter/pull/5: no drawing when nothing changes.
-2. DroidDesk: keep an unchanged picture for 250 ms instead of answering Anland 120 times a second, answer it when the
+2. AnTux: keep an unchanged picture for 250 ms instead of answering Anland 120 times a second, answer it when the
    screen changes, and start over when a connection can't be used within 2 seconds.
 
-Only GNOME's own session sees the result (see use_quiet_build in droiddesk-gnome). Anland's packages stay as they are.
+Only GNOME's own session sees the result (see use_quiet_build in antux-gnome). Anland's packages stay as they are.
 
 From: hjlee213 <220999771+hjlee213@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 18:08:58 +0900
@@ -259,7 +259,7 @@ index ac7d0aa..c0f9621 100644
    inhibit_frame_clock (backend);
  }
  
-+/* DroidDesk: deactivate for a stage view rebuild which the consumer connection
++/* AnTux: deactivate for a stage view rebuild which the consumer connection
 + * outlives. The consumer waits for a reply to a buffer whose buffer-ready event
 + * was already read. Without one it stops for 5 seconds and then reconnects.
 + */
@@ -277,7 +277,7 @@ index ac7d0aa..c0f9621 100644
 +    }
 +}
 +
-+/* DroidDesk: how long an unchanged buffer is kept before the consumer gets its
++/* AnTux: how long an unchanged buffer is kept before the consumer gets its
 + * reply. The consumer gives up after 5 seconds.
 + */
 +#define ANLAND_HOLD_AFTER_FRAMES 240 /* 2 s at 120 Hz: the CPU stays fast while in use */
@@ -325,7 +325,7 @@ index ac7d0aa..c0f9621 100644
     * unchanged buffer without GPU work and pause the frame clock until the
     * next consumer buffer-ready event.
 +   *
-+   * DroidDesk: after some of these in a row, keep the buffer for a while and
++   * AnTux: after some of these in a row, keep the buffer for a while and
 +   * leave the frame clock running. The next change paints into it at once.
     */
 -  backend->buffer_ready_pending = FALSE;
@@ -361,7 +361,7 @@ index ac7d0aa..c0f9621 100644
    schedule_reconnect (backend);
  }
  
-+/* DroidDesk: a consumer must be active or a reconnection must be on its way */
++/* AnTux: a consumer must be active or a reconnection must be on its way */
 +static gboolean
 +watchdog_cb (gpointer user_data)
 +{
@@ -381,7 +381,7 @@ index ac7d0aa..c0f9621 100644
        if (!activate_consumer (backend))
 -        return G_SOURCE_CONTINUE;
 +        {
-+          /* DroidDesk: two screen changes at the same time can leave the
++          /* AnTux: two screen changes at the same time can leave the
 +           * monitor at the older size. Start over instead of waiting forever.
 +           */
 +          if (++backend->failed_activations >= 10)

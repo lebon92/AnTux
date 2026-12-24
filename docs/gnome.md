@@ -1,13 +1,13 @@
-# GNOME on Wayland (alpha)
+# GNOME on Wayland
 
-The setup can install Ubuntu 26.04's own GNOME 50 desktop instead of XFCE4. It is an experiment to find out whether
-GNOME is usable every day. XFCE4 stays the recommended desktop.
+The setup can install Ubuntu 26.04's own GNOME 50 desktop instead of XFCE4. It is newer than the XFCE4 desktop and has more
+[known limits](#known-limits); XFCE4 stays the default.
 
-An install has one desktop and one Ubuntu. To change from one to the other, run `bash ~/uninstall-droiddesk.sh`, then the
-setup again. (`v2.1.0-alpha.1` installed both, with a second Ubuntu for GNOME.)
+An install has one desktop and one Ubuntu. To change from one to the other, run `bash ~/uninstall-antux.sh`, then the
+setup again.
 
 GNOME is a full Ubuntu desktop: it runs inside Ubuntu, in PRoot, and all its apps come from `apt`. XFCE4 runs directly in
-Termux. [The README](../README.md#xfce4-or-gnome-where-do-the-apps-come-from) compares the two.
+Termux. [The README](../README.md#which-desktop) compares the two.
 
 ## What you need
 
@@ -28,16 +28,16 @@ page above.
 ## Use
 
 ```bash
-droiddesk-gnome start
-droiddesk-gnome stop       # or Power Off in the top-right menu
-droiddesk-gnome restart
-droiddesk-gnome status
-droiddesk-gnome doctor     # checks GPU, idle CPU use, sound, fast CPU cores and keys; changes nothing
-droiddesk-gnome sound      # no sound any more: starts the sound server again, GNOME stays open
-droiddesk-gnome shell      # terminal in GNOME's Ubuntu
-GNOME_SCALE=1.33 droiddesk-gnome start   # 1, 1.33, 2 or 2.67; remembered for this screen size
-droiddesk-gnome fast-cores on            # faster Firefox and program starts, with a small Termux window in the corner
-droiddesk-gnome software on              # show Software again
+antux-gnome start
+antux-gnome stop       # or Power Off in the top-right menu
+antux-gnome restart
+antux-gnome status
+antux-gnome doctor     # checks GPU, idle CPU use, sound, fast CPU cores and keys; changes nothing
+antux-gnome sound      # no sound any more: starts the sound server again, GNOME stays open
+antux-gnome shell      # terminal in GNOME's Ubuntu
+GNOME_SCALE=1.33 antux-gnome start   # 1, 1.33, 2 or 2.67; remembered for this screen size
+antux-gnome fast-cores on            # faster Firefox and program starts, with a small Termux window in the corner
+antux-gnome software on              # show Software again
 ```
 
 Install and remove apps with `sudo apt install <package>` in **Ubuntu Terminal**, or in **Software** once it is on; they
@@ -60,9 +60,9 @@ in Termux and a restart of GNOME.
 ## How it works
 
 GNOME 50 no longer supports X11, so Termux:X11 can't show it. Anland adds a display backend to GNOME's window manager
-(Mutter): GNOME draws into buffers that belong to the Android app. DroidDesk's setup adds its own build of the same Mutter,
+(Mutter): GNOME draws into buffers that belong to the Android app. AnTux's setup adds its own build of the same Mutter,
 which rests when nothing changes ([patches](gnome-mutter-idle.patch), [build script](../scripts/build-gnome-mutter.sh)). Only
-GNOME's session sees it; Anland's packages stay as they are. DroidDesk adds the GPU side. On MediaTek, Mutter and
+GNOME's session sees it; Anland's packages stay as they are. AnTux adds the GPU side. On MediaTek, Mutter and
 the apps draw with OpenGL through Zink and `mali-panvk`. On Qualcomm Adreno, Mesa's own drivers do it directly: Freedreno for
 OpenGL and Turnip for Vulkan. They are in `/usr/local/lib/aarch64-linux-gnu`, and Ubuntu's Mesa packages stay as they are. It starts GNOME Shell directly, with a private system bus,
 because `gnome-session` expects systemd.
@@ -121,7 +121,7 @@ Settings and Firefox work.
 
 ### Ubuntu apps in PRoot, GNOME and XFCE4
 
-Measured with `v2.1.0-alpha.1`, before GNOME had the fast CPU cores and the fix for OpenGL windows. The same programs in the
+Measured with an early version (`v2.1.0-alpha.1`), before GNOME had the fast CPU cores and the fix for OpenGL windows. The same programs in the
 same Ubuntu container, 1280x720, on the same day.
 
 | | XFCE4 | GNOME |
@@ -139,7 +139,7 @@ swap modes, `mesa_glthread` and full shader precision made no difference.
 
 ## Known limits
 
-- Android gives GNOME only the four slow CPU cores, because Termux itself is not visible. Chromium and WebGL run on the GPU and are as fast as before. Firefox scrolls at about half the speed, and programs take longer to start. `droiddesk-gnome fast-cores on` changes that with a small Termux window, which must stay open.
+- Android gives GNOME only the four slow CPU cores, because Termux itself is not visible. Chromium and WebGL run on the GPU and are as fast as before. Firefox scrolls at about half the speed, and programs take longer to start. `antux-gnome fast-cores on` changes that with a small Termux window, which must stay open.
 - Firefox runs without two shortcuts of the graphics driver (`ZINK_DEBUG=norp,sync`): with them, text was missing and coloured blocks flashed. That costs up to a fifth of its scrolling speed on the slow CPU cores, and nothing on the fast ones.
 - Videos are decoded on the CPU, which this chip does 40 times faster than needed for 1080p. Hardware decoding through Termux:VA 0.1.0 is not useful here: H.264 stops after 3 pictures, VP9 reaches 15 FPS.
 - LibreOffice runs on Wayland and draws on the CPU, as its GTK version does on every PC.

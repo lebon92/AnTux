@@ -1,7 +1,7 @@
 # License texts
 
 - `GPL-3.0.txt` is the GNU General Public License version 3 used by
-  DroidDesk and Termux:X11.
+  AnTux and Termux:X11.
 - `GPL-2.0.txt` is the GNU General Public License version 2 referenced by
   PRoot.
 

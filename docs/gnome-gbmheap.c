@@ -1,10 +1,10 @@
 /*
- * DroidDesk: lets Chromium put its pages together on the GPU in GNOME.
+ * AnTux: lets Chromium put its pages together on the GPU in GNOME.
  *
  * On Wayland, Chromium's GPU process makes its window pictures with GBM, and Mesa's GBM needs a Linux graphics device
  * (/dev/dri/renderD*). Android has none, so Chromium falls back to the CPU. The pictures themselves are ordinary dma-bufs,
  * and Android gives those to every app through /dev/dma_heap. This library offers the few GBM functions that Chromium
- * calls and takes the memory from there. /etc/chromium.d/droiddesk-gnome loads it, with --render-node-override=/dev/mali0.
+ * calls and takes the memory from there. /etc/chromium.d/antux-gnome loads it, with --render-node-override=/dev/mali0.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -61,7 +61,7 @@ int ioctl(int fd, unsigned long request, ...)
         struct drm_version *v = arg;
         size_t n[3] = {v->name_len, v->date_len, v->desc_len};
         v->version_major = 1; v->version_minor = v->version_patchlevel = 0;
-        answer(v->name, &n[0], "droiddesk"); answer(v->date, &n[1], "0"); answer(v->desc, &n[2], "Android dma-buf heap");
+        answer(v->name, &n[0], "antux"); answer(v->date, &n[1], "0"); answer(v->desc, &n[2], "Android dma-buf heap");
         v->name_len = n[0]; v->date_len = n[1]; v->desc_len = n[2];
         return 0;
     }
@@ -125,7 +125,7 @@ struct gbm_device *gbm_create_device(int fd)
 }
 void gbm_device_destroy(struct gbm_device *d) { if (d) { close(d->heap); free(d); } }
 int gbm_device_get_fd(struct gbm_device *d) { return d->fd; }
-const char *gbm_device_get_backend_name(struct gbm_device *d) { (void)d; return "droiddesk"; }
+const char *gbm_device_get_backend_name(struct gbm_device *d) { (void)d; return "antux"; }
 int gbm_device_is_format_supported(struct gbm_device *d, uint32_t format, uint32_t flags) { (void)d; (void)flags; return bytes(format) != 0; }
 int gbm_device_get_format_modifier_plane_count(struct gbm_device *d, uint32_t format, uint64_t m) { (void)d; return m == DRM_FORMAT_MOD_LINEAR && bytes(format) ? 1 : -1; }
 
@@ -216,7 +216,7 @@ void gbm_bo_unmap(struct gbm_bo *bo, void *data) { (void)data; sync_cpu(bo, DMA_
 /* Programs that Chromium starts, such as the one that opens a download, start once more without this library */
 __attribute__((constructor)) static void start(int argc, char **argv, char **env)
 {
-    char exe[4096], *list = getenv("LD_PRELOAD"), *me = list ? strstr(list, "/usr/local/lib/droiddesk/gbmheap.so") : NULL;
+    char exe[4096], *list = getenv("LD_PRELOAD"), *me = list ? strstr(list, "/usr/local/lib/antux/gbmheap.so") : NULL;
     ssize_t n;
 
     (void)argc;

@@ -9,7 +9,7 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 /**
- * DroidDesk: opens Termux as a small window (left top right bottom) or, without numbers, full screen again.
+ * AnTux: opens Termux as a small window (left top right bottom) or, without numbers, full screen again.
  * With "keys PACKAGE" it only prints whether the accessibility service of that app is on.
  */
 public class TermuxWindow {
