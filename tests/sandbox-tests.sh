@@ -434,12 +434,6 @@ test_setup_honesty() {
     # VLC: a pretend program in place of the real one
     printf 'x\0geteuid\0y' > "$d/vlc"; embedded DDFIXEOF | sed "s#/usr/bin/vlc#$d/vlc#g; s#/opt/Citrix#$d/none#g; s#/usr/local/bin#$d/none#g" > "$d/fix.sh"; bash "$d/fix.sh"
     same "VLC starts as root" "x getppid y 11" "$(tr '\0' ' ' < "$d/vlc") $(wc -c < "$d/vlc" | tr -d ' ')"
-    # typing Chinese or Korean
-    lib 'write_xfce_tool' >/dev/null; printf '#!/bin/bash\necho "$*" >> "%s/apt"\n' "$d" > "$d/bin/apt-get"
-    im() { HOME="$d/home" PREFIX="$d/usr" TMPDIR="$d/usr/tmp" PATH="$d/bin:$PATH" bash "$d/usr/bin/antux-xfce4" input-method "$@" 2>&1; }
-    has "input method: Japanese is not promised" "no Japanese input method" "$(im on ja)"; has "input method: asks for the language" "Say which language" "$(im on)"
-    im on zh >/dev/null; has "input method: Chinese" "fcitx5-chinese-addons" "$(cat "$d/apt")"; has "input method: is chosen" "DefaultIM=pinyin" "$(cat "$d/home/.config/fcitx5/profile")"
-    same "input method: on, then off" "yes no" "$([ -e "$d/home/.config/autostart/antux-input-method.desktop" ] && echo yes) $(im off >/dev/null; [ -e "$d/home/.config/autostart/antux-input-method.desktop" ] || [ -e "$d/home/.local/share/antux-xfce4/input-method" ] || echo no)"
     out=$(sed -n "/start-x11.sh << LAUNCHEREOF/,/^LAUNCHEREOF/p" "$SETUP"); same "XFCE4 keeps the device awake, and lets go of it" "1 1" "$(grep -c '&& termux-wake-lock ' <<< "$out") $(grep -c '&& termux-wake-unlock ' <<< "$out")"
 }
 

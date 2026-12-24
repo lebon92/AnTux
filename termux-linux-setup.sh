@@ -2476,7 +2476,6 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 export NO_AT_BRIDGE=1
 export GTK_A11Y=none
 export MESA_NO_ERROR=1
-[ ! -e /data/data/com.termux/files/home/.local/share/antux-xfce4/input-method ] || export XMODIFIERS=@im=fcitx GTK_IM_MODULE=xim QT_IM_MODULE=xim
 ${launch_cmd}
 PROOTCMD
 EXIT_CODE=\$?
@@ -4257,25 +4256,6 @@ case "${1:-status}" in
             *)      die "Use: antux-xfce4 screen sharp|smooth" ;;
         esac
         echo "[+] The tablet's screen is set to '$2'. Open programs take the new text size when they start again." ;;
-    input-method)  # typing Chinese or Korean, with fcitx5 from Termux
-        auto="$HOME/.config/autostart/antux-input-method.desktop"
-        case "${2:-}" in
-            on)  lang="${3:-$(getprop persist.sys.locale 2>/dev/null)}"
-                 case "$lang" in
-                     zh*) engine=pinyin; packages="fcitx5-chinese-addons" ;;
-                     ko*) engine=hangul; packages="fcitx5-hangul" ;;
-                     ja*) die "Termux has no Japanese input method yet." ;;
-                     *)   die "Say which language: antux-xfce4 input-method on zh   (Chinese; ko: Korean)" ;;
-                 esac
-                 # shellcheck disable=SC2086
-                 DEBIAN_FRONTEND=noninteractive apt-get install -y fcitx5 fcitx5-gtk3 $packages </dev/null || die "The packages could not be installed."
-                 mkdir -p "$LIB" "${auto%/*}" "$HOME/.config/fcitx5"; touch "$LIB/input-method"
-                 [ -s "$HOME/.config/fcitx5/profile" ] || printf '[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=%s\n\n[Groups/0/Items/0]\nName=keyboard-us\nLayout=\n\n[Groups/0/Items/1]\nName=%s\nLayout=\n\n[GroupOrder]\n0=Default\n' "$engine" "$engine" > "$HOME/.config/fcitx5/profile"
-                 printf '[Desktop Entry]\nType=Application\nName=Input method\nExec=fcitx5\n' > "$auto"
-                 echo "[+] Restart XFCE4, then switch with Ctrl+Space. To restart now: antux-xfce4 restart" ;;
-            off) rm -f "$LIB/input-method" "$auto"; echo "[+] The input method doesn't start any more. Its packages stay: pkg uninstall fcitx5" ;;
-            *)   die "Use: antux-xfce4 input-method on|off [zh|ko]" ;;
-        esac ;;
     full-screen)  # without Android's bar and Termux:X11's extra keys, for a real keyboard
         case "${2:-}" in
             on)  x11_set fullscreen:true showAdditionalKbd:false ;;
@@ -4284,7 +4264,7 @@ case "${1:-status}" in
         esac
         echo "[+] Full screen is $2." ;;
     *)
-        echo "Usage: antux-xfce4 start|stop|restart|status|doctor [--report]|sound|fast-cores on/off/now|screen sharp/smooth|full-screen on/off|input-method on/off"
+        echo "Usage: antux-xfce4 start|stop|restart|status|doctor [--report]|sound|fast-cores on/off/now|screen sharp/smooth|full-screen on/off"
         [ "${1:-}" = "--help" ] || exit 1 ;;
 esac
 DDXFCE
@@ -4477,8 +4457,6 @@ export LOGNAME="${SETUP_USERNAME}"
 export HOSTNAME="android-linux"
 export HOST="android-linux"
 export XDG_RUNTIME_DIR="\$TERMUX_TMP"
-# After 'antux-xfce4 input-method on'
-[ ! -e "\$HOME/.local/share/antux-xfce4/input-method" ] || export GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
 
 # Clean up stale sessions & sockets
 # (patterns match the program at the start of a command line, not any command that mentions it)
@@ -4987,7 +4965,6 @@ rm -rf \
     "$HOME/.config/autostart/xfce4-power-manager.desktop" \
     "$TERMUX_PREFIX/bin/antux-xfce4" \
     "$TERMUX_PREFIX/bin/antux-report" \
-    "$HOME/.config/autostart/antux-input-method.desktop" \
     "$TERMUX_PREFIX/etc/chromium/antux-xfce4.conf" \
     "$HOME/.config/fontconfig/conf.d/60-antux-monospace.conf" \
     2>/dev/null || true
@@ -5942,11 +5919,6 @@ COMPLETE
     echo -e "     ${WHITE}bash ~/stop-linux.sh${NC}"
     echo -e "     ${GRAY}Check of GPU, sound and speed: antux-xfce4 doctor${NC}"
     echo ""
-    case "$ASIAN_FONT" in zh|ko)
-        echo -e "  ${GREEN}   Type Chinese or Korean:${NC}"
-        echo -e "     ${WHITE}antux-xfce4 input-method on${NC}"
-        echo "" ;;
-    esac
     echo -e "  ${GREEN}6. Uninstall AnTux later:${NC}"
     echo -e "     ${WHITE}bash ~/uninstall-antux.sh${NC}"
     echo ""

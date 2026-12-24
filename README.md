@@ -27,17 +27,16 @@ Programs run directly on Android's kernel, with no emulator and no virtual machi
 
 ## Results
 
-Measured on two real devices with 120 Hz screens. Pictures per second, higher is better.
+Measured with AnTux 2.1.1 on two real devices with 120 Hz screens, on 24 December 2026, each after a new install. The browsers scrolled the
+same long page. Pictures per second, higher is better; 120 is the most the screens can show.
 
-| | Galaxy Tab S11 Ultra<br>Dimensity 9400+, Mali-G925 | Galaxy Z Fold 7<br>Snapdragon 8 Elite, Adreno 830 |
+| | Galaxy Tab S11 Ultra<br>Dimensity 9400+, Mali-G925 | Galaxy Z Fold 7, inner screen<br>Snapdragon 8 Elite, Adreno 830 |
 | --- | --- | --- |
-| **GNOME:** Chromium, scrolling / WebGL 2 | **114 / 110** | **120 / 119** |
-| **GNOME:** Firefox, scrolling / WebGL 2 | 31 / 69, or 65 / 67 with `fast-cores` | 100 / 114, or 118 / 118 with `fast-cores` |
-| **GNOME:** CPU use when idle (100% = one core) | 4% | 3-4% |
-| **XFCE4:** Chromium, scrolling | **117** | **99** (warm phone) |
-| **XFCE4:** Firefox, scrolling / WebGL 2 | not measured the same way | 114 / 118 |
-| **XFCE4:** 1080p60 video on the whole screen, 60 s | 0 dropped (mpv from Termux) | 0 dropped (mpv from Ubuntu) |
-| **Start of the desktop** | not measured | GNOME 4.1 s, XFCE4 4.6 s |
+| **XFCE4:** Chromium / Firefox, scrolling | **116 / 119** | **117 / 119** |
+| **GNOME:** Chromium / Firefox, scrolling | **113** / 58 | **120 / 116** |
+| **XFCE4:** 1080p60 video on the whole screen, 40 s | 0 pictures dropped | 0 pictures dropped |
+| **GNOME:** CPU use when idle (100% = one core) | 5% | 2% |
+| **Setup** (fast Wi-Fi; XFCE4 in an empty Termux, GNOME after removing XFCE4) | XFCE4 3.5 min, GNOME 6.5 min | XFCE4 3 min, GNOME 5 min |
 
 What the GPU drivers change for apps installed in Ubuntu (glmark2 score):
 
@@ -47,7 +46,7 @@ What the GPU drivers change for apps installed in Ubuntu (glmark2 score):
 | Adreno 830 (XFCE4) | 82 | **573** | 7 times faster |
 
 The two rows were measured with different settings, so compare only within a row. Blender 5 on the Mali tablet turns a rendered view at
-23 instead of 1.4 pictures per second. All numbers and how they were measured: [GNOME](docs/gnome.md#results) ·
+23 instead of 1.4 pictures per second. Older and more detailed measurements: [GNOME](docs/gnome.md#results) ·
 [XFCE4](docs/xfce4.md) · [Mali driver for Ubuntu apps](docs/mali-panvk.md) · [Mali driver for Termux](docs/termux-panvk.md).
 
 ## Which desktop?
@@ -137,7 +136,6 @@ Commands and settings have new names: `droiddesk-gnome` is now `antux-gnome`, `D
 | `bash ~/proot-menu-sync.sh` | XFCE4: puts newly installed Ubuntu apps into the menu, marked `[P]` |
 | `bash ~/bin/display-profile.sh --menu` | XFCE4: sizes for the tablet, a monitor or a 4K screen |
 | `termux-panvk status`, `mali-panvk status` | MediaTek: the GPU driver of Termux / of Ubuntu; also `enable`, `disable`, `test` |
-| `antux-xfce4 input-method on zh` or `ko` | XFCE4: typing [Chinese or Korean](docs/xfce4.md#chinese-japanese-and-korean) |
 | `gpu-run <app>` | Starts one app with a chosen driver: `ANTUX_GPU=panvk`, `virgl` or `software` |
 
 **Home-screen shortcuts** (with Termux:Widget): long-press the home screen > Widgets > Termux:Widget. Allow *Appear on top* for

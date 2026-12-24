@@ -256,7 +256,6 @@ rm -rf \
     "$HOME/.config/autostart/xfce4-power-manager.desktop" \
     "$TERMUX_PREFIX/bin/antux-xfce4" \
     "$TERMUX_PREFIX/bin/antux-report" \
-    "$HOME/.config/autostart/antux-input-method.desktop" \
     "$TERMUX_PREFIX/etc/chromium/antux-xfce4.conf" \
     "$HOME/.config/fontconfig/conf.d/60-antux-monospace.conf" \
     2>/dev/null || true

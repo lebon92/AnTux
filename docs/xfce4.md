@@ -32,13 +32,8 @@ accessibility service: Termux:X11's preferences > Keyboard.
 
 ## Chinese, Japanese and Korean
 
-If Android is set to one of these languages, the setup installs a font for them in Ubuntu. To type Chinese or Korean:
-
-```bash
-antux-xfce4 input-method on zh    # or ko; then restart XFCE4 and switch with Ctrl+Space
-```
-
-This uses fcitx5 from Termux. Termux has no Japanese input method for it yet. GNOME has its own input settings, which we have not tested.
+If Android is set to one of these languages, the setup installs a font for them in Ubuntu. There is no input method yet: with fcitx5 from
+Termux, typing worked in a test, but the list of suggestions stayed invisible.
 
 ## Settings that matter on a Mali GPU
 

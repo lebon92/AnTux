@@ -16,7 +16,8 @@ The first version with the name **AnTux**, and the new stable version. (2.1.0 wa
   `/usr/local/share/antux`, `$PREFIX/opt/antux-mali-panvk`. Variables: `ANTUX_*`. GNOME extension: `antux@lebon92`.
 - MediaTek: the setup no longer turns the Mali driver on by itself on **Mali-G610, G710 and G715**, because nobody has tested it there. You can
   [turn it on yourself](docs/mali-panvk.md#untested-gpus).
-- XFCE4 on Qualcomm Adreno: Ubuntu's Blender, mpv, Chromium and Electron apps start with Vulkan from the menu, as on Mali GPUs.
+- XFCE4 on Qualcomm Adreno: Ubuntu's Blender, mpv, Chromium and Electron apps start with Vulkan from the menu, as on Mali GPUs. Chromium
+  scrolls at 120 instead of 88 pictures per second on a Galaxy Z Fold 7.
 - GNOME on MediaTek: the setup leaves out the Mali driver for Termux, Python and Ubuntu's Ptyxis terminal. GNOME uses none of them.
 - GNOME on MediaTek phones and foldables: the first scale fits the screen, and it is remembered, as on Qualcomm devices.
 - XFCE4: every new install gets Ubuntu 26.04 by name. With another version on Qualcomm Adreno, the setup says why Ubuntu's apps use the CPU.
@@ -32,8 +33,7 @@ The first version with the name **AnTux**, and the new stable version. (2.1.0 wa
 - [docs/mali-panvk.md](docs/mali-panvk.md): the Mali driver for Ubuntu apps, before in the README.
 
 - XFCE4: an image viewer (Ristretto).
-- XFCE4: `antux-xfce4 input-method on` for typing Chinese or Korean, and a font for Chinese, Japanese and Korean in Ubuntu on devices in one of
-  these languages.
+- Ubuntu gets a font for Chinese, Japanese and Korean on devices in one of these languages.
 - XFCE4: `apt install firefox` in Ubuntu installs Mozilla's Firefox instead of a Snap, which can't run.
 
 ### Fixed
