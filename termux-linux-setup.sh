@@ -3948,6 +3948,9 @@ do_doctor() {
                 *,sync,*) ok "Browser pictures" "fix is in place" ;;
                 *) no "Browser pictures" "this session started without the fix: Firefox can miss text, Chromium can stay blank. Fix: droiddesk-xfce4 restart" ;;
             esac
+            if grep -q DROIDDESK_WSI_AHB "$PREFIX/opt/droiddesk-mali-panvk/libvulkan_panfrost.so" 2>/dev/null; then
+                if [ "$(session_env DROIDDESK_WSI_AHB)" = 1 ]; then ok "Pictures of programs" "in Android buffers, without slow copies"; else info "Pictures of programs" "Android buffers are turned off (DROIDDESK_WSI_AHB)"; fi
+            else info "Pictures of programs" "this driver copies them: use 'droiddesk-xfce4 screen smooth' for 60 FPS video on the whole screen"; fi
             v=$(in_session xfconf-query -c xfwm4 -p /general/use_compositing); t=$(in_session xfconf-query -c xfwm4 -p /general/vblank_mode)
             if [ "$v" = false ]; then ok "Window manager" "compositor off, the fastest setting on this GPU"
             else info "Window manager" "compositor on (vblank $t). Off is faster: Settings > Window Manager Tweaks > Compositor"; fi
@@ -4001,8 +4004,9 @@ case "${1:-status}" in
             auto) [ -e "$LIB/fast-cores-on" ] && fast_window ;;  # used by start-x11.sh
             *)   die "Use: droiddesk-xfce4 fast-cores on|off|now" ;;
         esac ;;
-    # Termux:X11 copies each picture with the CPU. At 2960x1848 that is too slow for a 60 FPS video on the whole screen
-    # (43 pictures per second); with two thirds of the pixels in each direction it is smooth, but less sharp.
+    # Termux:X11 copies the pictures of Ubuntu's apps with the CPU, and with older drivers those of all apps. At 2960x1848
+    # that is too slow for a 60 FPS video on the whole screen (43 pictures per second); with two thirds of the pixels in
+    # each direction it is smooth, but less sharp.
     screen)
         case "${2:-}" in
             smooth) x11_set displayResolutionMode:scaled displayScale:150; [ ! -x "$HOME/bin/display-profile.sh" ] || bash "$HOME/bin/display-profile.sh" monitor >/dev/null ;;
@@ -4155,6 +4159,9 @@ elif [ "\${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ]; then
     # Zink leaves out steps that browsers need: Firefox missed text and buttons, Chromium stayed blank. norp and sync turn
     # these shortcuts off. Cost: 5% in glmark2, nothing measurable in Firefox.
     export ZINK_DEBUG="\${ZINK_DEBUG:-norp,sync}"
+    # The driver then draws into Android buffers: Termux:X11 shows those without a copy on the whole screen, and copies
+    # them much faster into a window. Only for Termux:X11; drivers without this ignore it. 0 turns it off.
+    export DROIDDESK_WSI_AHB="\${DROIDDESK_WSI_AHB:-1}"
 fi
 
 export USER="${SETUP_USERNAME}"

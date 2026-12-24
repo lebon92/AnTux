@@ -73,6 +73,11 @@ To go back to the stable release, run its setup script. It restores the CPU desk
 file path, no `pthread_cancel`, mutex handling, `reallocarray`, `memfd`. It also makes Mesa treat Termux as
 Linux with X11 rather than as Android. It hard-codes the standard Termux prefix.
 
+`0003-termux-x11-hardware-buffers.patch` puts the pictures of a program's window into Android buffers (`AHardwareBuffer`) when
+`DROIDDESK_WSI_AHB=1` is set, as XFCE4's start script does. Termux:X11 shows such a picture without a copy if it covers the whole
+screen. In a window it still copies it, but from cached memory: 1 ms instead of 7 ms for 2960x1788. If Android's buffer does
+not fit or the X server refuses it, the driver uses a plain dma-buf.
+
 ## Build the driver
 
 ```bash

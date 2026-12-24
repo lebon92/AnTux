@@ -1,0 +1,302 @@
+diff --git a/src/vulkan/wsi/wsi_common.c b/src/vulkan/wsi/wsi_common.c
+index 6d08cf5..85f74e2 100644
+--- a/src/vulkan/wsi/wsi_common.c
++++ b/src/vulkan/wsi/wsi_common.c
+@@ -1027,6 +1027,10 @@ wsi_destroy_image(const struct wsi_swapchain *chain,
+    if (image->dma_buf_fd >= 0)
+       close(image->dma_buf_fd);
+ #endif
++#ifdef __ANDROID__
++   if (image->ahb)
++      wsi_ahb_api()->release(image->ahb);
++#endif
+ 
+    if (image->explicit_sync[WSI_ES_ACQUIRE].semaphore) {
+ #if HAVE_LIBDRM
+diff --git a/src/vulkan/wsi/wsi_common_drm.c b/src/vulkan/wsi/wsi_common_drm.c
+index fa1367b..16e81a7 100644
+--- a/src/vulkan/wsi/wsi_common_drm.c
++++ b/src/vulkan/wsi/wsi_common_drm.c
+@@ -760,6 +760,167 @@ wsi_init_image_dmabuf_fd(const struct wsi_swapchain *chain,
+                               &image->dma_buf_fd);
+ }
+ 
++#ifdef __ANDROID__
++#include <dlfcn.h>
++#include <pthread.h>
++#include <string.h>
++
++/* Termux:X11 shows a picture that covers the whole screen without copying it, but only from an AHardwareBuffer. The
++ * images of a swapchain are plain dma-bufs otherwise, which it copies with the CPU. The desktop's start script asks for
++ * these buffers with DROIDDESK_WSI_AHB=1: other X servers don't understand them.
++ */
++const struct wsi_ahb_api *
++wsi_ahb_api(void)
++{
++   static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
++   static struct wsi_ahb_api api;
++   static enum { UNKNOWN, USABLE, UNUSABLE } state;
++
++   pthread_mutex_lock(&lock);
++   if (state == UNKNOWN) {
++      const char *wanted = getenv("DROIDDESK_WSI_AHB");
++      void *lib = wanted && !strcmp(wanted, "1") ? dlopen("libnativewindow.so", RTLD_NOW) : NULL;
++      if (lib) {
++         api.allocate = dlsym(lib, "AHardwareBuffer_allocate");
++         api.describe = dlsym(lib, "AHardwareBuffer_describe");
++         api.release = dlsym(lib, "AHardwareBuffer_release");
++         api.send = dlsym(lib, "AHardwareBuffer_sendHandleToUnixSocket");
++         api.native_handle = dlsym(lib, "AHardwareBuffer_getNativeHandle");
++      }
++      state = api.allocate && api.describe && api.release && api.send && api.native_handle ? USABLE : UNUSABLE;
++   }
++   pthread_mutex_unlock(&lock);
++   return state == USABLE ? &api : NULL;
++}
++
++/* Android's native_handle_t; data holds the file descriptors, then the integers */
++struct wsi_native_handle {
++   int version;
++   int num_fds;
++   int num_ints;
++   int data[];
++};
++
++/* Memory for the image from an AHardwareBuffer. If that doesn't work out, the answer is false, the image is unchanged,
++ * and it gets its memory the usual way.
++ */
++static bool
++wsi_ahb_create_image_mem(const struct wsi_swapchain *chain,
++                         const struct wsi_image_info *info,
++                         struct wsi_image *image,
++                         const VkMemoryRequirements *reqs)
++{
++   const struct wsi_device *wsi = chain->wsi;
++   const struct wsi_ahb_api *api = wsi_ahb_api();
++   const char *why = "";
++
++   if (!api || info->explicit_sync || info->drm_mod_list.drmFormatModifierCount == 0 ||
++       (info->create.format != VK_FORMAT_B8G8R8A8_UNORM && info->create.format != VK_FORMAT_B8G8R8A8_SRGB))
++      return false;
++
++   VkImageDrmFormatModifierPropertiesEXT mod = {
++      .sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_PROPERTIES_EXT,
++   };
++   if (wsi->GetImageDrmFormatModifierPropertiesEXT(chain->device, image->image, &mod) != VK_SUCCESS ||
++       mod.drmFormatModifier != DRM_FORMAT_MOD_LINEAR)
++      return false;
++
++   const VkImageSubresource plane = {.aspectMask = VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT};
++   VkSubresourceLayout layout;
++   wsi->GetImageSubresourceLayout(chain->device, image->image, &plane, &layout);
++
++   /* CPU usage keeps the buffer linear (MediaTek compresses GPU-only ones), and the server reads it with the CPU while
++    * the window doesn't cover the screen. The colours are in X's order, whatever the name of the format says.
++    */
++   AHardwareBuffer_Desc desc = {
++      .width = info->create.extent.width,
++      .height = info->create.extent.height,
++      .layers = 1,
++      .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
++      .usage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN |
++               AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER,
++   };
++   AHardwareBuffer *ahb = NULL;
++   int fd = -1, keep_fd = -1;
++
++   if (api->allocate(&desc, &ahb) != 0 || !ahb) {
++      why = "not allocated";
++      ahb = NULL;
++      goto fail;
++   }
++   api->describe(ahb, &desc);
++   if ((VkDeviceSize)desc.stride * 4 != layout.rowPitch || layout.offset != 0) {
++      why = "another row length";
++      goto fail;
++   }
++
++   /* The allocator decides which of the file descriptors is the picture's dma-buf: MediaTek's first one is something
++    * else. It is the one with the size of a linear picture. A compressed one would be larger, and is of no use here.
++    */
++   const struct wsi_native_handle *handle = api->native_handle(ahb);
++   const VkDeviceSize linear = (VkDeviceSize)desc.stride * 4 * desc.height;
++   int buf_fd = -1;
++   for (int i = 0; handle && i < handle->num_fds && buf_fd < 0; i++) {
++      const off_t size = lseek(handle->data[i], 0, SEEK_END);
++      if (size > 0 && (VkDeviceSize)size >= reqs->size && (VkDeviceSize)size < linear + 65536)
++         buf_fd = handle->data[i];
++   }
++   if (buf_fd < 0) {
++      why = "no linear dma-buf";
++      goto fail;
++   }
++
++   fd = os_dupfd_cloexec(buf_fd);
++   keep_fd = os_dupfd_cloexec(buf_fd);
++   const struct wsi_memory_allocate_info memory_wsi_info = {
++      .sType = VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA,
++      .implicit_sync = !chain->dma_buf_semaphore,
++      .dma_buf_sync_file = chain->dma_buf_semaphore,
++   };
++   const VkMemoryDedicatedAllocateInfo dedicated_info = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
++      .pNext = &memory_wsi_info,
++      .image = image->image,
++   };
++   const VkImportMemoryFdInfoKHR import_info = {
++      .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
++      .pNext = &dedicated_info,
++      .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
++      .fd = fd,
++   };
++   const VkMemoryAllocateInfo memory_info = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
++      .pNext = &import_info,
++      .allocationSize = reqs->size,
++      .memoryTypeIndex = wsi_select_device_memory_type(wsi, reqs->memoryTypeBits),
++   };
++   if (fd < 0 || keep_fd < 0 ||
++       wsi->AllocateMemory(chain->device, &memory_info, &chain->alloc, &image->memory) != VK_SUCCESS) {
++      image->memory = VK_NULL_HANDLE;
++      why = "not imported";
++      goto fail;
++   }
++
++   image->ahb = ahb;
++   image->dma_buf_fd = keep_fd;  /* the driver has the other one now */
++   if (getenv("DROIDDESK_WSI_DEBUG"))
++      fprintf(stderr, "wsi: Android buffer for %ux%u, stride %u\n", desc.width, desc.height, desc.stride * 4);
++   return true;
++
++fail:
++   if (getenv("DROIDDESK_WSI_DEBUG"))
++      fprintf(stderr, "wsi: no Android buffer for %ux%u: %s (stride %u, wanted %u)\n", info->create.extent.width,
++              info->create.extent.height, why, desc.stride * 4, (unsigned)layout.rowPitch);
++   if (fd >= 0)
++      close(fd);
++   if (keep_fd >= 0)
++      close(keep_fd);
++   if (ahb)
++      api->release(ahb);
++   return false;
++}
++#endif
++
+ static VkResult
+ wsi_create_native_image_mem(const struct wsi_swapchain *chain,
+                             const struct wsi_image_info *info,
+@@ -798,14 +959,20 @@ wsi_create_native_image_mem(const struct wsi_swapchain *chain,
+       .memoryTypeIndex =
+          wsi_select_device_memory_type(wsi, reqs.memoryTypeBits),
+    };
+-   result = wsi->AllocateMemory(chain->device, &memory_info,
+-                                &chain->alloc, &image->memory);
+-   if (result != VK_SUCCESS)
+-      return result;
++   bool have_memory = false;
++#ifdef __ANDROID__
++   have_memory = wsi_ahb_create_image_mem(chain, info, image, &reqs);
++#endif
++   if (!have_memory) {
++      result = wsi->AllocateMemory(chain->device, &memory_info,
++                                   &chain->alloc, &image->memory);
++      if (result != VK_SUCCESS)
++         return result;
+ 
+-   result = wsi_init_image_dmabuf_fd(chain, image, false);
+-   if (result != VK_SUCCESS)
+-      return result;
++      result = wsi_init_image_dmabuf_fd(chain, image, false);
++      if (result != VK_SUCCESS)
++         return result;
++   }
+ 
+    if (info->drm_mod_list.drmFormatModifierCount > 0) {
+       VkImageDrmFormatModifierPropertiesEXT image_mod_props = {
+diff --git a/src/vulkan/wsi/wsi_common_private.h b/src/vulkan/wsi/wsi_common_private.h
+index 715962e..eed1091 100644
+--- a/src/vulkan/wsi/wsi_common_private.h
++++ b/src/vulkan/wsi/wsi_common_private.h
+@@ -189,6 +189,10 @@ struct wsi_image {
+    uint32_t row_pitches[4];
+ #ifndef _WIN32
+    int dma_buf_fd;
++#endif
++#ifdef __ANDROID__
++   /* Termux:X11: the buffer behind this image, see wsi_ahb_api() */
++   struct AHardwareBuffer *ahb;
+ #endif
+    void *cpu_map;
+ 
+@@ -197,6 +201,19 @@ struct wsi_image {
+    uint32_t query_pool_busy;
+ };
+ 
++#ifdef __ANDROID__
++#include <android/hardware_buffer.h>
++/* Android's buffer functions, or NULL if DROIDDESK_WSI_AHB is not 1 or one of them is missing */
++struct wsi_ahb_api {
++   int (*allocate)(const AHardwareBuffer_Desc *, AHardwareBuffer **);
++   void (*describe)(const AHardwareBuffer *, AHardwareBuffer_Desc *);
++   void (*release)(AHardwareBuffer *);
++   int (*send)(const AHardwareBuffer *, int);
++   const void *(*native_handle)(const AHardwareBuffer *);
++};
++const struct wsi_ahb_api *wsi_ahb_api(void);
++#endif
++
+ struct wsi_presentation_timing {
+    uint64_t present_id;
+    uint64_t target_time;
+diff --git a/src/vulkan/wsi/wsi_common_x11.c b/src/vulkan/wsi/wsi_common_x11.c
+index 40a16cc..70f440f 100644
+--- a/src/vulkan/wsi/wsi_common_x11.c
++++ b/src/vulkan/wsi/wsi_common_x11.c
+@@ -39,6 +39,7 @@
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <unistd.h>
++#include <sys/socket.h>
+ #include <errno.h>
+ #include <string.h>
+ #include <fcntl.h>
+@@ -2682,6 +2683,39 @@ x11_image_init(VkDevice device_h, struct x11_swapchain *chain,
+    }
+    image->pixmap = xcb_generate_id(chain->conn);
+ 
++#ifdef __ANDROID__
++   if (image->base.ahb) {
++      /* Termux:X11's own modifier: the fd is a socket, from which the server receives the buffer. A server that
++       * doesn't know it gets the picture as an ordinary dma-buf below, which it is as well.
++       */
++      const uint64_t AHARDWAREBUFFER_SOCKET_FD = 1255;
++      int sockets[2];
++      if (!socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets)) {
++         if (!wsi_ahb_api()->send(image->base.ahb, sockets[0])) {
++            /* XCB closes sockets[1] */
++            cookie =
++               xcb_dri3_pixmap_from_buffers_checked(chain->conn, image->pixmap, chain->window, 1,
++                                                    pCreateInfo->imageExtent.width,
++                                                    pCreateInfo->imageExtent.height,
++                                                    image->base.row_pitches[0], 0, 0, 0, 0, 0, 0, 0,
++                                                    chain->depth, bpp, AHARDWAREBUFFER_SOCKET_FD,
++                                                    &sockets[1]);
++            error = xcb_request_check(chain->conn, cookie);
++         } else {
++            close(sockets[1]);
++            error = calloc(1, sizeof(*error));
++         }
++         close(sockets[0]);
++         if (error == NULL)
++            goto out_fence;
++         free(error);
++         error = NULL;
++         if (getenv("DROIDDESK_WSI_DEBUG"))
++            fprintf(stderr, "wsi: the X server doesn't take Android buffers\n");
++      }
++   }
++#endif
++
+    if (image->base.drm_modifier != DRM_FORMAT_MOD_INVALID) {
+       /* If the image has a modifier, we must have DRI3 v1.2. */
+       assert(chain->has_dri3_modifiers);

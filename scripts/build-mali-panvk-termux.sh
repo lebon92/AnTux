@@ -3,7 +3,7 @@
 #   Stage 1: host tools (mesa_clc, vtn_bindgen2, panfrost_compile), Bionic, from Termux's LLVM + libclc.
 #   Stage 2: libvulkan_panfrost.so with -Dplatforms=x11 (VK_KHR_xcb_surface / VK_KHR_xlib_surface).
 # Patches: 0001 (DroidDesk driver fixes, shared with the Ubuntu build) + 0002 (Bionic/X11 portability,
-# adapted from termux-packages' Mesa patches).
+# adapted from termux-packages' Mesa patches) + 0003 (pictures in Android buffers for Termux:X11).
 #
 # Usage: build-mali-panvk-termux.sh [--install-deps]      (nothing is installed outside the build folder)
 #   MALI_PANVK_SRC=~/mali-panvk-termux   source/build folder      JOBS=n   parallel jobs
@@ -40,14 +40,14 @@ cd "$SRC"
 [ "$(git rev-parse HEAD)" = "$UPSTREAM_COMMIT" ] || die "Unexpected commit in $SRC (expected $UPSTREAM_COMMIT)."
 
 # Re-apply the patches only when they changed, so an interrupted build can go on.
-want=$(cat "$PATCH_DIR"/0001-*.patch "$PATCH_DIR"/0002-*.patch | sha256sum | cut -d' ' -f1)
+want=$(cat "$PATCH_DIR"/000[1-3]-*.patch | sha256sum | cut -d' ' -f1)
 if [ "$(cat .dd-patches 2>/dev/null)" != "$want" ]; then
     if [ -f .dd-patches ]; then
         git reset -q --hard && git clean -fdq src include
     elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
         die "$SRC has local changes. Use another MALI_PANVK_SRC."
     fi
-    for p in "$PATCH_DIR"/0001-*.patch "$PATCH_DIR"/0002-*.patch; do
+    for p in "$PATCH_DIR"/000[1-3]-*.patch; do
         echo "[*] Applying $(basename "$p")"; git apply "$p"
     done
     echo "$want" > .dd-patches
