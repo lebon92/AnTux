@@ -11,7 +11,10 @@ Termux. [The README](../README.md#xfce4-or-gnome-where-do-the-apps-come-from) co
 
 ## What you need
 
-- A MediaTek device with an ARM Mali GPU and the Mali GPU driver enabled (`mali-panvk status` in Ubuntu). Not Mali-G615.
+- One of these GPUs:
+  - **MediaTek with ARM Mali**, with the Mali GPU driver enabled (`mali-panvk status` in Ubuntu). Not Mali-G615.
+  - **Qualcomm Adreno.** The setup downloads [Mesa for Android containers](https://github.com/lfdevs/mesa-for-android-container),
+    by the developer of Anland, checks that it answers on your GPU, and stops if it doesn't. Tested on Adreno 830 only.
 - 4 GB of free space during the installation. GNOME uses about 2.3 GB afterwards.
 - The **Anland Termux** app, from <https://github.com/lfdevs/anland-termux/releases/tag/5.13.5>:
   - Termux from F-Droid: `AnlandTermux-5.13.5-compatible.apk`
@@ -59,8 +62,9 @@ in Termux and a restart of GNOME.
 GNOME 50 no longer supports X11, so Termux:X11 can't show it. Anland adds a display backend to GNOME's window manager
 (Mutter): GNOME draws into buffers that belong to the Android app. DroidDesk's setup adds its own build of the same Mutter,
 which rests when nothing changes ([patches](gnome-mutter-idle.patch), [build script](../scripts/build-gnome-mutter.sh)). Only
-GNOME's session sees it; Anland's packages stay as they are. DroidDesk adds the GPU side for MediaTek: Mutter and
-the apps draw with OpenGL through Zink and `mali-panvk`. It starts GNOME Shell directly, with a private system bus,
+GNOME's session sees it; Anland's packages stay as they are. DroidDesk adds the GPU side. On MediaTek, Mutter and
+the apps draw with OpenGL through Zink and `mali-panvk`. On Qualcomm Adreno, Mesa's own drivers do it directly: Freedreno for
+OpenGL and Turnip for Vulkan. They are in `/usr/local/lib/aarch64-linux-gnu`, and Ubuntu's Mesa packages stay as they are. It starts GNOME Shell directly, with a private system bus,
 because `gnome-session` expects systemd.
 
 Four small helpers are inside the setup, and [a script](../scripts/build-gnome-helpers.sh) builds them again from their sources:

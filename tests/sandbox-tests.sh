@@ -72,13 +72,18 @@ test_version() {
 test_gnome() {
     local d="$W/g" root out c; mkdir -p "$d/bin" "$d/tmp" "$d/home/.config" "$d/home/.shortcuts"
     root="$d/var/lib/proot-distro/containers"; mkdir -p "$root/ubuntu/rootfs/usr/local/lib/droiddesk/mali-panvk" "$root/ubuntu/rootfs/usr/local/bin"
-    embedded DDGNOME | sed "s#/dev/mali0#$d/mali0#g" > "$d/tool.sh"
+    embedded DDGNOME | sed "s#/dev/mali0#$d/mali0#g; s#/dev/kgsl-3d0#$d/kgsl#g" > "$d/tool.sh"
     for c in am pkill pactl pulseaudio anland apt-get proot-distro termux-wake-lock termux-wake-unlock sleep; do printf '#!/bin/bash\necho "%s $*" >> "%s/calls"\nexit 0\n' "$c" "$d" > "$d/bin/$c"; done
     # Android's pm prints an error instead of an answer when its input is a terminal
     printf '#!/bin/bash\n[ -t 0 ] && { echo "cmd: Failure calling service package"; exit 2; }\n[ -e "%s/app" ] && echo package:/x\nexit 0\n' "$d" > "$d/bin/pm"
     printf '#!/bin/bash\n[ -e "%s/run-${@: -1}" ]\n' "$d" > "$d/bin/pgrep"; chmod +x "$d/bin"/*
     dg() { HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash "$d/tool.sh" "$@" 2>&1; }
     has "GNOME: refuses without a Mali GPU" "needs an accessible ARM Mali GPU" "$(dg install)"
+    # Qualcomm Adreno has a way of its own, and a Mali GPU never takes it
+    touch "$d/kgsl"; hasnt "GNOME: Adreno needs no Mali GPU" "Mali" "$(dg start)"
+    has "GNOME: Adreno's driver must be the expected one" "does not have the expected checksum" "$(touch "$d/app"; mkdir -p "$root/ubuntu/rootfs/usr/bin"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/curl"; chmod +x "$d/bin/curl"; sed 's/^case "${1:-status}" in$/[ "${1:-}" != adreno ] || { install_adreno_driver; exit; }; &/' "$d/tool.sh" > "$d/tool2.sh"; HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash "$d/tool2.sh" adreno 2>&1)"
+    touch "$d/mali0"; same "GNOME: Mali devices get no Adreno driver" "|no" "$(HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash "$d/tool2.sh" adreno 2>&1)|$([ -e "$root/ubuntu/rootfs/usr/local/lib/droiddesk/adreno/build" ] && echo yes || echo no)"
+    rm -rf "$d/kgsl" "$d/app" "$d/bin/curl" "$root/ubuntu/rootfs/usr/local/lib/droiddesk/adreno" "$root/ubuntu/rootfs/usr/local/lib/aarch64-linux-gnu"; : > "$d/calls"
     touch "$d/mali0"; has "GNOME: refuses without the GPU driver" "mali-panvk enable" "$(dg install)"
     has "GNOME: start before install" "not installed" "$(dg start)"
     touch "$root/ubuntu/rootfs/usr/local/lib/droiddesk/mali-panvk/enabled"
@@ -176,7 +181,7 @@ test_gnome() {
     same "GNOME only: nothing of XFCE4 is installed" "<step_update><step_repos><step_gnome_base><step_gpu><write_gpu_settings><step_audio><step_python><step_proot><step_gnome>" "$out"
     out=$(run_main xfce4 1 "" | grep -o '<.*>' | tr -d '\n')
     same "XFCE4 only: nothing of GNOME is installed" "<step_update><step_repos><step_x11><step_desktop><step_gpu><step_audio><step_apps><step_python><step_proot><step_launchers><step_theme><step_shortcuts>" "$out"
-    out=$(run_main gnome 0 ""); has "GNOME: refused on other devices" "needs a MediaTek device" "$out"; hasnt "GNOME: nothing installed on other devices" "<step_" "$out"
+    out=$(run_main gnome 0 ""); has "GNOME: refused on other devices" "needs a Qualcomm Adreno GPU, or a MediaTek device" "$out"; hasnt "GNOME: nothing installed on other devices" "<step_" "$out"
     out=$(run_main gnome 1 start-x11.sh); has "GNOME over XFCE4: refused" "XFCE4 is installed on this device" "$out"; hasnt "GNOME over XFCE4: nothing changed" "<step_" "$out"
     touch "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session"
     out=$(run_main xfce4 1 ""); has "XFCE4 over GNOME: refused" "GNOME is installed on this device" "$out"; hasnt "XFCE4 over GNOME: nothing changed" "<step_" "$out"

@@ -404,7 +404,7 @@ select_desktop() {
     echo ""
     echo -e "  ${GREEN}1) XFCE4${NC} - Lightweight, with HiDPI/tablet scaling and dark theme"
     echo -e "  ${WHITE}2) GNOME (alpha)${NC} - Ubuntu's full GNOME desktop on Wayland, instead of XFCE4"
-    echo -e "     ${GRAY}MediaTek Mali GPUs only. Needs 4 GB of free space and the Anland Termux app.${NC}"
+    echo -e "     ${GRAY}MediaTek Mali or Qualcomm Adreno GPUs. Needs 4 GB of free space and the Anland Termux app.${NC}"
     echo ""
 
     local choice=""
@@ -447,8 +447,11 @@ check_one_desktop() {
 # GNOME has no software rendering fallback worth using, so check before installing anything
 check_gnome_device() {
     [ "$WANT_GNOME" = true ] || return 0
+    if [ "$GPU_DRIVER" = "freedreno" ] && [ ! -e /dev/mali0 ] && [ -r /dev/kgsl-3d0 ] && [ -w /dev/kgsl-3d0 ]; then
+        return 0  # Qualcomm Adreno: droiddesk-gnome installs the driver and checks it
+    fi
     if [ "$IS_MEDIATEK" -ne 1 ] || [ ! -r /dev/mali0 ] || [ ! -w /dev/mali0 ]; then
-        echo -e "  ${RED}[!] GNOME needs a MediaTek device with an accessible ARM Mali GPU.${NC} Choose XFCE4 on this device."
+        echo -e "  ${RED}[!] GNOME needs a Qualcomm Adreno GPU, or a MediaTek device with an accessible ARM Mali GPU.${NC} Choose XFCE4 on this device."
     elif [ "$DROIDDESK_MALI_PANVK" = "0" ]; then
         echo -e "  ${RED}[!] GNOME needs the Mali GPU driver, but DROIDDESK_MALI_PANVK=0 turns it off.${NC}"
     else
@@ -2579,13 +2582,13 @@ step_gnome() {
     update_progress
     echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Installing Ubuntu's GNOME desktop (alpha, about 5 to 10 minutes)...${NC}"
     echo ""
-    if [ "$PANVK_ACTIVE" -ne 1 ]; then
+    if [ "$PANVK_ACTIVE" -ne 1 ] && [ "$GPU_DRIVER" != "freedreno" ]; then
         echo -e "  ${RED}[!] The Mali GPU driver could not be enabled, and GNOME needs it.${NC} Run this setup again and choose XFCE4."
         exit 1
     fi
     cat > "$tool" << 'DDGNOME'
 #!/data/data/com.termux/files/usr/bin/bash
-# DroidDesk (alpha): Ubuntu's GNOME desktop on Wayland, drawn by the Mali GPU.
+# DroidDesk (alpha): Ubuntu's GNOME desktop on Wayland, drawn by the Mali or Adreno GPU.
 # GNOME 50 can't use X11, so Anland (https://github.com/lfdevs/anland-termux) shows it: its Android app,
 # its small daemon in Termux, and its build of GNOME's window manager (Mutter) in Ubuntu.
 # GNOME runs in the Ubuntu container that DroidDesk's setup made. 2.1.0-alpha.1 used a second one, "ubuntu-gnome".
@@ -2613,6 +2616,9 @@ XWL_SHA=62b6ff60164b46e4eecad5b2e752d89c5fa47f58749570b654924d46e30bcf3d
 # DroidDesk's build of the same Mutter, which rests when nothing changes. Source: scripts/build-gnome-mutter.sh
 QUIET_URL="${DROIDDESK_QUIET_URL:-https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.3/mutter-quiet-50.1-0ubuntu91-arm64.tar.gz}"
 QUIET_SHA=31bd6d1df4f80b5d2c9407a6250d4b68b2e59dee55153eb2a44fc9b76e25cd4b
+# Qualcomm Adreno only: Mesa's Freedreno (OpenGL) and Turnip (Vulkan) for Android's GPU device, by the developer of Anland
+ADRENO_URL="https://github.com/lfdevs/mesa-for-android-container/releases/download/mesa-27.0.0-devel-20261129-r2/mesa-for-android-container_27.0.0-devel-20261129-r2_ubuntu_resolute_arm64.tar.gz"
+ADRENO_SHA=96a1191afa179017579b6e0a6a1be391baf40349f4c455a71cdfd79177d3d367
 
 die() { echo "[-] $*" >&2; exit 1; }
 running() { pgrep -x gnome-shell >/dev/null 2>&1; }
@@ -2711,7 +2717,49 @@ use_quiet_build() {
     done
 }
 
+is_adreno() { [ -e /dev/kgsl-3d0 ] && [ ! -e /dev/mali0 ]; }
+
+# Ubuntu's own Mesa can't use Android's Adreno device. These libraries go to /usr/local, which Ubuntu searches first: its
+# packages stay as they are. Nothing of this happens on a device with a Mali GPU.
+install_adreno_driver() {
+    is_adreno || return 0
+    local a="$ROOT/usr/local/lib/droiddesk/adreno" lib="$ROOT/usr/local/lib/aarch64-linux-gnu" w="$TMP/droiddesk-adreno" f v
+    if [ "$(cat "$a/build" 2>/dev/null)" != "$ADRENO_SHA" ]; then
+        echo "[*] GPU driver for Qualcomm Adreno..."
+        rm -rf "$w"; mkdir -p "$w" "$a" "$lib/gbm"; rm -f "$a/build"
+        curl -4 -fsSL --retry 3 -o "$w/mesa.tar.gz" "$ADRENO_URL" || die "The Adreno driver could not be downloaded."
+        echo "$ADRENO_SHA  $w/mesa.tar.gz" | sha256sum -c --status || die "The Adreno driver does not have the expected checksum."
+        tar -xzf "$w/mesa.tar.gz" -C "$w" ./usr/lib/aarch64-linux-gnu || die "Could not unpack the Adreno driver."
+        for f in libgallium-27.0.0-devel.so libGLX_mesa.so.0.0.0 libEGL_mesa.so.0.0.0 libgbm.so.1.0.0 libvulkan_freedreno.so gbm/dri_gbm.so; do
+            cp -f "$w/usr/lib/aarch64-linux-gnu/$f" "$lib/$f" || die "The Adreno driver is incomplete ($f)."
+        done
+        ln -sf libGLX_mesa.so.0.0.0 "$lib/libGLX_mesa.so.0"; ln -sf libEGL_mesa.so.0.0.0 "$lib/libEGL_mesa.so.0"; ln -sf libgbm.so.1.0.0 "$lib/libgbm.so.1"
+        rm -rf "$w"
+        guest root ldconfig || die "Could not register the Adreno driver."
+        echo "$ADRENO_SHA" > "$a/build"
+    fi
+    printf '{"file_format_version": "1.0.1", "ICD": {"api_version": "1.4.368", "library_arch": "64", "library_path": "/usr/local/lib/aarch64-linux-gnu/libvulkan_freedreno.so"}}\n' > "$a/icd.json"
+    cat > "$a/env.sh" << 'E'
+# DroidDesk, GNOME on Qualcomm Adreno only: Freedreno draws OpenGL and Turnip Vulkan, both straight on Android's GPU device
+if [ -e /dev/kgsl-3d0 ] && [ ! -e /dev/mali0 ]; then
+    unset LIBGL_ALWAYS_SOFTWARE MESA_GL_VERSION_OVERRIDE MESA_GLES_VERSION_OVERRIDE TU_DEBUG VK_ICD_FILENAMES
+    export MESA_LOADER_DRIVER_OVERRIDE=kgsl GALLIUM_DRIVER=freedreno TURNIP_KMD=kgsl FD_FORCE_KGSL=1 XWAYLAND_FORCE_KGSL_SURFACELESS=1
+    export VK_DRIVER_FILES=/usr/local/lib/droiddesk/adreno/icd.json GBM_BACKENDS_PATH=/usr/local/lib/aarch64-linux-gnu/gbm
+    export DROIDDESK_GPU_ACTIVE=adreno
+fi
+E
+    v=$(gpu_name)
+    case "$v" in *FD[0-9]*|*Adreno*) echo "[+] GPU: $v" ;; *) die "The Adreno driver does not answer on this GPU (${v:-no answer}). GNOME needs it. Use XFCE4 on this device." ;; esac
+}
+gpu_name() {
+    guest ubuntu bash -c '. /usr/local/lib/droiddesk/gpu-env.sh; [ ! -r /usr/local/lib/droiddesk/adreno/env.sh ] || . /usr/local/lib/droiddesk/adreno/env.sh; EGL_PLATFORM=surfaceless eglinfo -B 2>/dev/null' | sed -n 's/.*OpenGL.* renderer[^:]*: //p' | head -1
+}
+
 check_gpu() {
+    if is_adreno; then
+        [ -r /dev/kgsl-3d0 ] && [ -w /dev/kgsl-3d0 ] || die "Android does not allow access to the Adreno GPU on this device. Use XFCE4."
+        return 0
+    fi
     [ -r /dev/mali0 ] && [ -w /dev/mali0 ] || die "GNOME needs an accessible ARM Mali GPU. Use XFCE4 on this device."
     [ -e "$DRIVER_SRC/lib/droiddesk/mali-panvk/enabled" ] || \
         die "GNOME needs the Mali GPU driver. Enable it in Ubuntu (bash ~/start-proot.sh) with: mali-panvk enable"
@@ -3231,7 +3279,8 @@ USER=$(id -un); LOGNAME=$USER; cd || exit 1
 case "$LANG" in C|POSIX) LANG=C.UTF-8 ;; esac
 rm -rf "$XDG_RUNTIME_DIR"; mkdir -p -m 700 "$XDG_RUNTIME_DIR"
 . /usr/local/lib/droiddesk/gpu-env.sh
-[ "${DROIDDESK_GPU_ACTIVE:-}" = "panvk" ] || echo "[!] The Mali GPU driver is not active: GNOME will be very slow."
+[ ! -r /usr/local/lib/droiddesk/adreno/env.sh ] || . /usr/local/lib/droiddesk/adreno/env.sh
+case "${DROIDDESK_GPU_ACTIVE:-}" in panvk|adreno) ;; *) echo "[!] The GPU driver is not active: GNOME will be very slow." ;; esac
 unset DISPLAY WAYLAND_DISPLAY SSH_CONNECTION SSH_CLIENT SSH_TTY
 export XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_DESKTOP=ubuntu
 export GNOME_SHELL_SESSION_MODE=ubuntu XDG_DATA_DIRS=/usr/share/ubuntu:/usr/local/share:/usr/share
@@ -3415,6 +3464,7 @@ E
     rm -rf "$w"
     [ -e "$ROOT/usr/bin/chromium" ] || echo "[!] Chromium could not be installed. GNOME works without it. Try again later with: droiddesk-gnome install"
     write_guest_files || die "Could not copy the Mali GPU driver."
+    install_adreno_driver
     install_quiet_build
     echo "[+] GNOME is installed. Start it with: droiddesk-gnome start"
     app_installed || app_help
@@ -3551,8 +3601,8 @@ do_doctor() {
     if [ -n "$p" ]; then ok "GNOME" "running"; else info "GNOME" "not running. Start it for the complete check"; fi
     if app_installed; then ok "Anland Termux app" "installed"; else no "Anland Termux app" "missing"; fi
 
-    v=$(guest ubuntu bash -c '. /usr/local/lib/droiddesk/gpu-env.sh; EGL_PLATFORM=surfaceless eglinfo -B 2>/dev/null' | sed -n 's/.*OpenGL.* renderer[^:]*: //p' | head -1)
-    case "$v" in *PanVK*) ok "GPU" "$v" ;; *) no "GPU" "${v:-no answer}. GNOME needs the Mali driver: mali-panvk status in Ubuntu" ;; esac
+    v=$(gpu_name)
+    case "$v" in *PanVK*|*FD[0-9]*|*Adreno*) ok "GPU" "$v" ;; *) is_adreno && no "GPU" "${v:-no answer}. GNOME needs the Adreno driver. Fix: droiddesk-gnome update" || no "GPU" "${v:-no answer}. GNOME needs the Mali driver: mali-panvk status in Ubuntu" ;; esac
 
     v=$(sed -n '/^Package: libmutter-18-0$/,/^$/{s/^Status: //p;s/^Version: //p;}' "$ROOT/var/lib/dpkg/status" | tr '\n' ' ')
     case "$v" in hold*) ok "Anland's window manager" "${v#* * * }" ;; *) no "Anland's window manager" "not held back from updates ($v). Fix: droiddesk-gnome install" ;; esac
@@ -3620,7 +3670,7 @@ case "${1:-status}" in
         esac
         echo "[+] The small Termux window that keeps GNOME on the fast CPU cores is $2 when GNOME starts again." ;;
     update)  # refresh the scripts in GNOME's Ubuntu after a new version of this command
-        [ -d "$ROOT/etc" ] || die "GNOME is not installed."; check_gpu; write_guest_files && install_quiet_build && echo "[+] Updated. The changes apply when GNOME starts again." ;;
+        [ -d "$ROOT/etc" ] || die "GNOME is not installed."; check_gpu; write_guest_files && install_adreno_driver && install_quiet_build && echo "[+] Updated. The changes apply when GNOME starts again." ;;
     *)
         echo "Usage: droiddesk-gnome install|start|stop|restart|status|doctor|sound|shell|software on/off|fast-cores on/off/now|update"
         echo "Ubuntu's GNOME desktop on the Mali GPU (alpha)."
@@ -5135,7 +5185,7 @@ COMPLETE
     echo -e "${NC}"
 
     echo -e "${WHITE}[*] ${DE_NAME} desktop is ready for ${DEVICE_BRAND} ${DEVICE_MODEL}.${NC}"
-    echo -e "    GPU Profile : ${CYAN}$([ "$WANT_GNOME" = true ] && echo mali-panvk || echo "$GPU_DRIVER")${NC}"
+    echo -e "    GPU Profile : ${CYAN}$([ "$WANT_GNOME" = true ] && [ "$GPU_DRIVER" != "freedreno" ] && echo mali-panvk || echo "$GPU_DRIVER")${NC}"
     echo -e "    Setup Log   : ${GRAY}${LOG_FILE}${NC}"
     echo ""
     echo -e "${YELLOW}============================================================${NC}"
