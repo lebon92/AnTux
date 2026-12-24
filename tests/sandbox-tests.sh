@@ -267,7 +267,7 @@ test_gnome() {
     has "GNOME: the software helper runs as root in its own PRoot" "login ubuntu --user root --shared-tmp -- /usr/libexec/packagekitd" "$(sed "s# --bind [^ ]*##g" "$d/calls")"
     # In the setup: one desktop per install. main() runs for real; the steps only say their name.
     local steps="step_update step_repos step_x11 step_desktop step_gnome_base step_gpu step_audio step_apps step_python step_proot step_launchers step_theme step_shortcuts step_gnome write_gpu_settings"
-    { sed '$d' "$SETUP"; for c in $steps; do echo "$c() { echo \"<$c>\"; }"; done; echo 'clear() { :; }; run_logged() { :; }; show_completion() { :; }; setup_environment() { IS_MEDIATEK=$MTK; }; main'; } | sed "s#/dev/mali0#$d/mali0#g" > "$d/main.sh"
+    { sed '$d' "$SETUP"; for c in $steps; do echo "$c() { echo \"<$c>\"; }"; done; echo 'clear() { :; }; check_architecture() { :; }; run_logged() { :; }; show_completion() { :; }; setup_environment() { IS_MEDIATEK=$MTK; }; main'; } | sed "s#/dev/mali0#$d/mali0#g" > "$d/main.sh"
     run_main() { rm -rf "$d/h2"; mkdir -p "$d/h2"; [ -z "$3" ] || touch "$d/h2/$3"; HOME="$d/h2" PREFIX="$d" TMPDIR="$d/tmp" DESKTOP_ENV="$1" MTK="$2" PATH="$d/bin:$PATH" bash "$d/main.sh" 2>&1 < /dev/null; }
     rm -f "$root/ubuntu/rootfs/usr/local/bin/antux-gnome-session"
     out=$(run_main gnome 1 "" | grep -o '<.*>' | tr -d '\n')
@@ -304,6 +304,7 @@ test_menu_sync() {
     entry quoted 'quoted --pct 50%% "%u" %i'
     entry mpv 'mpv --player-operation-mode=pseudo-gui -- %U'
     echo png > "$root/usr/share/icons/hicolor/48x48/apps/mpv.png"
+    entry htop 'htop --tree %F' 'Terminal=true\n'
     embedded SYNCEOF > "$W/m/sync.sh"
     HOME="$home" PREFIX="$prefix" TMPDIR="$prefix/tmp" bash "$W/m/sync.sh" ubuntu > "$W/m/log" 2>&1 || bad "menu sync exit code"
     wrap="$home/.local/share/proot-wrappers"
@@ -333,6 +334,15 @@ Exec=$wrap/proot-code--action-new-window.sh %F" "$out"
         has "icons, $c: Chromium" "gpu-run chromium --no-sandbox --ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan" "$(starts $c chromium)"
         same "icons, $c: other 3D apps" "gpu-run krita a b" "$(starts $c krita)"; same "icons, $c: other apps" "direct gedit a b" "$(starts $c gedit)"
     done
+    # Ubuntu's Firefox needs the same fix as the other browsers, on Mali only
+    printf '#!/bin/bash\necho "firefox $* ${ZINK_DEBUG:-none}"\n' > "$W/m/firefox"; chmod +x "$W/m/firefox"
+    same "icons: Firefox draws without gaps on Mali" "direct firefox a b norp,sync|direct firefox a b none" "$(starts panvk firefox)|$(starts adreno firefox)"
+    # A program for a terminal gets one: the pretend terminal and the pretend Ubuntu run what they are given
+    has "terminal programs: the menu starts the wrapper" "Terminal=false" "$(cat "$home/.local/share/applications/proot-bridge/proot-htop.desktop")"
+    printf '#!/bin/bash\necho "terminal $1"; shift 2; exec "$@"\n' > "$W/m/xfce4-terminal"; printf '#!/bin/bash\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' > "$prefix/bin/proot-distro"
+    printf '#!/bin/bash\necho "htop [$1] [$2]"\n' > "$W/m/htop"; chmod +x "$W/m/xfce4-terminal" "$W/m/htop"
+    same "terminal programs: started in XFCE's terminal" "terminal --title=htop
+htop [--tree] [/tmp/a b]" "$(PATH="$W/m:$PATH" bash "$wrap/proot-htop.sh" "$prefix/tmp/a b" 2>&1)"
     same "icons, no driver: Blender" "gpu-run blender a b" "$(starts software blender)"; same "icons, no driver: Chromium" "direct chromium --no-sandbox a b" "$(starts software chromium)"
 }
 
@@ -401,6 +411,36 @@ test_setup_parts() {
     HOME="$d/home" PREFIX="$d/usr" bash -c '. "$1"; write_report_tool' _ "$lib"; echo 9.9.9 > "$d/home/.config/antux-version"
     out=$(HOME="$d/home" PREFIX="$d/usr" PATH="$d/bin:$PATH" bash "$d/usr/bin/antux-report" 2>&1)
     has "report: version" "AnTux:        9.9.9" "$out"; has "report: chip" "p:ro.soc.model" "$out"; hasnt "report: no serial number" "SECRET" "$out"; hasnt "report: no folder names" "$d" "$out"
+}
+
+# ---- failed steps, other processors, text size, Asian languages, VLC ----
+test_setup_honesty() {
+    local d="$W/f" lib="$W/f/lib.sh" out rc c; mkdir -p "$d/bin" "$d/home" "$d/usr/bin" "$d/usr/tmp"; sed '$d' "$SETUP" > "$lib"
+    lib() { HOME="$d/home" PREFIX="$d/usr" TMPDIR="$d/usr/tmp" PATH="$d/bin:$PATH" bash -c '. "$1"; shift; clear() { :; }; sleep() { :; }; eval "$1"' _ "$lib" "$1" 2>&1 < /dev/null; }
+    out=$(lib 'show_completion; show_failed_steps; echo "rc=$?"'); has "complete: said so" "INSTALLATION COMPLETE!" "$out"; has "complete: exit code" "rc=0" "$out"
+    printf '#!/bin/bash\ncase "$*" in *badpkg*) exit 100 ;; esac\n' > "$d/bin/apt-get"; chmod +x "$d/bin/apt-get"
+    out=$(lib 'install_pkg_group "Test tools" goodpkg badpkg; install_pkg_group "Fine" goodpkg; show_completion; show_failed_steps; echo "rc=$?"')
+    hasnt "failed package: not called complete" "INSTALLATION COMPLETE!" "$out"; has "failed package: named" "- badpkg (Test tools)" "$out"; hasnt "failed package: only that one" "- goodpkg" "$out"; has "failed package: exit code" "rc=1" "$out"
+    printf '#!/bin/bash\n[ "$1" = install ] && { echo "no internet"; exit 1; }\necho went-on\n' > "$d/bin/proot-distro"; chmod +x "$d/bin/proot-distro"
+    out=$(lib 'step_proot; echo went-on'); rc=$(lib 'step_proot' >/dev/null; echo $?)
+    has "no Ubuntu: the setup stops" "Ubuntu could not be downloaded" "$out"; hasnt "no Ubuntu: nothing goes on" "went-on" "$out"; same "no Ubuntu: exit code" "1" "$rc"
+    for c in "aarch64 went-on" "arm no" "i686 no"; do
+        printf '#!/bin/bash\necho %s\n' "${c% *}" > "$d/bin/dpkg"; chmod +x "$d/bin/dpkg"
+        same "processor ${c% *}" "${c#* }" "$(lib 'check_architecture; echo went-on' | grep -q '^went-on' && echo went-on || echo no)"
+    done; rm "$d/bin/dpkg"
+    size() { printf '#!/bin/bash\ncase "$1" in ro.sf.lcd_density) echo %s ;; persist.sys.locale) echo %s ;; esac\n' "$1" "${2:-en-US}" > "$d/bin/getprop"; chmod +x "$d/bin/getprop"; lib 'setup_environment >/dev/null; echo "$XFCE_DPI $ASIAN_FONT"'; }
+    same "text size on phones" "120 |144 |144 |158 |184 |210 " "$(size 320)|$(size 400)|$(size 420)|$(size 480)|$(size 560)|$(size 700)"
+    same "Asian font: only for these languages" "144 zh|144 ja|144 ko|144 " "$(size 420 zh-Hans-CN)|$(size 420 ja-JP)|$(size 420 ko_KR)|$(size 420 fr-FR)"
+    # VLC: a pretend program in place of the real one
+    printf 'x\0geteuid\0y' > "$d/vlc"; embedded DDFIXEOF | sed "s#/usr/bin/vlc#$d/vlc#g; s#/opt/Citrix#$d/none#g; s#/usr/local/bin#$d/none#g" > "$d/fix.sh"; bash "$d/fix.sh"
+    same "VLC starts as root" "x getppid y 11" "$(tr '\0' ' ' < "$d/vlc") $(wc -c < "$d/vlc" | tr -d ' ')"
+    # typing Chinese or Korean
+    lib 'write_xfce_tool' >/dev/null; printf '#!/bin/bash\necho "$*" >> "%s/apt"\n' "$d" > "$d/bin/apt-get"
+    im() { HOME="$d/home" PREFIX="$d/usr" TMPDIR="$d/usr/tmp" PATH="$d/bin:$PATH" bash "$d/usr/bin/antux-xfce4" input-method "$@" 2>&1; }
+    has "input method: Japanese is not promised" "no Japanese input method" "$(im on ja)"; has "input method: asks for the language" "Say which language" "$(im on)"
+    im on zh >/dev/null; has "input method: Chinese" "fcitx5-chinese-addons" "$(cat "$d/apt")"; has "input method: is chosen" "DefaultIM=pinyin" "$(cat "$d/home/.config/fcitx5/profile")"
+    same "input method: on, then off" "yes no" "$([ -e "$d/home/.config/autostart/antux-input-method.desktop" ] && echo yes) $(im off >/dev/null; [ -e "$d/home/.config/autostart/antux-input-method.desktop" ] || [ -e "$d/home/.local/share/antux-xfce4/input-method" ] || echo no)"
+    out=$(sed -n "/start-x11.sh << LAUNCHEREOF/,/^LAUNCHEREOF/p" "$SETUP"); same "XFCE4 keeps the device awake, and lets go of it" "1 1" "$(grep -c '&& termux-wake-lock ' <<< "$out") $(grep -c '&& termux-wake-unlock ' <<< "$out")"
 }
 
 # ---- ANTUX_MALI_PANVK values ----
@@ -510,6 +550,7 @@ test_mali_panvk
 test_termux_panvk
 test_option_values
 test_setup_parts
+test_setup_honesty
 test_uninstall
 [ "$FAILED" -eq 0 ] && echo "All sandbox tests passed."
 exit "$FAILED"

@@ -31,12 +31,30 @@ The first version with the name **AnTux**, and the new stable version. (2.1.0 wa
 - A workflow that builds GNOME's small libraries again and compares them with those in the setup.
 - [docs/mali-panvk.md](docs/mali-panvk.md): the Mali driver for Ubuntu apps, before in the README.
 
+- XFCE4: an image viewer (Ristretto).
+- XFCE4: `antux-xfce4 input-method on` for typing Chinese or Korean, and a font for Chinese, Japanese and Korean in Ubuntu on devices in one of
+  these languages.
+- XFCE4: `apt install firefox` in Ubuntu installs Mozilla's Firefox instead of a Snap, which can't run.
+
 ### Fixed
+- The setup said "INSTALLATION COMPLETE" even if a part had failed. Now it stops when Ubuntu can't be downloaded, and lists at the end what else is
+  missing.
+- XFCE4: the device could go to sleep under the running desktop.
+- XFCE4: Ubuntu programs made for a terminal, such as htop, didn't open from the menu.
+- XFCE4: VLC from Ubuntu refused to start.
+- XFCE4: text was too small on phones with a very sharp screen.
+- The setup stops on 32-bit devices, where it can't work.
+- Questions about changed configuration files can't stop the repair of interrupted packages.
 - XFCE4: `screen sharp` and the "Tablet" display profile made icons and text larger than the setup does.
 - XFCE4 on phones: a screen that can't do more than 60 or 90 Hz was asked for a higher rate after every change.
 - XFCE4 on Qualcomm Adreno: the setting against black flashes is now in the settings that every program gets.
 - MediaTek devices without a Mali GPU were shown as "ARM Mali".
 - The uninstaller also removes `xfce4-appfinder`, `xclip` and `vulkan-tools` with `--remove-packages`.
+
+
+The list of failed parts and the lock against sleep were first proposed for the original project by theLord-81
+([pull request 80](https://github.com/orailnoor/DroidDesk/pull/80)); the other points come from
+[its open issues](https://github.com/orailnoor/DroidDesk/issues).
 
 ### Prebuilt files
 - Chromium's GPU helper (`gbmheap.so`) is built again, because it contained the old path.

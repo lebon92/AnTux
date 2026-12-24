@@ -101,7 +101,8 @@ bash setup.sh
 ```
 
 It asks for the desktop (**1** XFCE4, **2** GNOME), access to Android's storage and the permission to *display over other apps*.
-Then it finds your GPU, checks its driver on your device, and installs everything. The log is in `~/antux-setup.log`.
+Then it finds your GPU, checks its driver on your device, and installs everything. If a part fails, the setup names it at the end; run
+it again to repair it. The log is in `~/antux-setup.log`.
 
 **3. Change Android's settings**, or Android will close the desktop: [see below](#keep-android-from-closing-it).
 
@@ -136,6 +137,7 @@ Commands and settings have new names: `droiddesk-gnome` is now `antux-gnome`, `D
 | `bash ~/proot-menu-sync.sh` | XFCE4: puts newly installed Ubuntu apps into the menu, marked `[P]` |
 | `bash ~/bin/display-profile.sh --menu` | XFCE4: sizes for the tablet, a monitor or a 4K screen |
 | `termux-panvk status`, `mali-panvk status` | MediaTek: the GPU driver of Termux / of Ubuntu; also `enable`, `disable`, `test` |
+| `antux-xfce4 input-method on zh` or `ko` | XFCE4: typing [Chinese or Korean](docs/xfce4.md#chinese-japanese-and-korean) |
 | `gpu-run <app>` | Starts one app with a chosen driver: `ANTUX_GPU=panvk`, `virgl` or `software` |
 
 **Home-screen shortcuts** (with Termux:Widget): long-press the home screen > Widgets > Termux:Widget. Allow *Appear on top* for

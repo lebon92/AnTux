@@ -56,15 +56,17 @@ chmod +x ~/Downloads/My-App/app
 
 ---
 
+## Firefox, Chromium and Snap packages in Ubuntu
+
+Snap packages can't run in PRoot, and Ubuntu's own `firefox` and `chromium-browser` are only Snaps. The setup blocks Snap and adds
+Mozilla's package source, so `apt install firefox` installs the real Firefox. For Chromium with XFCE4, use Termux's: `pkg install chromium`.
+
+---
+
 ## "VLC is not supposed to be run as root"
 
-VLC includes a hardcoded check that blocks running as `root`. After installing VLC inside Ubuntu PRoot (`apt install vlc`), patch the binary so it runs cleanly:
-
-```bash
-sed -i 's/geteuid/getppid/g' /usr/bin/vlc
-```
-
-*(If a future `apt upgrade` updates `vlc`, re-run the command above.)*
+VLC refuses to start as `root`, the user of XFCE4's Ubuntu. AnTux changes this by itself when you install VLC with `apt`, also after an update.
+If you installed it another way, run `/usr/local/bin/antux-post-install-fix.sh` in Ubuntu.
 
 ---
 

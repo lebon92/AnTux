@@ -30,6 +30,16 @@ its own folder instead of a "keyring", which would ask for a password at the fir
 place a window, `Alt+Tab` change windows, `Alt+F4` close. If `Super` or `Alt+Tab` go to Android instead, turn on Termux:X11's
 accessibility service: Termux:X11's preferences > Keyboard.
 
+## Chinese, Japanese and Korean
+
+If Android is set to one of these languages, the setup installs a font for them in Ubuntu. To type Chinese or Korean:
+
+```bash
+antux-xfce4 input-method on zh    # or ko; then restart XFCE4 and switch with Ctrl+Space
+```
+
+This uses fcitx5 from Termux. Termux has no Japanese input method for it yet. GNOME has its own input settings, which we have not tested.
+
 ## Settings that matter on a Mali GPU
 
 - **Compositor off** (Settings > Window Manager Tweaks). With it, moving windows needs about a third more CPU, browsers are a

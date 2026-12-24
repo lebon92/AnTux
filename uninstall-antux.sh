@@ -256,6 +256,7 @@ rm -rf \
     "$HOME/.config/autostart/xfce4-power-manager.desktop" \
     "$TERMUX_PREFIX/bin/antux-xfce4" \
     "$TERMUX_PREFIX/bin/antux-report" \
+    "$HOME/.config/autostart/antux-input-method.desktop" \
     "$TERMUX_PREFIX/etc/chromium/antux-xfce4.conf" \
     "$HOME/.config/fontconfig/conf.d/60-antux-monospace.conf" \
     2>/dev/null || true
@@ -341,7 +342,7 @@ echo -e "${CYAN}[4/4] Termux desktop & GUI packages...${NC}"
 if [ "$REMOVE_PACKAGES" = "yes" ]; then
     if command -v dpkg-query >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
         PKGS_TO_REMOVE=$(dpkg-query -W -f='${Status}\t${Package}\n' \
-            xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter xfce4-appfinder thunar mousepad \
+            xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter xfce4-appfinder thunar mousepad ristretto \
             termux-x11-nightly xclip virglrenderer-android angle-android mesa-demos vulkan-tools \
             firefox code-oss anland proot-distro proot 2>/dev/null \
             | awk -F'\t' '$1 ~ /installed$/ {print $2}')

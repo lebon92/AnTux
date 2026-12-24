@@ -37,6 +37,7 @@ APT_RECOMMENDS=true  # false: leave out optional extras such as the compilers th
 SETUP_USERNAME="root"
 PROOT_DISTRO="ubuntu"
 PROOT_LABEL="Ubuntu"
+ASIAN_FONT=""  # zh, ja or ko: the device's language needs a font that Ubuntu doesn't have
 
 TERMUX_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 TERMUX_TMP="${TMPDIR:-${TERMUX_PREFIX}/tmp}"
@@ -152,6 +153,29 @@ init_setup_log() {
     } > "$LOG_FILE"
 }
 
+# ============== FAILED STEPS ==============
+FAILED_STEPS=()
+note_failed() { FAILED_STEPS+=("$1"); }
+
+# Without this, nothing after it can work
+stop_setup() {
+    echo ""
+    echo -e "  ${RED}[!] The setup stops here: $1${NC}"
+    echo "      Check the internet connection and the free space, then run it again: bash setup.sh"
+    echo "      What is already installed is kept. Details: ${LOG_FILE}"
+    exit 1
+}
+
+show_failed_steps() {
+    [ "${#FAILED_STEPS[@]}" -gt 0 ] || return 0
+    echo -e "${RED}[!] ${#FAILED_STEPS[@]} part(s) could not be installed:${NC}"
+    printf '      - %s\n' "${FAILED_STEPS[@]}"
+    echo "    Run the setup again to repair this. What is already installed is kept: bash setup.sh"
+    echo -e "    Details: ${GRAY}${LOG_FILE}${NC}"
+    echo ""
+    return 1
+}
+
 # ============== PROGRESS & LOGGING FUNCTIONS ==============
 update_progress() {
     CURRENT_STEP=$((CURRENT_STEP + 1))
@@ -256,7 +280,7 @@ configure_fast_mirrors() {
 }
 
 repair_dpkg_state() {
-    DEBIAN_FRONTEND=noninteractive dpkg --configure -a >> "$LOG_FILE" 2>&1 || true
+    DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold --configure -a >> "$LOG_FILE" 2>&1 || true
     apt_noninteractive -f install -y >> "$LOG_FILE" 2>&1 || true
 }
 
@@ -275,7 +299,7 @@ install_pkg() {
         rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "--- First attempt failed (rc=$rc); repairing dpkg and refreshing apt ---" >> "$step_log"
-            DEBIAN_FRONTEND=noninteractive dpkg --configure -a >> "$step_log" 2>&1 || true
+            DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold --configure -a >> "$step_log" 2>&1 || true
             apt_noninteractive -f install -y >> "$step_log" 2>&1 || true
             apt_noninteractive update -y >> "$step_log" 2>&1 || true
             apt_noninteractive install -y $pkg >> "$step_log" 2>&1
@@ -303,7 +327,7 @@ install_pkg_group() {
     echo -e "  ${YELLOW}[!] Batch install failed for '${label}' — retrying packages individually...${NC}"
     local p failed=0
     for p in "$@"; do
-        install_pkg "$p" "$p" || failed=1
+        install_pkg "$p" "$p" || { failed=1; note_failed "$p (${label})"; }
     done
     return "$failed"
 }
@@ -324,6 +348,15 @@ BANNER
     echo -e "  ${WHITE}AnTux ${ANTUX_VERSION}${NC} (${CYAN}$(version_channel "$ANTUX_VERSION")${NC})"
     echo -e "  ${GRAY}Full installation log: ${LOG_FILE}${NC}"
     echo ""
+}
+
+# ============== DEVICE CHECK ==============
+check_architecture() {
+    local arch; arch=$(dpkg --print-architecture 2>/dev/null) || return 0
+    [ "$arch" != aarch64 ] || return 0
+    echo -e "  ${RED}[!] AnTux needs a 64-bit ARM device and Termux for it (aarch64). This Termux is made for: ${arch}.${NC}"
+    echo "      Nothing was installed."
+    exit 1
 }
 
 # ============== VERSION CHECK ==============
@@ -580,7 +613,9 @@ setup_environment() {
         UI_PROFILE="phone"
         if [ -z "$XFCE_DPI" ]; then
             if [ "${lcd_density:-0}" -ge 400 ] 2>/dev/null; then
-                XFCE_DPI="144"
+                XFCE_DPI=$((lcd_density * 33 / 100))  # 144 up to a density of 438, then more: 184 at 560, at most 210
+                [ "$XFCE_DPI" -ge 144 ] || XFCE_DPI=144
+                [ "$XFCE_DPI" -le 210 ] || XFCE_DPI=210
             else
                 XFCE_DPI="120"
             fi
@@ -602,6 +637,7 @@ setup_environment() {
     android_locale=$(getprop persist.sys.locale 2>/dev/null || true)
     [ -z "$android_locale" ] && android_locale=$(getprop ro.product.locale 2>/dev/null || true)
     [ -z "$android_locale" ] && android_locale=$(getprop persist.sys.language 2>/dev/null || true)
+    case "${android_locale,,}" in zh*|ja*|ko*) ASIAN_FONT="${android_locale%%[-_]*}" ;; esac
     if [ -z "$XKB_LAYOUT" ]; then
         case "${android_locale,,}" in
             fr-be*|fr_be*|nl-be*|nl_be*) XKB_LAYOUT="be" ;;
@@ -683,8 +719,8 @@ step_update() {
         fi
     fi
 
-    run_logged "Updating package lists..." apt_noninteractive update -y
-    run_logged "Upgrading installed packages..." apt_noninteractive upgrade -y
+    run_logged "Updating package lists..." apt_noninteractive update -y || true  # each package refreshes them again if it has to
+    run_logged "Upgrading installed packages..." apt_noninteractive upgrade -y || note_failed "Updates of Termux's packages"
 }
 
 # ============== STEP 2: REPOSITORIES ==============
@@ -722,9 +758,9 @@ install_mesa() {
     # Trailing '-' tells apt to atomically replace the conflicting loader if already installed.
     if [ "$GPU_DRIVER" = "freedreno" ] || \
        { [ -e "$TERMUX_PANVK_DIR/enabled" ] && [ "$ANTUX_TERMUX_PANVK" != "0" ]; }; then
-        install_pkg "libc++ mesa vulkan-loader-generic vulkan-loader-android-" "Official Mesa, libc++ & Generic Vulkan Loader"
+        install_pkg "libc++ mesa vulkan-loader-generic vulkan-loader-android-" "Official Mesa, libc++ & Generic Vulkan Loader" || note_failed "Mesa, the graphics library"
     else
-        install_pkg "libc++ mesa vulkan-loader-android mesa-vulkan-icd-virtio vulkan-loader-generic-" "Official Mesa, libc++ & Android Vulkan Loader"
+        install_pkg "libc++ mesa vulkan-loader-android mesa-vulkan-icd-virtio vulkan-loader-generic-" "Official Mesa, libc++ & Android Vulkan Loader" || note_failed "Mesa, the graphics library"
     fi
 }
 
@@ -737,7 +773,7 @@ step_desktop() {
     install_mesa
     install_pkg_group "XFCE4 Desktop & Core Apps" \
         xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd \
-        xfce4-screenshooter xfce4-appfinder thunar mousepad
+        xfce4-screenshooter xfce4-appfinder thunar mousepad ristretto
 }
 
 # ============== STEP 5: GPU DRIVERS ==============
@@ -764,7 +800,7 @@ step_gpu() {
         install_pkg_group "Mesa Demos & Turnip Adreno Vulkan Driver" \
             mesa-demos mesa-vulkan-icd-freedreno
     else
-        install_pkg "mesa-demos" "Mesa Demos (glxinfo / glxgears)"
+        install_pkg "mesa-demos" "Mesa Demos (glxinfo / glxgears)" || note_failed "mesa-demos (test programs)"
     fi
 }
 
@@ -1129,7 +1165,7 @@ step_audio() {
     update_progress
     echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Installing Audio...${NC}"
     echo ""
-    install_pkg "pulseaudio" "PulseAudio"
+    install_pkg "pulseaudio" "PulseAudio" || note_failed "PulseAudio (sound)"
 }
 
 # ============== STEP 7: APPS ==============
@@ -1172,7 +1208,10 @@ step_proot() {
         echo -e "  ${GREEN}[+] ${PROOT_LABEL} rootfs already installed at ${pd_root}${NC}"
     else
         run_logged "Downloading & extracting ${PROOT_LABEL} rootfs (may take a while)..." \
-            proot-distro install ubuntu:26.04 --name "$PROOT_DISTRO"
+            proot-distro install ubuntu:26.04 --name "$PROOT_DISTRO" || true
+        [ -d "${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs/etc" ] || \
+            [ -d "${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}/etc" ] || \
+            stop_setup "${PROOT_LABEL} could not be downloaded."
     fi
 
     # Bootstrap Ubuntu inside PRoot (Ubuntu 24.04/26.04 compatible packages)
@@ -1182,9 +1221,11 @@ step_proot() {
     cat > "$bootstrap_host" << 'BOOTEOF'
 #!/bin/bash
 set -e
-SKIP_PROOT_UPGRADE="${1:-0}"
+SKIP_PROOT_UPGRADE="${1:-0}" GNOME="${2:-false}" ASIAN_FONT="${3:-}"
 export DEBIAN_FRONTEND=noninteractive
-mkdir -p /etc/apt/apt.conf.d
+mkdir -p /etc/apt/apt.conf.d /etc/apt/preferences.d /etc/apt/keyrings
+# Snap packages can't run in PRoot, and a half-installed snapd blocks apt (the same file as in GNOME's part)
+printf 'Package: snapd\nPin: release *\nPin-Priority: -1\n' > /etc/apt/preferences.d/no-snapd
 echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-disable-sandbox
 echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99-force-ipv4
 APT_OPTS=(
@@ -1203,11 +1244,26 @@ apt-get "${APT_OPTS[@]}" install -y --no-install-recommends \
     mesa-utils libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libgles2 libvulkan1 mesa-vulkan-drivers \
     dbus-x11 x11-xserver-utils \
     sudo curl wget git htop nano unzip
+# Ubuntu's own "firefox" is only a Snap. Mozilla's real package takes its place; GNOME's part adds the same source itself.
+mozilla_source() {
+    local key=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3 ring=/etc/apt/keyrings/packages.mozilla.org.asc
+    apt-get "${APT_OPTS[@]}" install -y --no-install-recommends gpg &&
+        curl -4 -fsSL --retry 3 --max-time 60 https://packages.mozilla.org/apt/repo-signing-key.gpg -o "$ring.new" &&
+        GNUPGHOME=$(mktemp -d) gpg --show-keys --with-colons "$ring.new" | grep -q ":$key:" && mv -f "$ring.new" "$ring" || return 1
+    printf 'Package: *\nPin: origin packages.mozilla.org\nPin-Priority: 1000\n' > /etc/apt/preferences.d/mozilla
+    echo "deb [signed-by=$ring] https://packages.mozilla.org/apt mozilla main" > /etc/apt/sources.list.d/mozilla.list
+    apt-get "${APT_OPTS[@]}" update -y
+}
+[ "$GNOME" = true ] || mozilla_source || echo "Mozilla's package source was not added: 'apt install firefox' doesn't work in Ubuntu"
+rm -f /etc/apt/keyrings/packages.mozilla.org.asc.new
+# Chinese, Japanese and Korean characters, for devices in one of these languages (90 MB)
+[ -z "$ASIAN_FONT" ] || apt-get "${APT_OPTS[@]}" install -y --no-install-recommends fonts-noto-cjk
 apt-get clean
 BOOTEOF
     chmod +x "$bootstrap_host"
     run_logged "Updating, upgrading & bootstrapping ${PROOT_LABEL} packages..." \
-        proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$bootstrap_guest" "${ANTUX_SKIP_PROOT_UPGRADE:-0}"
+        proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$bootstrap_guest" "${ANTUX_SKIP_PROOT_UPGRADE:-0}" "$WANT_GNOME" "$ASIAN_FONT" || \
+        note_failed "${PROOT_LABEL}'s basic packages"
     rm -f "$bootstrap_host"
 
     # Configure user, prompt, and PRoot gpu-run helper
@@ -1937,6 +1993,11 @@ cat > /usr/local/bin/antux-post-install-fix.sh << 'DDFIXEOF'
 # Triggered by /etc/dpkg/dpkg.cfg.d/99-antux-app-fixes on apt/dpkg operations.
 # Exits immediately (<1ms) if none of the handled apps are installed.
 
+# ---- VLC refuses to run as root, which is the user of XFCE4's Ubuntu: let it look at another number ----
+if [ -f /usr/bin/vlc ] && grep -q geteuid /usr/bin/vlc; then
+    LC_ALL=C sed -i 's/geteuid/getppid/g' /usr/bin/vlc
+fi
+
 # ---- Citrix Workspace app for Linux (icaclient) ----
 if [ ! -x /opt/Citrix/ICAClient/wfica ]; then
     if [ -f /usr/local/bin/citrix-selfservice ] || [ -f /usr/local/bin/citrix-wfica ]; then
@@ -2103,7 +2164,8 @@ echo 'post-invoke=if [ -x /usr/local/bin/antux-post-install-fix.sh ]; then /usr/
 CFGEOF
     chmod +x "$usercfg_host"
     run_logged "Configuring ${PROOT_LABEL} user & Mali gpu-run helper..." \
-        proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$usercfg_guest" "$SETUP_USERNAME"
+        proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$usercfg_guest" "$SETUP_USERNAME" || \
+        note_failed "${PROOT_LABEL}'s settings and GPU commands"
     rm -f "$usercfg_host"
 
     # mali-panvk GPU driver for Ubuntu apps (never fatal for the setup):
@@ -2414,6 +2476,7 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 export NO_AT_BRIDGE=1
 export GTK_A11Y=none
 export MESA_NO_ERROR=1
+[ ! -e /data/data/com.termux/files/home/.local/share/antux-xfce4/input-method ] || export XMODIFIERS=@im=fcitx GTK_IM_MODULE=xim QT_IM_MODULE=xim
 ${launch_cmd}
 PROOTCMD
 EXIT_CODE=\$?
@@ -2431,6 +2494,30 @@ if [ "\$EXIT_CODE" -ne 0 ]; then
 fi
 WRAPERR
     chmod +x "$target"
+}
+
+# A program made for a terminal, such as htop: opens XFCE's terminal with it
+write_terminal_wrapper() { # file, title, command
+    cat > "$1" << TERMHEAD
+#!/data/data/com.termux/files/usr/bin/bash
+TERMUX_PREFIX="${TERMUX_PREFIX}"
+COMMAND=\$(cat << 'PROOTCMD'
+export DISPLAY=:0 PULSE_SERVER=127.0.0.1 LANG="\${LANG:-C.UTF-8}"
+$3
+rc=\$?
+[ "\$rc" = 0 ] || { echo; read -r -p "It ended with an error (\$rc). Press Enter"; }
+PROOTCMD
+)
+MAPPED_ARGS=()
+for _arg in "\$@"; do
+    case "\$_arg" in
+        "\${TERMUX_PREFIX}/tmp/"*) MAPPED_ARGS+=("/tmp/\${_arg#"\${TERMUX_PREFIX}/tmp/"}") ;;
+        *) MAPPED_ARGS+=("\$_arg") ;;
+    esac
+done
+exec xfce4-terminal --title="$2" -x "${PROOT_BIN}" login "${PROOT_DISTRO}" --shared-tmp -- /bin/bash -c "\$COMMAND" _ "\${MAPPED_ARGS[@]}"
+TERMHEAD
+    chmod +x "$1"
 }
 
 # Work out how Ubuntu should start one Exec line of an app: sets PROOT_LAUNCH_CMD and USE_CITRIX_BINDS.
@@ -2468,6 +2555,9 @@ build_launch_cmd() {
 
     if [ "$USE_CITRIX_BINDS" = "true" ]; then
         PROOT_LAUNCH_CMD="unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE VTEST_SOCKET_NAME ANTUX_GPU_ACTIVE; export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD \"\$@\""
+    elif [ "${program##*/}" = "firefox" ]; then
+        # As in the rest of XFCE4 and in GNOME: without this, Firefox misses text and buttons on the Mali GPU
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; [ \"\${ANTUX_GPU_ACTIVE:-}\" != \"panvk\" ] || export ZINK_DEBUG=\"\${ZINK_DEBUG:-norp,sync}\"; dbus-run-session $APP_CMD \"\$@\""
     elif [ "$IS_CHROMIUM_ELECTRON" = "true" ]; then
         # With a GPU driver for Ubuntu (Mali or Adreno), pass ANGLE/Vulkan flags so Chromium/VS Code/Electron use the GPU instead of the CPU
         PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; if [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"panvk\" ] || [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"adreno\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan --disable-gpu-sandbox \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
@@ -2512,16 +2602,20 @@ for desktop_file in "$PROOT_APPS"/*.desktop; do
 
     cp "$desktop_file" "$output"
 
+    IN_TERMINAL=$(awk '/^\[/ { main = ($0 == "[Desktop Entry]") } main && /^Terminal=true/ { print "yes"; exit }' "$desktop_file")
+
     # The app itself, then each of its right-click actions ([Desktop Action ...]) with its own command
     build_launch_cmd "$appname" "$ORIGINAL_EXEC"
-    write_proot_wrapper "$wrapper" "$appname" "${appname} error" "$USE_CITRIX_BINDS" "bash" "$PROOT_LAUNCH_CMD"
+    if [ "$IN_TERMINAL" = yes ]; then write_terminal_wrapper "$wrapper" "$appname" "$(strip_field_codes "$ORIGINAL_EXEC") \"\$@\""
+    else write_proot_wrapper "$wrapper" "$appname" "${appname} error" "$USE_CITRIX_BINDS" "bash" "$PROOT_LAUNCH_CMD"; fi
     EXEC_MAP="main	${wrapper}$(exec_file_arg "$ORIGINAL_EXEC")"
     rm -f "$WRAPPER_DIR/proot-${appname}"--action-*.sh
     while IFS=$'\t' read -r action action_exec; do
         [ -n "$action" ] && [ -n "$action_exec" ] || continue
         action_wrapper="$WRAPPER_DIR/proot-${appname}--action-${action//[!A-Za-z0-9_-]/_}.sh"
         build_launch_cmd "$appname" "$action_exec"
-        write_proot_wrapper "$action_wrapper" "$appname" "${appname} error" "$USE_CITRIX_BINDS" "bash" "$PROOT_LAUNCH_CMD"
+        if [ "$IN_TERMINAL" = yes ]; then write_terminal_wrapper "$action_wrapper" "$appname" "$(strip_field_codes "$action_exec") \"\$@\""
+        else write_proot_wrapper "$action_wrapper" "$appname" "${appname} error" "$USE_CITRIX_BINDS" "bash" "$PROOT_LAUNCH_CMD"; fi
         EXEC_MAP="$EXEC_MAP
 $action	${action_wrapper}$(exec_file_arg "$action_exec")"
     done < <(awk '
@@ -2546,6 +2640,7 @@ $action	${action_wrapper}$(exec_file_arg "$action_exec")"
         -e "s|^Icon=/usr/|Icon=${PROOT_ROOTFS}/usr/|" \
         -e "s|^Icon=/opt/|Icon=${PROOT_ROOTFS}/opt/|" \
         -e '/^NoDisplay=/d' -e '/^Hidden=/d' \
+        -e 's|^Terminal=true|Terminal=false|' \
         "$output"
     sed -i '0,/^\[Desktop Entry\]/{s|^\[Desktop Entry\]|[Desktop Entry]\nNoDisplay=false|}' "$output"
 
@@ -3543,7 +3638,7 @@ do_install() {
     local free; free=$(df -Pk "$PREFIX" 2>/dev/null | awk 'NR==2 {print int($4 / 1024)}')
     [ "${free:-9999}" -ge 4000 ] || die "GNOME needs 4 GB of free space during the installation. Free now: $free MB."
     echo "[*] Anland daemon for Termux..."
-    apt-get install -y -q anland > "$ILOG" 2>&1 || die "Could not install the 'anland' package (TUR repository)."
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold anland > "$ILOG" 2>&1 </dev/null || die "Could not install the 'anland' package (TUR repository)."
     grep -q '^VERSION_ID="26.04"' "$ROOT/etc/os-release" 2>/dev/null || die "GNOME needs Ubuntu 26.04 in the '$NAME' container."
     local w="$TMP/antux-gnome-setup"; rm -rf "$w"; mkdir -p "$w"
     echo "[*] Anland's window manager for GNOME..."
@@ -4162,6 +4257,25 @@ case "${1:-status}" in
             *)      die "Use: antux-xfce4 screen sharp|smooth" ;;
         esac
         echo "[+] The tablet's screen is set to '$2'. Open programs take the new text size when they start again." ;;
+    input-method)  # typing Chinese or Korean, with fcitx5 from Termux
+        auto="$HOME/.config/autostart/antux-input-method.desktop"
+        case "${2:-}" in
+            on)  lang="${3:-$(getprop persist.sys.locale 2>/dev/null)}"
+                 case "$lang" in
+                     zh*) engine=pinyin; packages="fcitx5-chinese-addons" ;;
+                     ko*) engine=hangul; packages="fcitx5-hangul" ;;
+                     ja*) die "Termux has no Japanese input method yet." ;;
+                     *)   die "Say which language: antux-xfce4 input-method on zh   (Chinese; ko: Korean)" ;;
+                 esac
+                 # shellcheck disable=SC2086
+                 DEBIAN_FRONTEND=noninteractive apt-get install -y fcitx5 fcitx5-gtk3 $packages </dev/null || die "The packages could not be installed."
+                 mkdir -p "$LIB" "${auto%/*}" "$HOME/.config/fcitx5"; touch "$LIB/input-method"
+                 [ -s "$HOME/.config/fcitx5/profile" ] || printf '[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=%s\n\n[Groups/0/Items/0]\nName=keyboard-us\nLayout=\n\n[Groups/0/Items/1]\nName=%s\nLayout=\n\n[GroupOrder]\n0=Default\n' "$engine" "$engine" > "$HOME/.config/fcitx5/profile"
+                 printf '[Desktop Entry]\nType=Application\nName=Input method\nExec=fcitx5\n' > "$auto"
+                 echo "[+] Restart XFCE4, then switch with Ctrl+Space. To restart now: antux-xfce4 restart" ;;
+            off) rm -f "$LIB/input-method" "$auto"; echo "[+] The input method doesn't start any more. Its packages stay: pkg uninstall fcitx5" ;;
+            *)   die "Use: antux-xfce4 input-method on|off [zh|ko]" ;;
+        esac ;;
     full-screen)  # without Android's bar and Termux:X11's extra keys, for a real keyboard
         case "${2:-}" in
             on)  x11_set fullscreen:true showAdditionalKbd:false ;;
@@ -4170,7 +4284,7 @@ case "${1:-status}" in
         esac
         echo "[+] Full screen is $2." ;;
     *)
-        echo "Usage: antux-xfce4 start|stop|restart|status|doctor [--report]|sound|fast-cores on/off/now|screen sharp/smooth|full-screen on/off"
+        echo "Usage: antux-xfce4 start|stop|restart|status|doctor [--report]|sound|fast-cores on/off/now|screen sharp/smooth|full-screen on/off|input-method on/off"
         [ "${1:-}" = "--help" ] || exit 1 ;;
 esac
 DDXFCE
@@ -4330,6 +4444,8 @@ if pgrep -x gnome-shell >/dev/null 2>&1; then
     echo "[!] GNOME is running. Stop it first: antux-gnome stop"
     exit 1
 fi
+# Keeps Android from putting the device to sleep under the desktop; released when the desktop ends
+command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock >/dev/null 2>&1
 echo "=============================================="
 echo "  [*] Starting ${DE_NAME} via Termux-X11..."
 echo "      GPU profile: \${GPU_DRIVER}"
@@ -4361,6 +4477,8 @@ export LOGNAME="${SETUP_USERNAME}"
 export HOSTNAME="android-linux"
 export HOST="android-linux"
 export XDG_RUNTIME_DIR="\$TERMUX_TMP"
+# After 'antux-xfce4 input-method on'
+[ ! -e "\$HOME/.local/share/antux-xfce4/input-method" ] || export GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
 
 # Clean up stale sessions & sockets
 # (patterns match the program at the start of a command line, not any command that mentions it)
@@ -4869,6 +4987,7 @@ rm -rf \
     "$HOME/.config/autostart/xfce4-power-manager.desktop" \
     "$TERMUX_PREFIX/bin/antux-xfce4" \
     "$TERMUX_PREFIX/bin/antux-report" \
+    "$HOME/.config/autostart/antux-input-method.desktop" \
     "$TERMUX_PREFIX/etc/chromium/antux-xfce4.conf" \
     "$HOME/.config/fontconfig/conf.d/60-antux-monospace.conf" \
     2>/dev/null || true
@@ -4954,7 +5073,7 @@ echo -e "${CYAN}[4/4] Termux desktop & GUI packages...${NC}"
 if [ "$REMOVE_PACKAGES" = "yes" ]; then
     if command -v dpkg-query >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
         PKGS_TO_REMOVE=$(dpkg-query -W -f='${Status}\t${Package}\n' \
-            xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter xfce4-appfinder thunar mousepad \
+            xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter xfce4-appfinder thunar mousepad ristretto \
             termux-x11-nightly xclip virglrenderer-android angle-android mesa-demos vulkan-tools \
             firefox code-oss anland proot-distro proot 2>/dev/null \
             | awk -F'\t' '$1 ~ /installed$/ {print $2}')
@@ -5755,6 +5874,9 @@ EOF
 # ============== COMPLETION ==============
 show_completion() {
     echo ""
+    if [ "${#FAILED_STEPS[@]}" -gt 0 ]; then
+        echo -e "${YELLOW}[!] THE INSTALLATION IS NOT COMPLETE. ${DE_NAME} may still start; see the list at the end.${NC}"
+    else
     echo -e "${GREEN}"
     cat << 'COMPLETE'
     ╔══════════════════════════════════════════╗
@@ -5764,6 +5886,7 @@ COMPLETE
     echo -e "${NC}"
 
     echo -e "${WHITE}[*] ${DE_NAME} desktop is ready for ${DEVICE_BRAND} ${DEVICE_MODEL}.${NC}"
+    fi
     echo -e "    GPU Profile : ${CYAN}$([ "$WANT_GNOME" = true ] && [ "$GPU_DRIVER" != "freedreno" ] && echo mali-panvk || echo "$GPU_DRIVER")${NC}"
     echo -e "    Setup Log   : ${GRAY}${LOG_FILE}${NC}"
     echo ""
@@ -5819,6 +5942,11 @@ COMPLETE
     echo -e "     ${WHITE}bash ~/stop-linux.sh${NC}"
     echo -e "     ${GRAY}Check of GPU, sound and speed: antux-xfce4 doctor${NC}"
     echo ""
+    case "$ASIAN_FONT" in zh|ko)
+        echo -e "  ${GREEN}   Type Chinese or Korean:${NC}"
+        echo -e "     ${WHITE}antux-xfce4 input-method on${NC}"
+        echo "" ;;
+    esac
     echo -e "  ${GREEN}6. Uninstall AnTux later:${NC}"
     echo -e "     ${WHITE}bash ~/uninstall-antux.sh${NC}"
     echo ""
@@ -5855,6 +5983,7 @@ main() {
 
     init_setup_log
     show_banner
+    check_architecture
     check_old_install
     check_installed_version
     select_desktop
@@ -5898,6 +6027,7 @@ main() {
 
     mkdir -p "${VERSION_FILE%/*}" && echo "$ANTUX_VERSION" > "$VERSION_FILE"
     show_completion
+    show_failed_steps
 }
 
 main "$@"
