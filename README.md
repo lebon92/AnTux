@@ -11,7 +11,8 @@ This fork enhances upstream [DroidDesk](https://github.com/orailnoor/DroidDesk) 
 | | Version | For |
 |---|---|---|
 | **Stable** | `1.3.1-lebon92.9` | Everyday use. Best choice if you are not sure. |
-| **Alpha** | `2.0.0-alpha.3` | Testing what comes next, on XFCE4. On MediaTek devices the whole desktop runs on the Mali GPU. It can have bugs. |
+| **Beta** | `2.0.0-beta.1` | The next stable version, on XFCE4. On MediaTek devices the whole desktop runs on the Mali GPU. It can still have bugs. |
+| **Alpha** | `2.1.0-alpha.4` | Trying Ubuntu's GNOME desktop instead of XFCE4, on MediaTek devices. Expect bugs. [Details](https://github.com/lebon92/DroidDesk/blob/v2.1.0-alpha.4/docs/gnome.md). |
 
 **Stable**, in Termux:
 
@@ -20,16 +21,23 @@ curl -sL https://github.com/lebon92/DroidDesk/releases/latest/download/termux-li
 bash setup.sh
 ```
 
-**Alpha**, in Termux:
+**Beta**, in Termux:
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.0.0-alpha.3/termux-linux-setup.sh -o setup.sh
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.0.0-beta.1/termux-linux-setup.sh -o setup.sh
 bash setup.sh
 ```
 
-To update, use the command of the version you have. On MediaTek devices, running Stable over an Alpha turns the CPU desktop back on. New here? Follow the [installation steps](#installation) first.
+**Alpha**, in Termux (choose 2 for GNOME):
 
-Versions go from `2.0.0-alpha.N` to `2.0.0-beta.N`, then to the stable `2.0.0`.
+```bash
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.4/termux-linux-setup.sh -o setup.sh
+bash setup.sh
+```
+
+To update, use the command of the version you have. On MediaTek devices, running Stable over a Beta turns the CPU desktop back on. New here? Follow the [installation steps](#installation) first.
+
+Each version goes from alpha to beta to stable, for example `2.0.0-beta.1`, then `2.0.0`.
 
 ---
 
