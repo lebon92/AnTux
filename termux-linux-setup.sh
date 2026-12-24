@@ -26,7 +26,7 @@ set -o pipefail
 
 # ============== CONFIGURATION ==============
 # Release tag without the "v": X.Y.Z-alpha.N, then X.Y.Z-beta.N, then X.Y.Z (stable)
-DROIDDESK_VERSION="2.1.0-alpha.5"
+DROIDDESK_VERSION="2.1.0-alpha.6"
 VERSION_FILE="$HOME/.config/droiddesk-version"
 TOTAL_STEPS=12
 CURRENT_STEP=0

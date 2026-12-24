@@ -12,7 +12,7 @@ This fork enhances upstream [DroidDesk](https://github.com/orailnoor/DroidDesk) 
 |---|---|---|
 | **Stable** | `1.3.1-lebon92.9` | Everyday use. Best choice if you are not sure. |
 | **Beta** | `2.0.0-beta.1` | The next stable version, on XFCE4. On MediaTek devices the whole desktop runs on the Mali GPU. It can still have bugs. |
-| **Alpha** | `2.1.0-alpha.5` | Trying Ubuntu's GNOME desktop instead of XFCE4, on MediaTek devices. Expect bugs. See [docs/gnome.md](docs/gnome.md). |
+| **Alpha** | `2.1.0-alpha.6` | Trying Ubuntu's GNOME desktop instead of XFCE4, on MediaTek (Mali) and Snapdragon (Adreno) devices. Expect bugs. See [docs/gnome.md](docs/gnome.md). |
 
 **Stable**, in Termux:
 
@@ -31,7 +31,7 @@ bash setup.sh
 **Alpha**, in Termux (choose 2 for GNOME):
 
 ```bash
-curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.5/termux-linux-setup.sh -o setup.sh
+curl -sL https://github.com/lebon92/DroidDesk/releases/download/v2.1.0-alpha.6/termux-linux-setup.sh -o setup.sh
 bash setup.sh
 ```
 
@@ -49,9 +49,9 @@ Versions go from `2.0.0-alpha.N` to `2.0.0-beta.N`, then to the stable `2.0.0`.
 | **Install apps with** | `pkg install` in Termux, or `apt install` in Ubuntu | `sudo apt install` in Ubuntu Terminal |
 | **Best for** | Speed and low memory use | A complete Ubuntu desktop |
 
-- **XFCE4:** apps from Termux should be the fastest, because they run without PRoot. XFCE4 itself is so light that apps with a window from Ubuntu's `apt` run well too, and they appear in the same menu. On Snapdragon devices, Ubuntu apps draw on the CPU.
+- **XFCE4:** apps from Termux should be the fastest, because they run without PRoot. XFCE4 itself is so light that apps with a window from Ubuntu's `apt` run well too, and they appear in the same menu. With XFCE4 on Snapdragon devices, Ubuntu apps draw on the CPU.
 - **GNOME:** this is a full Ubuntu desktop, so all its apps come from `apt`. Apps installed in Termux don't appear in its app list. GNOME 50 needs Wayland, and the version that can show its picture on Android is made for Ubuntu, so it can't run directly in Termux.
-- **PRoot** lets Ubuntu run without root. It costs some CPU time, but on MediaTek devices with a supported Mali GPU, Ubuntu apps still use the GPU directly.
+- **PRoot** lets Ubuntu run without root. It costs some CPU time, but on MediaTek devices with a supported Mali GPU, Ubuntu apps still use the GPU directly. With GNOME, they also do on Snapdragon devices with an Adreno GPU.
 
 ---
 
@@ -60,7 +60,7 @@ Versions go from `2.0.0-alpha.N` to `2.0.0-beta.N`, then to the stable `2.0.0`.
 | Device | Form Factor | SoC / GPU | GPU Pipeline | UI Profile |
 |---|---|---|---|---|
 | **Samsung Galaxy Tab S11 Ultra** | 14.6" HiDPI Tablet | MediaTek Dimensity 9400+ / ARM Immortalis-G925 MC12 | Termux desktop: **`mali-panvk` + Zink** · Ubuntu PRoot: **`mali-panvk` Vulkan 1.4 + Zink OpenGL 4.6 + OpenCL 3.0** *(auto-enabled)* | Large Tablet (`144 DPI`, `76 px` bar) |
-| **Samsung Galaxy Z Fold 7** | Foldable Smartphone | Qualcomm Snapdragon 8 Elite / Adreno 830 | Termux: Mesa + Turnip / Zink · Ubuntu PRoot: software rendering | Phone / Compact (`44 px` bar) |
+| **Samsung Galaxy Z Fold 7** | Foldable Smartphone | Qualcomm Snapdragon 8 Elite / Adreno 830 | Termux: Mesa + Turnip / Zink · Ubuntu PRoot: software rendering; with GNOME (alpha) Freedreno + Turnip | Phone / Compact (`44 px` bar) |
 
 Works on any **ARM64 Android** phone or tablet (including other MediaTek Dimensity / Exynos Mali devices such as the Galaxy Tab S10 Ultra, and Qualcomm Snapdragon / Adreno devices).
 
