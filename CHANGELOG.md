@@ -12,9 +12,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - GNOME runs on **Qualcomm Adreno** too (tested on Adreno 830). The setup downloads [Mesa for Android containers](https://github.com/lfdevs/mesa-for-android-container), checks it, and stops if it doesn't answer on the GPU: Freedreno draws OpenGL and Turnip draws Vulkan, without Zink. Ubuntu's own packages stay as they are. Devices with a Mali GPU get none of it.
 - GNOME: the screens of phones and foldables have fitting scales, and GNOME follows folding and unfolding.
 - GNOME on Adreno: Chromium puts its pages together on the GPU: 120 instead of 13 frames per second when scrolling, 119 instead of 17 in WebGL.
+- XFCE4: the `droiddesk-xfce4` command: `start`, `stop`, `restart`, `doctor` (checks GPU, window manager, idle CPU use, sound, CPU cores and clipboard; changes nothing), `sound`, `full-screen on` for a real keyboard, `screen smooth` for 60 FPS video on the whole tablet screen, and `fast-cores on` for faster program starts with a small Termux window. See [docs/xfce4.md](docs/xfce4.md).
+- XFCE4: settings for Termux's Chromium (`pkg install chromium`): Vulkan on the Mali GPU, and no question for a "keyring" password that blocked the first page.
+
+### Changed
+- XFCE4 on Mali GPUs: the window manager's compositor is off. Moving a window takes about a quarter less CPU and browsers are a little faster. Transparency and shadows are gone; Settings > Window Manager Tweaks brings them back.
+- XFCE4: one panel instead of two. The second one covered the close button of maximized windows; its starters for terminal, files and browser are next to the menu now. A layout of your own is not changed.
+- XFCE4: sound goes to Android's current output (AAudio, 48 kHz) instead of the old one (OpenSL ES), with the same protection against freezing as in GNOME.
+- XFCE4: the log-out button and window show only what works here, and seven menu entries without use are hidden (power manager, mail reader, KWallet, test programs).
+- XFCE4: VirGL no longer starts when the Mali driver is active for the desktop and Ubuntu's apps, and the panel restarts only when the app menu has changed.
 
 ### Fixed
 - GNOME on phones with a variable refresh rate: each change of the rate made GNOME lay out everything again, so it never rested (33% of a CPU core instead of 5%). A small library ([source](docs/gnome-steady-refresh.c)) prevents it. Adreno only.
+- XFCE4 on Mali GPUs: text and buttons were missing in Firefox, and Chromium stayed blank. Both came from two shortcuts of the graphics driver, now off for the whole desktop. Cost: 5% in glmark2.
+- XFCE4: a restart from a terminal inside the desktop failed with "Another session manager is already running".
+- XFCE4: `Super+T`, `Super+D` and `Super+arrow keys` did nothing, because XFCE replaced them with its own list at the first start.
+- XFCE4: apps were light and the taskbar's text could not be read, because the dark theme that was set doesn't exist in Termux. Three desktop icons were too dark to see.
 
 ---
 

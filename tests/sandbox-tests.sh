@@ -58,6 +58,7 @@ test_xfce_tool() {
     gnome_helper() { embedded DDGNOME | awk -v w="$1" '!f && index($0, w) && /<< .B./ { f = 1; next } f && /^B$/ { exit } f' | base64 -d; }
     same "the sound fix is the same as GNOME's" "$(gnome_helper "write_helper aaudio-close.so" | gzip -dc | sha256sum)" "$(sha256sum < "$l/aaudio-close.so")"
     same "the window helper is the same as GNOME's" "$(gnome_helper 'base64 -d > "$dex"' | sha256sum)" "$(sha256sum < "$l/window.dex")"
+    : > "$l/aaudio-close.so"  # an Android library: arm64 Linux would try to load it, and fail
     hasnt "XFCE4's command never uses GNOME's files" "rootfs" "$(cat "$d/usr/bin/droiddesk-xfce4")"
     for c in am pkill sleep timeout termux-x11-preference getprop setxkbmap; do printf '#!/bin/bash\necho "%s $*" >> "%s/calls"\nexit 0\n' "$c" "$d" > "$d/bin/$c"; done
     printf '#!/bin/bash\nshift; "$@"\n' > "$d/bin/timeout"; printf '#!/bin/bash\nexit 1\n' > "$d/bin/pgrep"; printf '#!/bin/bash\necho "Default Sink: AAudio_sink"\n' > "$d/bin/pactl"
@@ -319,7 +320,7 @@ test_uninstall() {
     local home="$W/u/home" prefix="$W/u/usr" c icons x
     icons="$home/.local/share/icons/hicolor"; x="$home/.Xresources"
     mkdir -p "$prefix/bin" "$prefix/tmp/runtime-0" "$home/.config/gtk-3.0" "$home/.local/share/proot-wrappers" "$icons/48x48/apps" "$icons/64x64/apps"
-    for c in pkill pgrep xfconf-query xrdb termux-wake-unlock; do
+    for c in pkill pgrep xfconf-query xrdb termux-wake-unlock update-desktop-database; do
         printf '#!/bin/sh\nexit 1\n' > "$prefix/bin/$c"; chmod +x "$prefix/bin/$c"
     done
     embedded DPPROFEOF > "$W/u/dp.sh"

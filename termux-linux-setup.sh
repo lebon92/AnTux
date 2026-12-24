@@ -1808,6 +1808,8 @@ unset LD_PRELOAD VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE \
 if [ -r "$T/home/.config/linux-gpu.sh" ]; then
   # shellcheck disable=SC1091
   . "$T/home/.config/linux-gpu.sh"
+  # As in start-x11.sh: without this, Firefox misses text and buttons on the Mali GPU
+  [ "${DROIDDESK_GPU_ACTIVE:-}" != panvk ] || export ZINK_DEBUG="${ZINK_DEBUG:-norp,sync}"
 else
   export LIBGL_ALWAYS_SOFTWARE=1 MESA_LOADER_DRIVER_OVERRIDE=swrast GALLIUM_DRIVER=llvmpipe MESA_NO_ERROR=1
 fi
