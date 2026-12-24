@@ -34,7 +34,7 @@ ANTUX_TERMUX_PANVK=0 bash setup.sh # install without it
 
 ## Safety
 
-- Only MediaTek devices with an accessible Mali GPU. Mali-G615 is recognised with Android's own driver before
+- Only MediaTek devices with an accessible Mali GPU. Mali-G610, G710 and G715 are left off, because [nobody has tested them](mali-panvk.md#untested-gpus). Mali-G615 is recognised with Android's own driver before
   mali-panvk runs, and is left out because kernel reboots were reported there.
 - A driver is only installed after it has answered through Vulkan and drawn through OpenGL on the device.
 - Every desktop start checks the driver first. The start uses software rendering, once, and shows a notification if

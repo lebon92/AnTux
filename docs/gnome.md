@@ -12,7 +12,8 @@ Termux. [The README](../README.md#which-desktop) compares the two.
 ## What you need
 
 - One of these GPUs:
-  - **MediaTek with ARM Mali**, with the Mali GPU driver enabled (`mali-panvk status` in Ubuntu). Not Mali-G615.
+  - **MediaTek with ARM Mali**, with the Mali GPU driver enabled (`mali-panvk status` in Ubuntu). Not Mali-G615, G610, G710
+    and G715: the setup doesn't turn the driver on there. [At your own risk](mali-panvk.md#untested-gpus) you can.
   - **Qualcomm Adreno.** The setup downloads [Mesa for Android containers](https://github.com/lfdevs/mesa-for-android-container),
     by the developer of Anland, checks that it answers on your GPU, and stops if it doesn't. Tested on Adreno 830 only.
 - 4 GB of free space during the installation. GNOME uses about 2.3 GB afterwards.
@@ -32,7 +33,7 @@ antux-gnome start
 antux-gnome stop       # or Power Off in the top-right menu
 antux-gnome restart
 antux-gnome status
-antux-gnome doctor     # checks GPU, idle CPU use, sound, fast CPU cores and keys; changes nothing
+antux-gnome doctor     # checks GPU, idle CPU use, sound, fast CPU cores and keys; changes nothing. For a bug report: doctor --report
 antux-gnome sound      # no sound any more: starts the sound server again, GNOME stays open
 antux-gnome shell      # terminal in GNOME's Ubuntu
 GNOME_SCALE=1.33 antux-gnome start   # 1, 1.33, 2 or 2.67; remembered for this screen size

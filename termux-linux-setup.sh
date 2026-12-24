@@ -26,7 +26,7 @@ set -o pipefail
 
 # ============== CONFIGURATION ==============
 # Release tag without the "v": X.Y.Z-alpha.N, then X.Y.Z-beta.N, then X.Y.Z (stable)
-ANTUX_VERSION="2.1.0"
+ANTUX_VERSION="2.1.1"
 VERSION_FILE="$HOME/.config/antux-version"
 TOTAL_STEPS=12
 CURRENT_STEP=0
@@ -60,7 +60,7 @@ if [ -n "${PANEL1_SIZE}${PANEL1_ICON_SIZE}${PANEL2_SIZE}${PANEL2_ICON_SIZE}${DES
 fi
 
 # ARM Mali only: install & enable the open mali-panvk driver for Ubuntu PRoot apps.
-# "auto" (default): auto-enabled on MediaTek ARM Mali hardware (with Mali-G615 safety guard);
+# "auto" (default): auto-enabled on MediaTek ARM Mali hardware (not on Mali-G615, G610, G710 and G715);
 # opt-in on non-MediaTek Mali. Override with 1 (force enable) or 0 (disable).
 ANTUX_MALI_PANVK="${ANTUX_MALI_PANVK:-auto}"
 # The same driver for the Termux desktop and all Termux apps, also with "auto" on MediaTek Mali.
@@ -341,7 +341,7 @@ installed_version() {
     fi
 }
 
-# AnTux was called DroidDesk before 2.1.0. Its files have other names, so both would be mixed: clean installs only
+# AnTux was called DroidDesk until 2.1.0-alpha.8. Its files have other names, so both would be mixed: clean installs only
 check_old_install() {
     local pd="${TERMUX_PREFIX}/var/lib/proot-distro" f
     for f in "$HOME/.config/droiddesk-version" "$HOME/uninstall-droiddesk.sh" "$TERMUX_PREFIX/bin/droiddesk-gnome" \
@@ -518,7 +518,10 @@ setup_environment() {
     if [[ "$egl_lc" == *"mali"* ]] || [[ "$vk_lc" == *"mali"* ]] || \
        [[ -e "/dev/mali0" ]] || [ "$IS_MEDIATEK" -eq 1 ]; then
         GPU_DRIVER="mali_virgl"
-        if [ "$IS_MEDIATEK" -eq 1 ]; then
+        if [ "$IS_MEDIATEK" -eq 1 ] && [ ! -e /dev/mali0 ] && [[ "$egl_lc$vk_lc" != *"mali"* ]]; then
+            echo -e "  [*] GPU     : ${YELLOW}MediaTek, but no ARM Mali found (${GPU_EGL:-unknown})${NC}"
+            echo -e "      ${CYAN}Mode: Official Mesa (llvmpipe desktop) + VirGL/ANGLE for single apps${NC}"
+        elif [ "$IS_MEDIATEK" -eq 1 ]; then
             echo -e "  [*] GPU     : ${GREEN}ARM Mali (MediaTek)${NC}"
             if [ "$ANTUX_MALI_PANVK" != "0" ]; then
                 echo -e "      ${CYAN}Mode: Official Mesa desktop + mali-panvk Vulkan/Zink for Ubuntu apps (enabled after a GPU check)${NC}"
@@ -748,13 +751,14 @@ step_gpu() {
     if [ "$GPU_DRIVER" == "mali_virgl" ]; then
         # ARM Mali (MediaTek/Exynos): VirGL + Google ANGLE (Vulkan & GLES backends)
         # vulkan-tools: vulkaninfo names the GPU before mali-panvk is enabled (Mali-G615 guard)
-        if [ "$WANT_GNOME" = true ]; then  # GNOME runs on mali-panvk only
+        if [ "$WANT_GNOME" = true ]; then  # GNOME runs on Ubuntu's mali-panvk only: Termux needs no GPU driver
             install_pkg_group "GPU Test Tools" mesa-demos vulkan-tools
+            check_gnome_gpu
         else
             install_pkg_group "Mesa Demos, Google ANGLE & VirGL Renderer" \
                 mesa-demos angle-android virglrenderer-android vulkan-tools
+            setup_termux_panvk
         fi
-        setup_termux_panvk
     elif [ "$GPU_DRIVER" == "freedreno" ]; then
         # Qualcomm Adreno: Turnip ICD (uses vulkan-loader-generic installed in Step 4)
         install_pkg_group "Mesa Demos & Turnip Adreno Vulkan Driver" \
@@ -762,6 +766,21 @@ step_gpu() {
     else
         install_pkg "mesa-demos" "Mesa Demos (glxinfo / glxgears)"
     fi
+}
+
+# GNOME can't run without the GPU driver: find out before Ubuntu is downloaded whether it may be turned on here
+check_gnome_gpu() {
+    local gpu why
+    # Android's own Vulkan, under the path where this setup and Ubuntu's mali-panvk look for it
+    mkdir -p "$TERMUX_PANVK_DIR/android-vulkan"
+    ln -sfn /system/lib64/libvulkan.so "$TERMUX_PANVK_DIR/android-vulkan/libvulkan.so"
+    ln -sfn /system/lib64/libvulkan.so "$TERMUX_PANVK_DIR/android-vulkan/libvulkan.so.1"
+    [ "$ANTUX_MALI_PANVK" = "auto" ] && [ "${ANTUX_PANVK_ALLOW_G615:-0}" != "1" ] || return 0
+    gpu=$(android_gpu_name)
+    why=$(panvk_not_auto "$gpu") || return 0
+    echo -e "  ${RED}[!] GNOME needs the Mali GPU driver, which is not turned on automatically${gpu:+ on ${gpu}}:${NC} ${why}."
+    echo "      Choose XFCE4 on this device, or try it at your own risk: ANTUX_MALI_PANVK=1 DESKTOP_ENV=gnome bash setup.sh"
+    exit 1
 }
 
 # mali-panvk for the Termux desktop and Termux apps: MediaTek Mali only
@@ -796,11 +815,11 @@ set -u
 umask 022
 
 DRIVER_REV="3"
-RELEASE="v2.1.0"
+RELEASE="v2.1.1"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
 ZIP_NAME="mali-panvk-termux-27.0.0-devel-f434375-antux-r3.zip"
 ZIP_URL="${ANTUX_TERMUX_PANVK_URL:-https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}}"
-ZIP_SHA256="8a8c0be800a09310f294ec0f9020ddf8f6bf95aff369922ad7327cddb7e3b0ae"
+ZIP_SHA256="611d2b45336d572d35221fb47867aae62cee4c551ceb850aa446ecb266f89bb6"
 DRIVER_SHA256="250303ba76bc095029fc8a05298dffd906ef1056d2987af5636264767617c453"
 
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
@@ -910,6 +929,9 @@ guard_g615() {
             echo "[!] $android_name: kernel reboots have been reported on some Mali-G615 devices." >&2
             [ "$auto" -eq 0 ] || return 1
             die "Not enabled. At your own risk: ANTUX_PANVK_ALLOW_G615=1 termux-panvk enable" ;;
+        *[Gg]610*|*[Gg]710*|*[Gg]715*)
+            echo "[!] $android_name: nobody has tested the driver on this GPU yet. Save your work first." >&2
+            [ "$auto" -eq 0 ] || { echo "    Not enabled automatically. At your own risk: termux-panvk enable" >&2; return 1; } ;;
         "")
             echo "[!] Android did not report the GPU's name, so a Mali-G615 can't be ruled out." >&2
             [ "$auto" -eq 0 ] || return 1 ;;
@@ -1045,6 +1067,17 @@ TPANVK
     chmod +x "${TERMUX_PREFIX}/bin/termux-panvk"
 }
 
+# Mali GPUs on which only the owner turns mali-panvk on. G610, G710 and G715: nobody has tested the driver there, and G715 is
+# of the same generation as G615. termux-panvk and Ubuntu's mali-panvk have the same list.
+panvk_not_auto() { # GPU name: says why
+    case "$1" in
+        *[Gg]615*) echo "kernel reboots were reported on some Mali-G615 devices" ;;
+        *[Gg]610*|*[Gg]710*|*[Gg]715*) echo "nobody has tested the driver on this GPU yet" ;;
+        "") echo "Android did not report the GPU's name, so a Mali-G615 can't be ruled out" ;;
+        *) return 1 ;;
+    esac
+}
+
 # The GPU's name as Android's own Vulkan driver reports it. Used to recognise GPUs that mali-panvk
 # must not touch automatically, so it must never load mali-panvk itself.
 android_gpu_name() {
@@ -1052,6 +1085,43 @@ android_gpu_name() {
     env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES LD_LIBRARY_PATH="$TERMUX_PANVK_DIR/android-vulkan" \
         timeout 20 vulkaninfo --summary 2>/dev/null | \
         sed -n 's/^[[:space:]]*deviceName[[:space:]]*= //p' | grep -i -m1 'mali' || true
+}
+
+# The first part of 'antux-xfce4 doctor --report' and 'antux-gnome doctor --report'. Reads only; no names, numbers or accounts
+# of the owner, so that the text can go into a public bug report.
+write_report_tool() {
+    cat > "${TERMUX_PREFIX}/bin/antux-report" << 'DDREPORT'
+#!/data/data/com.termux/files/usr/bin/bash
+# AnTux: facts about the device and the drivers, for a bug report.
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+PANVK="$PREFIX/opt/antux-mali-panvk"
+prop() { getprop "$1" 2>/dev/null </dev/null; }
+package() { dpkg-query -W -f='${Version}' "$1" 2>/dev/null || echo "not installed"; }
+access() { if [ ! -e "$1" ]; then echo "missing"; elif [ -r "$1" ] && [ -w "$1" ]; then echo "usable"; else echo "blocked by Android"; fi; }
+first() { head -1 "$1" 2>/dev/null; }
+android_gpu() { # as Android's own driver reports it, never with mali-panvk
+    local name=""
+    if [ -e /dev/mali0 ] && command -v vulkaninfo >/dev/null; then
+        name=$(env -u LD_PRELOAD -u VK_DRIVER_FILES -u VK_ICD_FILENAMES LD_LIBRARY_PATH="$PANVK/android-vulkan" timeout 20 vulkaninfo --summary 2>/dev/null </dev/null |
+            sed -n 's/^[[:space:]]*deviceName[[:space:]]*= //p' | head -1)
+    fi
+    [ -n "$name" ] || name=$(first /sys/class/kgsl/kgsl-3d0/gpu_model)
+    echo "${name:-unknown} (egl $(prop ro.hardware.egl), vulkan $(prop ro.hardware.vulkan))"
+}
+R="$PREFIX/var/lib/proot-distro/containers/ubuntu/rootfs"; [ -d "$R/etc" ] || R="$PREFIX/var/lib/proot-distro/installed-rootfs/ubuntu"
+heaps=""; for h in system system-uncached; do [ ! -r "/dev/dma_heap/$h" ] || heaps="$heaps $h"; done
+echo "AnTux:        $(first "$HOME/.config/antux-version")"
+echo "Device:       $(prop ro.product.manufacturer) $(prop ro.product.model)"
+echo "Android:      $(prop ro.build.version.release) (SDK $(prop ro.build.version.sdk)), security patch $(prop ro.build.version.security_patch)"
+echo "Chip:         $(prop ro.soc.manufacturer) $(prop ro.soc.model)"
+echo "GPU:          $(android_gpu)"
+echo "GPU access:   /dev/mali0 $(access /dev/mali0), /dev/kgsl-3d0 $(access /dev/kgsl-3d0); memory heaps:${heaps:- none}"
+echo "Termux:       ${TERMUX_VERSION:-unknown} (${TERMUX_APK_RELEASE:-unknown source}); Mesa $(package mesa); Termux:X11 $(package termux-x11-nightly); Anland $(package anland)"
+echo "Ubuntu:       $(sed -n 's/^PRETTY_NAME="\(.*\)"/\1/p' "$R/etc/os-release" 2>/dev/null)"
+[ ! -e /dev/mali0 ] || echo "Mali drivers: Termux: $(first "$PANVK/VERSION") $([ -e "$PANVK/enabled" ] && echo on || echo off); Ubuntu: $(first "$R/usr/local/lib/antux/mali-panvk/VERSION") $([ -e "$R/usr/local/lib/antux/mali-panvk/enabled" ] && echo on || echo off)"
+[ ! -e /dev/kgsl-3d0 ] || echo "Adreno:       Termux: Turnip $(package mesa-vulkan-icd-freedreno); Ubuntu: $(first "$R/usr/local/lib/antux/adreno/build" | cut -c1-12)"
+DDREPORT
+    chmod +x "${TERMUX_PREFIX}/bin/antux-report"
 }
 
 # ============== STEP 6: AUDIO ==============
@@ -1102,7 +1172,7 @@ step_proot() {
         echo -e "  ${GREEN}[+] ${PROOT_LABEL} rootfs already installed at ${pd_root}${NC}"
     else
         run_logged "Downloading & extracting ${PROOT_LABEL} rootfs (may take a while)..." \
-            proot-distro install $([ "$WANT_GNOME" = true ] && echo "ubuntu:26.04 --name") "$PROOT_DISTRO"
+            proot-distro install ubuntu:26.04 --name "$PROOT_DISTRO"
     fi
 
     # Bootstrap Ubuntu inside PRoot (Ubuntu 24.04/26.04 compatible packages)
@@ -1377,7 +1447,7 @@ set -u
 umask 022
 
 DRIVER_REV="5"
-RELEASE="v2.1.0"
+RELEASE="v2.1.1"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
 ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-antux.zip"
 ZIP_URL="https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}"
@@ -1599,6 +1669,12 @@ cmd_enable() {
                 echo "    To opt in at your own risk, run: mali-panvk enable"
                 return 0
                 ;;
+            *[Gg]610*|*[Gg]710*|*[Gg]715*)
+                echo "[!] $android_name: not enabled automatically, because nobody has tested the driver"
+                echo "    on this GPU yet. Ubuntu apps keep software + VirGL."
+                echo "    To opt in at your own risk, run: mali-panvk enable"
+                return 0
+                ;;
             "")
                 echo "[!] Android did not report the GPU's name, so a Mali-G615 can't be ruled out."
                 echo "    Not enabled automatically. To turn it on yourself, run: mali-panvk enable"
@@ -1609,6 +1685,10 @@ cmd_enable() {
     case "$android_name" in
         *[Gg]615*)
             echo "[!] WARNING: $android_name — kernel reboots have been reported on some G615 devices." >&2
+            echo "    Save your work first. Turn the driver off anytime with: mali-panvk disable" >&2
+            ;;
+        *[Gg]610*|*[Gg]710*|*[Gg]715*)
+            echo "[!] WARNING: $android_name — nobody has tested the driver on this GPU yet." >&2
             echo "    Save your work first. Turn the driver off anytime with: mali-panvk disable" >&2
             ;;
     esac
@@ -1826,8 +1906,6 @@ if [ -r "$T/home/.config/linux-gpu.sh" ]; then
   . "$T/home/.config/linux-gpu.sh"
   # As in start-x11.sh: without this, Firefox misses text and buttons on the Mali GPU
   [ "${ANTUX_GPU_ACTIVE:-}" != panvk ] || export ZINK_DEBUG="${ZINK_DEBUG:-norp,sync}"
-  # Only the Adreno settings ask for "immediate", which makes full-screen pictures flash black
-  [ -e /dev/mali0 ] || [ "${MESA_VK_WSI_PRESENT_MODE:-}" != immediate ] || export MESA_VK_WSI_PRESENT_MODE=fifo
 else
   export LIBGL_ALWAYS_SOFTWARE=1 MESA_LOADER_DRIVER_OVERRIDE=swrast GALLIUM_DRIVER=llvmpipe MESA_NO_ERROR=1
 fi
@@ -2029,7 +2107,7 @@ CFGEOF
     rm -f "$usercfg_host"
 
     # mali-panvk GPU driver for Ubuntu apps (never fatal for the setup):
-    # - ANTUX_MALI_PANVK=auto (default): auto-enable on MediaTek ARM Mali hardware (with Mali-G615 guard),
+    # - ANTUX_MALI_PANVK=auto (default): auto-enable on MediaTek ARM Mali hardware (not on G615, G610, G710, G715),
     #   and refresh any already-enabled installation on upgrades.
     # - ANTUX_MALI_PANVK=1: force enable on any accessible ARM Mali GPU.
     # - ANTUX_MALI_PANVK=0: opt out (even on MediaTek).
@@ -2054,20 +2132,13 @@ CFGEOF
     # (mali-panvk enable --auto repeats this check for itself).
     if [ -n "$panvk_auto_flag" ] && [ "${ANTUX_PANVK_ALLOW_G615:-0}" != "1" ] && \
        [ -r /dev/mali0 ] && [ -w /dev/mali0 ]; then
-        local android_gpu
+        local android_gpu why
         android_gpu=$(android_gpu_name)
-        case "$android_gpu" in
-            *[Gg]615*)
-                want_panvk=0
-                echo -e "  ${YELLOW}[!]${NC} mali-panvk skipped on ${android_gpu}: kernel reboots were reported on some Mali-G615 devices."
-                echo -e "      ${PROOT_LABEL} keeps software rendering + VirGL. At your own risk, inside ${PROOT_LABEL}: mali-panvk enable"
-                ;;
-            "")
-                want_panvk=0
-                echo -e "  ${YELLOW}[!]${NC} mali-panvk skipped: Android did not report the GPU's name, so a Mali-G615 can't be ruled out."
-                echo -e "      To turn it on yourself, inside ${PROOT_LABEL}: mali-panvk enable"
-                ;;
-        esac
+        if why=$(panvk_not_auto "$android_gpu"); then
+            want_panvk=0
+            echo -e "  ${YELLOW}[!]${NC} mali-panvk skipped${android_gpu:+ on ${android_gpu}}: ${why}."
+            echo -e "      ${PROOT_LABEL} keeps software rendering + VirGL. At your own risk, inside ${PROOT_LABEL}: mali-panvk enable"
+        fi
     fi
     if [ "$ANTUX_MALI_PANVK" = "0" ] && [ "$panvk_already_enabled" = "1" ]; then
         run_logged "Turning mali-panvk off in ${PROOT_LABEL} (ANTUX_MALI_PANVK=0)..." \
@@ -2395,25 +2466,22 @@ build_launch_cmd() {
         USE_GPU_RUN="true"
     fi
 
-    if [ "$GPU_IS_ADRENO" = "true" ] && [ "$USE_CITRIX_BINDS" != "true" ]; then
-        # gpu-env.sh picks Zink only if Ubuntu's Turnip works on Android's Adreno driver
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi; dbus-run-session $APP_CMD \"\$@\""
-    elif [ "$USE_CITRIX_BINDS" = "true" ]; then
+    if [ "$USE_CITRIX_BINDS" = "true" ]; then
         PROOT_LAUNCH_CMD="unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE VTEST_SOCKET_NAME ANTUX_GPU_ACTIVE; export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD \"\$@\""
     elif [ "$IS_CHROMIUM_ELECTRON" = "true" ]; then
-        # When mali-panvk is active, pass ANGLE/Vulkan flags so Chromium/VS Code/Electron use Mali GPU instead of CPU
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; if [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan --disable-gpu-sandbox \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
+        # With a GPU driver for Ubuntu (Mali or Adreno), pass ANGLE/Vulkan flags so Chromium/VS Code/Electron use the GPU instead of the CPU
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; if [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"panvk\" ] || [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"adreno\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan --disable-gpu-sandbox \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
     elif [ "$USE_GPU_RUN" = "true" ] && echo "$appname $CLEAN_EXEC" | grep -qiE "(^|[ /._-])blender([ .-]|$)"; then
-        # When mali-panvk is active, Blender's native Vulkan backend doubles viewport FPS with full EEVEE shadows
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; if [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --gpu-backend vulkan \"\$@\"; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
+        # With a GPU driver, Blender's native Vulkan backend: on Mali it doubles viewport FPS with full EEVEE shadows
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; if [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"panvk\" ] || [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"adreno\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --gpu-backend vulkan \"\$@\"; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
     elif [ "$USE_GPU_RUN" = "true" ] && echo "$appname $CLEAN_EXEC" | grep -qiE "(^|[ /._-])mpv([ .-]|$)"; then
-        # When mali-panvk is active, route mpv video output through libplacebo Vulkan (strip trailing -- so flags aren't parsed as files)
+        # With a GPU driver, route mpv video output through libplacebo Vulkan (strip trailing -- so flags aren't parsed as files)
         MPV_BASE_CMD=$(echo "$APP_CMD" | sed 's/[[:space:]]*--[[:space:]]*$//')
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; if [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"panvk\" ]; then dbus-run-session /usr/local/bin/gpu-run $MPV_BASE_CMD --vo=gpu-next --gpu-api=vulkan -- \"\$@\"; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; if [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"panvk\" ] || [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"adreno\" ]; then dbus-run-session /usr/local/bin/gpu-run $MPV_BASE_CMD --vo=gpu-next --gpu-api=vulkan -- \"\$@\"; elif [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
     elif [ "$USE_GPU_RUN" = "true" ]; then
         PROOT_LAUNCH_CMD="if [ -x /usr/local/bin/gpu-run ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
     else
-        # gpu-env.sh activates mali-panvk if enabled in Ubuntu, otherwise software rendering
+        # gpu-env.sh activates mali-panvk or Turnip if Ubuntu has it, otherwise software rendering
         PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi; dbus-run-session $APP_CMD \"\$@\""
     fi
 }
@@ -2637,7 +2705,7 @@ MUTTER_SHA=49c5491edd99c53785658bd9a8979217851358e35de0b9597f428b2abc18dcec
 XWL_DEB=xwayland_24.1.10-92_arm64.deb
 XWL_SHA=62b6ff60164b46e4eecad5b2e752d89c5fa47f58749570b654924d46e30bcf3d
 # AnTux's build of the same Mutter, which rests when nothing changes. Source: scripts/build-gnome-mutter.sh
-QUIET_URL="${ANTUX_QUIET_URL:-https://github.com/lebon92/AnTux/releases/download/v2.1.0/mutter-quiet-50.1-0ubuntu91-arm64.tar.gz}"
+QUIET_URL="${ANTUX_QUIET_URL:-https://github.com/lebon92/AnTux/releases/download/v2.1.1/mutter-quiet-50.1-0ubuntu91-arm64.tar.gz}"
 QUIET_SHA=31bd6d1df4f80b5d2c9407a6250d4b68b2e59dee55153eb2a44fc9b76e25cd4b
 # Qualcomm Adreno only: Mesa's Freedreno (OpenGL) and Turnip (Vulkan) for Android's GPU device, by the developer of Anland
 ADRENO_URL="https://github.com/lfdevs/mesa-for-android-container/releases/download/mesa-27.0.0-devel-20261129-r2/mesa-for-android-container_27.0.0-devel-20261129-r2_ubuntu_resolute_arm64.tar.gz"
@@ -3030,8 +3098,6 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 const HIDE = ['_network', '_bluetooth', '_volumeOutput', '_volumeInput', '_brightness', '_powerProfiles', '_rfkill', '_backlight', '_autoRotate', '_thunderbolt'];
 const CONFIG = GLib.get_user_config_dir();
 const SCALES = `${CONFIG}/antux-gnome-scales.json`; // {"2960x1848": 2}: the last scale used on each screen size
-// Phones and foldables with a Qualcomm GPU: small screens with many pixels. MediaTek tablets keep the rules they had.
-const ADRENO = GLib.getenv('ANTUX_GPU_ACTIVE') === 'adreno';
 const DISPLAY = ['org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig'];
 
 function write(path, text) {
@@ -3041,11 +3107,11 @@ function write(path, text) {
 // A phone's own screen, upright or turned. 2560 pixels wide is an ultrawide monitor.
 function isPhoneScreen(width, height) {
     const long = Math.max(width, height), short = Math.min(width, height);
-    return ADRENO && short >= 1000 && short < 1200 && long / short > 2.1 && long !== 2560;
+    return short >= 1000 && short < 1200 && long / short > 2.1 && long !== 2560;
 }
 
 function firstScale(width, height) {
-    if (isPhoneScreen(width, height) || (ADRENO && Math.min(width, height) >= 1800 && Math.max(width, height) / Math.min(width, height) < 1.3))
+    if (isPhoneScreen(width, height) || (Math.min(width, height) >= 1800 && Math.max(width, height) / Math.min(width, height) < 1.3))
         return 2; // the second one is the inner screen of a foldable
     if (width / height > 1.7) // an external monitor, some of its height goes to Android's bars
         return width >= 3200 ? 1.5 : 1;
@@ -3504,7 +3570,7 @@ apt-get "${O[@]}" install -y --no-install-recommends \
     sudo procps dbus dbus-x11 tzdata xdg-user-dirs mesa-utils libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libgles2 libvulkan1 mesa-vulkan-drivers \
     gnome-shell gnome-shell-ubuntu-extensions gir1.2-dbusmenu-glib-0.4 gir1.2-dbusmenu-gtk3-0.4 gnome-session ubuntu-settings gnome-settings-daemon gnome-control-center \
     yaru-theme-gnome-shell yaru-theme-gtk yaru-theme-icon yaru-theme-sound ubuntu-wallpapers fonts-ubuntu fonts-noto-color-emoji \
-    nautilus gnome-text-editor ptyxis htop firefox pulseaudio-utils libasound2-plugins gnome-software gnome-software-plugin-deb  # libasound2-plugins also brings H.264 and AAC for Firefox
+    nautilus gnome-text-editor xdg-terminal-exec htop firefox pulseaudio-utils libasound2-plugins gnome-software gnome-software-plugin-deb  # libasound2-plugins also brings H.264 and AAC for Firefox
 cd "$(dirname "$0")"
 apt-get "${O[@]}" install -y --allow-downgrades ./libmutter-18-0_*.deb ./mutter-common_*.deb ./mutter-common-bin_*.deb ./gir1.2-mutter-18_*.deb ./xwayland.deb
 apt-mark hold libmutter-18-0 mutter-common mutter-common-bin gir1.2-mutter-18 xwayland
@@ -3711,7 +3777,9 @@ case "${1:-status}" in
     start)   do_start ;;
     stop)    do_stop; echo "[+] GNOME is stopped." ;;
     restart) trap '' HUP; do_stop; do_start ;;  # HUP: a terminal inside GNOME closes with it
-    doctor)  do_doctor; exit $? ;;
+    doctor)
+        [ "${2:-}" != --report ] || { echo "--- Copy from here into your bug report ---"; antux-report; echo; }
+        do_doctor; exit $? ;;
     sound)   start_audio; timeout 3 pactl info 2>/dev/null | grep "^Default Sink" ;;  # after a freeze, without a restart of GNOME
     status)
         if [ -d "$ROOT/etc" ]; then echo "GNOME: installed ($(du -sh "$ROOT" 2>/dev/null | cut -f1))"; else echo "GNOME: not installed"; fi
@@ -3738,13 +3806,14 @@ case "${1:-status}" in
     update)  # refresh the scripts in GNOME's Ubuntu after a new version of this command
         [ -d "$ROOT/etc" ] || die "GNOME is not installed."; check_gpu; write_guest_files && install_adreno_driver && install_quiet_build && echo "[+] Updated. The changes apply when GNOME starts again." ;;
     *)
-        echo "Usage: antux-gnome install|start|stop|restart|status|doctor|sound|shell|software on/off|fast-cores on/off/now|update"
+        echo "Usage: antux-gnome install|start|stop|restart|status|doctor [--report]|sound|shell|software on/off|fast-cores on/off/now|update"
         echo "Ubuntu's GNOME desktop on the Mali or Adreno GPU."
         echo "GNOME_SCALE=1|1.33|2|2.67 antux-gnome start   display scale (remembered for each screen size)"
         [ "${1:-}" = "--help" ] || exit 1 ;;
 esac
 DDGNOME
     chmod +x "$tool"
+    write_report_tool
     mkdir -p "$HOME/.config"
     printf '%s %s\n' "${XKB_LAYOUT:-us}" "${XKB_VARIANT:-}" > "$HOME/.config/antux-gnome-layout"
     local ok=true ilog="${TERMUX_TMP}/antux-gnome-install.log"
@@ -3778,7 +3847,8 @@ export MESA_GLES_VERSION_OVERRIDE=3.2
 export GALLIUM_DRIVER=zink
 export MESA_LOADER_DRIVER_OVERRIDE=zink
 export TU_DEBUG=noconform
-export MESA_VK_WSI_PRESENT_MODE=immediate
+# not "immediate": Termux:X11 then shows full-screen pictures that the GPU has not finished, and one in ten was black
+export MESA_VK_WSI_PRESENT_MODE=fifo
 export ZINK_DESCRIPTORS=lazy
 [ -f "${TERMUX_PREFIX}/share/vulkan/icd.d/freedreno_icd.aarch64.json" ] && \\
     export VK_ICD_FILENAMES="${TERMUX_PREFIX}/share/vulkan/icd.d/freedreno_icd.aarch64.json"
@@ -3941,16 +4011,19 @@ is_adreno() { [ -e "${ANTUX_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${ANTUX_MALI_DEV:
 # per second instead of 102. Sending one of Termux:X11's settings again, unchanged, makes it read the rate again. The panel and
 # the desktop icons also get the size for the screen in use, unless they have a size of your own.
 screen_now() { DISPLAY=:0 timeout 5 xrandr 2>/dev/null | awk '/\*/ { split($1, a, "x"); print a[1], a[2], int($2 + 0.5); exit }'; }
-follow_rate() {
+slow=" "  # screens that stayed below 100 Hz: after three times, it is what they can do
+follow_rate() { # WIDTHxHEIGHT
     local v _
+    case "$slow" in *" $1 "*" $1 "*" $1 "*) return 0 ;; esac
     for _ in 1 2 3 4; do
         read -r _ _ v <<< "$(screen_now)"
-        [ "${v:-120}" -lt 100 ] || return 0
+        [ "${v:-120}" -lt 100 ] || { slow="${slow// $1 / }"; return 0; }
         v=$(timeout 5 termux-x11-preference list </dev/null 2>/dev/null | sed -n 's/^"adjustResolution"="\(.*\)"$/\1/p')
         [ -n "$v" ] || return 0
         timeout 5 termux-x11-preference "adjustResolution:$v" </dev/null >/dev/null 2>&1
         sleep 0.5
     done
+    slow="$slow $1 "
 }
 fit_size() { # fit_size CHANNEL PROPERTY SMALL LARGE WANTED: changes it only from one of the two sizes to the other
     local now; now=$(in_session xfconf-query -c "$1" -p "$2")
@@ -3974,7 +4047,7 @@ follow_screen() {
         sleep 0.7  # Android's animation
         read -r w h _ <<< "$(screen_now)"
         [ -n "${h:-}" ] && [ "$w $h" != "$last" ] || continue
-        last="$w $h"; follow_rate; follow_size "$w" "$h"
+        last="$w $h"; follow_rate "${w}x$h"; follow_size "$w" "$h"
         # Android turns the small Termux window into a floating button when the phone opens or closes
         ! { [ -e "$LIB/fast-cores-on" ] && slow_cores; } || fast_window
     done
@@ -4064,7 +4137,9 @@ case "${1:-status}" in
              bash "$HOME/stop-linux.sh"; for _ in $(seq 30); do pgrep -f 'start-x11\.sh' >/dev/null || break; sleep 0.2; done
              exec bash "$HOME/start-x11.sh" ;;
     status)  if running; then echo "XFCE4: running"; else echo "XFCE4: not running"; fi ;;
-    doctor)  do_doctor; exit $? ;;
+    doctor)
+        [ "${2:-}" != --report ] || { echo "--- Copy from here into your bug report ---"; antux-report; echo; }
+        do_doctor; exit $? ;;
     sound)   start_audio || exit 1; timeout 3 pactl info 2>/dev/null | grep "^Default Sink" ;;  # after a freeze, without a restart of XFCE4
     fast-cores)
         case "${2:-}" in
@@ -4095,11 +4170,12 @@ case "${1:-status}" in
         esac
         echo "[+] Full screen is $2." ;;
     *)
-        echo "Usage: antux-xfce4 start|stop|restart|status|doctor|sound|fast-cores on/off/now|screen sharp/smooth|full-screen on/off"
+        echo "Usage: antux-xfce4 start|stop|restart|status|doctor [--report]|sound|fast-cores on/off/now|screen sharp/smooth|full-screen on/off"
         [ "${1:-}" = "--help" ] || exit 1 ;;
 esac
 DDXFCE
     chmod +x "${TERMUX_PREFIX}/bin/antux-xfce4"
+    write_report_tool
     # The same two helpers as GNOME's (docs/gnome-aaudio-close.c and docs/TermuxWindow.java), as copies for XFCE4
     base64 -d << 'XB' | gzip -dc > "$lib/aaudio-close.so"
 H4sIAAAAAAACA61YXWwUVRQ+M7MtW1jqIigolC6ikaBOK6A2/tGWFtvQhIKS+Lad7ky7E7c768zUtBRjY3wwwYduxKQxwRQfTNsHIYpCjFFEQ4yJBCMQXjRF4wNv
@@ -4201,7 +4277,10 @@ setup_ubuntu_adreno() {
     local sha=96a1191afa179017579b6e0a6a1be391baf40349f4c455a71cdfd79177d3d367
     local root="${TERMUX_PREFIX}/var/lib/proot-distro/containers/${PROOT_DISTRO}/rootfs" mark lib work f name
     [ -d "$root/etc" ] || root="${TERMUX_PREFIX}/var/lib/proot-distro/installed-rootfs/${PROOT_DISTRO}"
-    grep -qs '^VERSION_ID="26.04"' "$root/etc/os-release" || return 0  # built for Ubuntu 26.04
+    if ! grep -qs '^VERSION_ID="26.04"' "$root/etc/os-release"; then
+        echo -e "  ${YELLOW}[!]${NC} The Adreno driver for ${PROOT_LABEL} apps is made for Ubuntu 26.04, and yours is $(sed -n 's/^VERSION_ID="\(.*\)"/\1/p' "$root/etc/os-release" 2>/dev/null). They use software rendering; Termux apps use the GPU."
+        return 0
+    fi
     mark="$root/usr/local/lib/antux/adreno/build"; lib="$root/usr/local/lib/aarch64-linux-gnu"
     [ "$(cat "$mark" 2>/dev/null)" != "$sha" ] || { echo -e "  ${GREEN}[+]${NC} ${PROOT_LABEL} apps already have the Adreno driver"; return 0; }
     work=$(mktemp -d "${TERMUX_TMP}/dd_adreno.XXXXXX") || return 0
@@ -4275,10 +4354,6 @@ elif [ "\${ANTUX_GPU_ACTIVE:-}" = "panvk" ]; then
     # The driver then draws into Android buffers: Termux:X11 shows those without a copy on the whole screen, and copies
     # them much faster into a window. Only for Termux:X11; drivers without this ignore it. 0 turns it off.
     export ANTUX_WSI_AHB="\${ANTUX_WSI_AHB:-1}"
-elif [ "\$GPU_DRIVER" = "freedreno" ] && [ -e /dev/kgsl-3d0 ] && [ ! -e /dev/mali0 ]; then
-    # Qualcomm Adreno: linux-gpu.sh asks for "immediate". On the whole screen, Termux:X11 then shows pictures that the GPU has
-    # not finished: about one in ten was partly or completely black in full-screen video. fifo waits for the GPU.
-    export MESA_VK_WSI_PRESENT_MODE=fifo
 fi
 
 export USER="${SETUP_USERNAME}"
@@ -4793,6 +4868,7 @@ rm -rf \
     "$HOME/.config/autostart/xfce-first-run.desktop" \
     "$HOME/.config/autostart/xfce4-power-manager.desktop" \
     "$TERMUX_PREFIX/bin/antux-xfce4" \
+    "$TERMUX_PREFIX/bin/antux-report" \
     "$TERMUX_PREFIX/etc/chromium/antux-xfce4.conf" \
     "$HOME/.config/fontconfig/conf.d/60-antux-monospace.conf" \
     2>/dev/null || true
@@ -4878,8 +4954,8 @@ echo -e "${CYAN}[4/4] Termux desktop & GUI packages...${NC}"
 if [ "$REMOVE_PACKAGES" = "yes" ]; then
     if command -v dpkg-query >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
         PKGS_TO_REMOVE=$(dpkg-query -W -f='${Status}\t${Package}\n' \
-            xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter thunar mousepad \
-            termux-x11-nightly virglrenderer-android angle-android mesa-demos \
+            xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter xfce4-appfinder thunar mousepad \
+            termux-x11-nightly xclip virglrenderer-android angle-android mesa-demos vulkan-tools \
             firefox code-oss anland proot-distro proot 2>/dev/null \
             | awk -F'\t' '$1 ~ /installed$/ {print $2}')
         if [ -n "$PKGS_TO_REMOVE" ]; then
@@ -5533,7 +5609,7 @@ fi
 
 case "$MODE" in
     tablet)
-        DPI=144; P1=76; P1_IC=52; P2=68; P2_IC=46; DESK_IC=84; CUR=36; FONT_PT="15pt"; PAD="8px 16px"
+        DPI=144; P1=76; P1_IC=48; P2=68; P2_IC=48; DESK_IC=80; CUR=36; FONT_PT="13pt"; PAD="6px 12px"  # as in the setup
         ;;
     monitor|1080p|1440p)
         DPI=96; P1=44; P1_IC=28; P2=40; P2_IC=28; DESK_IC=48; CUR=24; FONT_PT="11pt"; PAD="4px 10px"
@@ -5787,7 +5863,7 @@ main() {
     check_gnome_device
 
     if [ "$WANT_GNOME" = true ]; then
-        TOTAL_STEPS=8
+        TOTAL_STEPS=7
         APT_RECOMMENDS=false
         step_update
         step_repos
@@ -5795,7 +5871,6 @@ main() {
         step_gpu
         write_gpu_settings
         step_audio
-        step_python
         step_proot
         step_gnome
     else

@@ -88,6 +88,14 @@ test_xfce_tool() {
     out=$(fo 44 none); has "Adreno: 120 Hz comes back after unfolding" "x11 adjustResolution:true" "$out"; has "Adreno: the panel grows on the inner screen" "/panels/panel-1/size -s 58" "$out"
     hasnt "Adreno: a panel size of one's own is kept" "/panels/panel-1/size -s" "$(fo 50 none)"
     same "Mali: nothing follows the screen" "" "$(fo 44 kgsl)"
+    # A screen that can't do more than 60 Hz is asked three times, then left alone
+    out=$({ sed -n '/^slow=" "/p; /^follow_rate() {/,/^}/p' "$d/usr/bin/antux-xfce4"; cat << 'F'
+screen_now() { echo "1920 1080 $rate"; }; sleep() { :; }; timeout() { echo '"adjustResolution"="true"'; echo asked >> "$log"; }
+rate=60; for _ in 1 2 3 4 5 6; do : > "$log"; follow_rate 1920x1080; wc -l < "$log"; done
+: > "$log"; follow_rate 800x600; wc -l < "$log"; rate=120; follow_rate 800x600; echo "[$slow]"
+F
+    } | log="$d/asked" bash | tr -d ' ' | tr '\n' ' ')
+    same "a 60 Hz screen is not asked for ever" "8 8 8 0 0 0 8 [1920x10801920x10801920x1080] " "$out"
 }
 
 # ---- XFCE4 on Qualcomm Adreno: Ubuntu's driver, full-screen video, and nothing of it on a Mali GPU ----
@@ -107,9 +115,11 @@ test_xfce_adreno() {
     has "Adreno: Ubuntu's apps get the driver" "apps use the GPU: Adreno 830" "$(ad "Adreno 830" none "$sum")"; same "Adreno: the driver is in /usr/local" "yes" "$([ -e "$lso" ] && echo yes)"
     ad "Adreno 830" none "$sum" >/dev/null; same "Adreno: no second download" "" "$(cat "$d/calls")"
     same "XFCE4 and GNOME use the same Adreno driver" "$(sed -n 's/^ADRENO_URL="\(.*\)"/\1/p; s/^ADRENO_SHA=//p' "$SETUP" | tr '\n' ' ')" "$(sed -n '/^setup_ubuntu_adreno/,/^}/{s/^    local url="\(.*\)"/\1/p;s/^    local sha=//p}' "$SETUP" | tr '\n' ' ')"
-    # start-x11.sh: the fix for black flashes is inside the branch for Adreno, after the one for the Mali driver
-    out=$(sed -n '/^elif .*ANTUX_GPU_ACTIVE:-}" = "panvk" \]; then/,/^fi/p' "$SETUP")
-    same "the fix for black flashes is for Adreno only" "1 1" "$(grep -c 'MESA_VK_WSI_PRESENT_MODE=fifo' <<< "$out") $(sed -n '/elif .*freedreno.*kgsl-3d0.*mali0/,$p' <<< "$out" | grep -c 'MESA_VK_WSI_PRESENT_MODE=fifo')"
+    echo 'VERSION_ID="24.04"' > "$root/etc/os-release"; has "Adreno: another Ubuntu is explained" "made for Ubuntu 26.04, and yours is 24.04" "$(ad "Adreno 830" none "$sum")"
+    # The fix for black flashes is in the settings that every Adreno program gets, and nothing asks for the old mode
+    for f in freedreno mali_virgl; do HOME="$d/home" bash -c '. "$1"; TERMUX_PREFIX="$2"; GPU_DRIVER="$3"; write_gpu_settings' _ "$lib" "$d/usr" "$f" >/dev/null 2>&1; cp "$d/home/.config/linux-gpu.sh" "$d/$f.sh"; done
+    same "the fix for black flashes is for Adreno only" "1 0 0" "$(grep -c '^export MESA_VK_WSI_PRESENT_MODE=fifo' "$d/freedreno.sh") $(grep -c PRESENT_MODE "$d/mali_virgl.sh") $(grep -c 'PRESENT_MODE=immediate' "$SETUP")"
+    same "every new install gets Ubuntu 26.04" "1" "$(grep -c 'proot-distro install ubuntu:26.04 --name "$PROOT_DISTRO"' "$SETUP")"
 }
 
 # ---- version shown by the setup, and the question before an older one replaces a newer one ----
@@ -261,7 +271,7 @@ test_gnome() {
     run_main() { rm -rf "$d/h2"; mkdir -p "$d/h2"; [ -z "$3" ] || touch "$d/h2/$3"; HOME="$d/h2" PREFIX="$d" TMPDIR="$d/tmp" DESKTOP_ENV="$1" MTK="$2" PATH="$d/bin:$PATH" bash "$d/main.sh" 2>&1 < /dev/null; }
     rm -f "$root/ubuntu/rootfs/usr/local/bin/antux-gnome-session"
     out=$(run_main gnome 1 "" | grep -o '<.*>' | tr -d '\n')
-    same "GNOME only: nothing of XFCE4 is installed" "<step_update><step_repos><step_gnome_base><step_gpu><write_gpu_settings><step_audio><step_python><step_proot><step_gnome>" "$out"
+    same "GNOME only: nothing of XFCE4 is installed" "<step_update><step_repos><step_gnome_base><step_gpu><write_gpu_settings><step_audio><step_proot><step_gnome>" "$out"
     out=$(run_main xfce4 1 "" | grep -o '<.*>' | tr -d '\n')
     same "XFCE4 only: nothing of GNOME is installed" "<step_update><step_repos><step_x11><step_desktop><step_gpu><step_audio><step_apps><step_python><step_proot><step_launchers><step_theme><step_shortcuts>" "$out"
     out=$(run_main gnome 0 ""); has "GNOME: refused on other devices" "needs a Qualcomm Adreno GPU, or a MediaTek device" "$out"; hasnt "GNOME: nothing installed on other devices" "<step_" "$out"
@@ -281,7 +291,7 @@ test_gnome() {
 
 # ---- proot-menu-sync.sh ----
 test_menu_sync() {
-    local home="$W/m/home" prefix="$W/m/usr" root apps out wrap
+    local home="$W/m/home" prefix="$W/m/usr" root apps out wrap c
     root="$prefix/var/lib/proot-distro/containers/ubuntu/rootfs"; apps="$root/usr/share/applications"
     mkdir -p "$home" "$prefix/bin" "$prefix/tmp" "$apps" "$root/usr/bin" "$root/usr/share/icons/hicolor/48x48/apps"
     printf '#!/bin/bash\nexec "$@"\n' > "$root/usr/bin/dbus-run-session"
@@ -308,11 +318,27 @@ test_menu_sync() {
     same "Exec lines of app and action" "Exec=$wrap/proot-code.sh %F
 Exec=$wrap/proot-code--action-new-window.sh %F" "$out"
     same "copied icons are listed" "48x48/apps/mpv.png" "$(cat "$wrap/.synced-icons")"
+    # What really starts, with a pretend GPU driver in Ubuntu: Vulkan on Mali and Adreno, no such options without a driver
+    { sed -n '/^exec_program() {/,/^}/p; /^strip_field_codes() {/,/^}/p; /^build_launch_cmd() {/,/^}/p' "$W/m/sync.sh"
+      echo 'build_launch_cmd "$1" "$2"; printf "%s\n" "$PROOT_LAUNCH_CMD"'; } > "$W/m/launch.sh"
+    printf '#!/bin/bash\necho "gpu-run $*"\n' > "$W/m/gpu-run"; printf '#!/bin/bash\n[ "$1" = "%s" ] || printf "direct "\nexec "$@"\n' "$W/m/gpu-run" > "$W/m/bin-dbus"; chmod +x "$W/m/gpu-run" "$W/m/bin-dbus"
+    for c in blender chromium mpv krita gedit; do printf '#!/bin/bash\necho "%s $*"\n' "$c" > "$W/m/$c"; chmod +x "$W/m/$c"; done
+    starts() { # driver, app
+        echo "export ANTUX_GPU_ACTIVE=$1" > "$W/m/env.sh"
+        PATH="$W/m:$PATH" bash -c "$(bash "$W/m/launch.sh" "$2" "$2 %U" | sed "s#/usr/local/lib/antux/gpu-env.sh#$W/m/env.sh#g; s#/usr/local/bin/gpu-run#$W/m/gpu-run#g; s#dbus-run-session#$W/m/bin-dbus#g")" _ "a b" 2>&1
+    }
+    for c in panvk adreno; do
+        same "icons, $c: Blender" "gpu-run blender --gpu-backend vulkan a b" "$(starts $c blender)"
+        same "icons, $c: mpv" "gpu-run mpv --vo=gpu-next --gpu-api=vulkan -- a b" "$(starts $c mpv)"
+        has "icons, $c: Chromium" "gpu-run chromium --no-sandbox --ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan" "$(starts $c chromium)"
+        same "icons, $c: other 3D apps" "gpu-run krita a b" "$(starts $c krita)"; same "icons, $c: other apps" "direct gedit a b" "$(starts $c gedit)"
+    done
+    same "icons, no driver: Blender" "gpu-run blender a b" "$(starts software blender)"; same "icons, no driver: Chromium" "direct chromium --no-sandbox a b" "$(starts software chromium)"
 }
 
 # ---- mali-panvk and gpu-env.sh, with a pretend GPU ----
 test_mali_panvk() {
-    local d="$W/p"; mkdir -p "$d/bin"
+    local d="$W/p" rev out; mkdir -p "$d/bin"
     embedded PGPUENV | sed 's/\[ -r \/dev\/mali0 \] && \[ -w \/dev\/mali0 \]/true/' > "$d/env.sh"
     embedded PMALIPANVK | sed -e 's/^    \(check_device\|check_dmabuf_heap\|install_opencl\)$/    :/' > "$d/tool.sh"
     printf '#!/bin/bash\necho x >> "%s"\ngrep -q good "$ANTUX_PANVK_DIR/libvulkan_panfrost.so" && echo "renderer: PanVK test"\n' "$d/probes" > "$d/bin/eglinfo"
@@ -332,11 +358,14 @@ test_mali_panvk() {
     FAKE_GPU="Mali-G615 MC6"
     has "G615 is not auto-enabled" "Mali-G615 MC6: not enabled" "$(tool enable --auto)"
     same "G615 guard never runs the driver" "0 off" "$(wc -l < "$d/probes" | tr -d ' ') $(state | cut -d' ' -f2)"
+    for rev in "Mali-G610 MC6" "Mali-G710 MC10" "Mali-G715-Immortalis MC11"; do
+        FAKE_GPU="$rev"; out=$(tool enable --auto); has "$rev is not auto-enabled" "nobody has tested the driver" "$out"
+        same "$rev: the driver doesn't run" "0 off" "$(wc -l < "$d/probes" | tr -d ' ') $(state | cut -d' ' -f2)"
+    done
     FAKE_GPU="something else"
     has "unknown GPU is not auto-enabled" "can't be ruled out" "$(tool enable --auto)"
     FAKE_GPU="Mali-G925"
     tool enable --auto >/dev/null; same "other Mali GPUs are auto-enabled" "good1 on " "$(state)"
-    local rev
     for rev in "3 software" "4 panvk" "5 panvk"; do
         echo "${rev% *}" > "$d/drv/revision"
         same "driver revision ${rev% *}" "${rev#* }" "$(ANTUX_KGSL="$d/none" ANTUX_PANVK_DIR="$d/drv" bash -c '. "$1"; echo "$ANTUX_GPU_ACTIVE"' _ "$d/env.sh")"
@@ -352,6 +381,26 @@ test_mali_panvk() {
     grep -qs /dev/kgsl-3d0 /usr/local/lib/aarch64-linux-gnu/libvulkan_freedreno.so || same "Adreno, Ubuntu's Turnip" "software llvmpipe none" "$(adreno turnip-ubuntu)"
     same "Adreno, Turnip with kgsl" "adreno zink zink" "$(adreno turnip-kgsl)"
     same "Adreno, software requested" "software llvmpipe none" "$(adreno turnip-kgsl software)"
+}
+
+# ---- the setup's own list of Mali GPUs, GNOME on them, sizes, and the text for bug reports ----
+test_setup_parts() {
+    local d="$W/s" lib="$W/s/lib.sh" n out; mkdir -p "$d/bin" "$d/home/.config" "$d/usr/bin" "$d/usr/tmp"; sed '$d' "$SETUP" > "$lib"
+    ask() { HOME="$d/home" PREFIX="$d/usr" bash -c '. "$1"; panvk_not_auto "$2" || echo yes' _ "$lib" "$1" 2>/dev/null; }
+    for n in Mali-G925-Immortalis Mali-G720 Mali-G78 Mali-G57 Mali-G76; do same "$n: turned on by the setup" "yes" "$(ask "$n")"; done
+    for n in Mali-G610 Mali-G710 Mali-G715 "Mali-G715-Immortalis MC11"; do has "$n: left off" "nobody has tested" "$(ask "$n")"; done
+    has "Mali-G615: left off" "kernel reboots" "$(ask "Mali-G615 MC6")"; has "no name: left off" "can't be ruled out" "$(ask "")"
+    same "the setup and both driver tools have the same list" "4" "$(grep -cF '*[Gg]610*|*[Gg]710*|*[Gg]715*)' "$SETUP")"
+    printf '#!/bin/bash\necho "  deviceName   = $FAKE_GPU"\n' > "$d/bin/vulkaninfo"; printf '#!/bin/bash\n[ "$1" = ro.serialno ] && echo SECRET || echo "p:$1"\n' > "$d/bin/getprop"; chmod +x "$d/bin"/*
+    gg() { FAKE_GPU="$1" ANTUX_MALI_PANVK="$2" HOME="$d/home" PREFIX="$d/usr" TMPDIR="$d/usr/tmp" PATH="$d/bin:$PATH" bash -c '. "$1"; check_gnome_gpu; echo went-on' _ "$lib" 2>&1; }
+    same "GNOME: goes on with a tested GPU" "went-on" "$(gg Mali-G925 auto)"; same "GNOME: Android's driver is found" "/system/lib64/libvulkan.so" "$(readlink "$d/usr/opt/antux-mali-panvk/android-vulkan/libvulkan.so")"
+    out=$(gg Mali-G710 auto); has "GNOME: stops early on an untested GPU" "ANTUX_MALI_PANVK=1 DESKTOP_ENV=gnome" "$out"; hasnt "GNOME: before Ubuntu is downloaded" "went-on" "$out"
+    same "GNOME: goes on at the owner's risk" "went-on" "$(gg Mali-G710 1)"
+    same "the tablet profile has the setup's sizes" "$(sed -n '/UI_PROFILE="large_tablet"/,/CURSOR_SIZE/s/.*:-\(.*\)}"$/\1/p' "$SETUP" | tr '\n' ' ')" \
+        "$(embedded DPPROFEOF | sed -n '/^    tablet)/{n;p}' | sed 's/  #.*//; s/^ *//; s/; / /g' | awk -v RS='"[^"]*"' '{gsub(/ /, "\n"); printf "%s%s", $0, RT}' | sed 's/^[A-Z0-9_]*=//; s/"//g' | grep -v '^$' | awk '{v[NR] = $0} END {print v[1], v[2], v[3], v[4], v[5], v[6], v[8], v[9], v[7] " "}')"
+    HOME="$d/home" PREFIX="$d/usr" bash -c '. "$1"; write_report_tool' _ "$lib"; echo 9.9.9 > "$d/home/.config/antux-version"
+    out=$(HOME="$d/home" PREFIX="$d/usr" PATH="$d/bin:$PATH" bash "$d/usr/bin/antux-report" 2>&1)
+    has "report: version" "AnTux:        9.9.9" "$out"; has "report: chip" "p:ro.soc.model" "$out"; hasnt "report: no serial number" "SECRET" "$out"; hasnt "report: no folder names" "$d" "$out"
 }
 
 # ---- ANTUX_MALI_PANVK values ----
@@ -431,6 +480,7 @@ E
     rm -f "$d/drv/disabled"
     FAKE_SOC="QTI";           has "Termux: only on MediaTek" "not a MediaTek device" "$(tp enable)"
     FAKE_SOC="Mediatek" FAKE_GPU="Mali-G615 MC6"; tp enable --auto >/dev/null; same "Termux: G615 is not enabled" "off" "$(on)"
+    FAKE_GPU="Mali-G715-Immortalis MC11"; has "Termux: G715 is not enabled by the setup" "At your own risk: termux-panvk enable" "$(tp enable --auto)"; same "Termux: and stays off" "off" "$(on)"
     FAKE_GPU="Mali-G925";     tp enable --auto >/dev/null; same "Termux: setup keeps an own build" "on" "$(on)"
 
     begin() { tp session-begin "$1" >"$d/note" && echo gpu || echo cpu; }
@@ -459,6 +509,7 @@ test_menu_sync
 test_mali_panvk
 test_termux_panvk
 test_option_values
+test_setup_parts
 test_uninstall
 [ "$FAILED" -eq 0 ] && echo "All sandbox tests passed."
 exit "$FAILED"

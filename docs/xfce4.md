@@ -9,7 +9,7 @@ GNOME is the other choice, see [gnome.md](gnome.md). The two never share setting
 antux-xfce4 start            # the same as: bash ~/start-x11.sh
 antux-xfce4 stop             # or Log Out, at the end of the panel
 antux-xfce4 restart
-antux-xfce4 doctor           # checks GPU, window manager, idle CPU use, sound, CPU cores, clipboard; changes nothing
+antux-xfce4 doctor           # checks GPU, window manager, idle CPU use, sound, CPU cores, clipboard; changes nothing. For a bug report: doctor --report
 antux-xfce4 sound            # no sound any more: starts the sound server again, XFCE4 stays open
 antux-xfce4 full-screen on   # with a real keyboard: without Android's bar and the row of extra keys
 antux-xfce4 screen smooth    # smooth 60 FPS video on the whole tablet screen, but less sharp; back: screen sharp
@@ -43,7 +43,7 @@ accessibility service: Termux:X11's preferences > Keyboard.
 Measured on a Galaxy Z Fold 7 (Snapdragon 8 Elite, Adreno 830), inner screen. All of them apply only if `/dev/kgsl-3d0` is there and
 `/dev/mali0` is not.
 
-- **`MESA_VK_WSI_PRESENT_MODE=fifo`**, set by `start-x11.sh`. With `immediate`, about one picture in ten was partly or completely black
+- **`MESA_VK_WSI_PRESENT_MODE=fifo`**, set in `~/.config/linux-gpu.sh`. With `immediate`, about one picture in ten was partly or completely black
   in full-screen video with smooth timing; with `fifo`, none of 700. `mailbox` shows only about 50 uneven pictures per second.
 - **Compositor off, `vblank_mode=off`**, as on Mali. `xpresent` shows 49 instead of 117 pictures per second while a window moves.
   Chromium uses Vulkan, but only without the compositor: about 50% more pictures per second.
@@ -52,6 +52,7 @@ Measured on a Galaxy Z Fold 7 (Snapdragon 8 Elite, Adreno 830), inner screen. Al
   waits for a new screen size, makes Termux:X11 read the rate again, and sets the size of panel and desktop icons. It uses no CPU time while waiting.
 - **Apps from Ubuntu** use Zink on Turnip from [Mesa for Android containers](https://github.com/lfdevs/mesa-for-android-container). In
   glmark2: 573, instead of 236 with Freedreno's own OpenGL and 82 with the CPU.
+- **Blender, mpv, Chromium and Electron apps from Ubuntu** start with Vulkan from the menu, as on Mali.
 - `ZINK_DEBUG=norp,sync` is not needed: Firefox and Chromium draw everything without it.
 
 | Galaxy Z Fold 7, inner screen, 120 Hz | `v2.1.0-alpha.7` | `v2.1.0-alpha.8` |

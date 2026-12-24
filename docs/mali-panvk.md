@@ -1,7 +1,7 @@
 # ARM Mali GPU acceleration for Ubuntu apps (`mali-panvk`)
 
 > [!NOTE]
-> **Auto-enabled by default on MediaTek ARM Mali hardware** (with an automatic safety guard that skips auto-enable on Mali-G615 where kernel reboots have been reported; opt out anytime with `ANTUX_MALI_PANVK=0` or `mali-panvk disable`). Opt-in on non-MediaTek Mali GPUs (`mali-panvk enable`). Save your work before heavy 3D stress tests.
+> **Auto-enabled by default on MediaTek ARM Mali hardware** (not on Mali-G615, where kernel reboots have been reported, and not on [Mali-G610, G710 and G715](#untested-gpus); opt out anytime with `ANTUX_MALI_PANVK=0` or `mali-panvk disable`). Opt-in on non-MediaTek Mali GPUs (`mali-panvk enable`). Save your work before heavy 3D stress tests.
 
 On ARM Mali, the open [mali-panvk](https://github.com/JimVulkan/mali-panvk) Vulkan 1.4 driver — built from pinned upstream source with AnTux's C patch series and paired with Mesa Zink (OpenGL 4.6 Core/Compatibility & GLES 3.2) and Mesa Rusticl (`OpenCL 3.0`) — runs **every Ubuntu PRoot app** directly on the Mali GPU without starting them one by one.
 
@@ -60,6 +60,18 @@ In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes 
 > Or install any locally built `.so` directly with `mali-panvk install-file /path/to/libvulkan_panfrost.so`.
 
 Some names and icons in Blender's window can be blank at startup until that part of the window is redrawn.
+
+## Untested GPUs
+
+The setup leaves the driver off on **Mali-G610, G710 and G715**: neither we nor the author of mali-panvk have tested it there, and G715 is of
+the same generation as G615, where devices restarted. XFCE4 then draws with the CPU, and GNOME can't be installed. If you want to try it, save
+your work first and tell us what happened, with the text of `antux-xfce4 doctor --report`:
+
+```bash
+termux-panvk enable      # in Termux: the XFCE4 desktop and Termux apps
+mali-panvk enable        # in Ubuntu: Ubuntu's apps
+ANTUX_MALI_PANVK=1 DESKTOP_ENV=gnome bash setup.sh   # GNOME
+```
 
 The measurements were published with `v1.3.1-lebon92.8`. The driver was built again with more fixes in `v1.3.1-lebon92.9` and has not
 changed since; the measurements were not repeated in full.

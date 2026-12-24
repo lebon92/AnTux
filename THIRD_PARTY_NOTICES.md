@@ -41,7 +41,7 @@ notices), plus AnTux's source patch in
 [`scripts/build-mali-panvk-termux.sh`](scripts/build-mali-panvk-termux.sh) rebuild them.
 
 The setup downloads the driver and turns it on automatically on MediaTek devices
-with an ARM Mali GPU, except Mali-G615. On other Mali devices it is downloaded
+with an ARM Mali GPU, except Mali-G615, G610, G710 and G715. On other Mali devices it is downloaded
 only when the device owner runs `mali-panvk enable` or sets
 `ANTUX_MALI_PANVK=1`. `ANTUX_MALI_PANVK=0` or `mali-panvk disable` turns
 it off, and `mali-panvk remove` deletes it.
@@ -61,7 +61,9 @@ with [`docs/gnome-mutter-idle.patch`](docs/gnome-mutter-idle.patch) by
 [`scripts/build-gnome-mutter.sh`](scripts/build-gnome-mutter.sh).
 On Qualcomm Adreno, the setup downloads Mesa (MIT) from the releases of
 <https://github.com/lfdevs/mesa-for-android-container>. The device owner installs the Anland Termux app from that
-project. Firefox comes from <https://packages.mozilla.org>.
+project. Firefox comes from <https://packages.mozilla.org>. Chromium comes from xtradeb, an
+unofficial package source by other people: <https://launchpad.net/~xtradeb/+archive/ubuntu/apps>.
+The setup checks the source's key and takes nothing but Chromium from it.
 
 ## No endorsement
 

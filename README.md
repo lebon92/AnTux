@@ -73,6 +73,7 @@ Not sure? Take XFCE4. GNOME is newer and has more [known limits](docs/gnome.md#k
 | **Qualcomm Adreno** | GPU | GPU | Turnip + Zink for XFCE4; Turnip + Freedreno for GNOME |
 | **MediaTek with ARM Mali** | GPU | GPU | [PanVK](https://github.com/JimVulkan/mali-panvk) + Zink, turned on by the setup |
 | **MediaTek with Mali-G615** | CPU | no | PanVK stays off: restarts of the device were reported |
+| **MediaTek with Mali-G610, G710 or G715** | CPU | no | PanVK stays off: nobody has tested it there yet. You can [turn it on yourself](docs/mali-panvk.md#untested-gpus) |
 | **Other ARM Mali** (Exynos...) | CPU; GPU for single apps | no | VirGL with `gpu-run`; PanVK on request |
 | **Others** | CPU | no | Mesa's software rendering |
 
@@ -127,6 +128,7 @@ Commands and settings have new names: `droiddesk-gnome` is now `antux-gnome`, `D
 | `antux-xfce4 start` / `stop` / `restart` | XFCE4 |
 | `antux-gnome start` / `stop` / `restart` | GNOME |
 | `antux-xfce4 doctor`, `antux-gnome doctor` | Checks GPU, sound, CPU use and more, says how to fix problems, changes nothing |
+| `antux-xfce4 doctor --report`, `antux-gnome doctor --report` | The same with facts about your device and drivers, to copy into a bug report |
 | `antux-xfce4 sound`, `antux-gnome sound` | No sound any more? Starts the sound server again, the desktop stays open |
 | `antux-xfce4 fast-cores on`, `antux-gnome fast-cores on` | Programs open faster, with a small Termux window in the corner |
 | `antux-xfce4 screen smooth`, `full-screen on` | Smoother video on large screens; real full screen for a keyboard |

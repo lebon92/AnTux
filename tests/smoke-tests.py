@@ -29,6 +29,7 @@ EMBEDDED = [
     ("termux-panvk", "cat > \"${TERMUX_PREFIX}/bin/termux-panvk\" << 'TPANVK'\n", "\nTPANVK\n"),
     ("antux-xfce4", "cat > \"${TERMUX_PREFIX}/bin/antux-xfce4\" << 'DDXFCE'\n", "\nDDXFCE\n"),
     ("antux-gnome", "cat > \"$tool\" << 'DDGNOME'\n", "\nDDGNOME\n"),
+    ("antux-report", "cat > \"${TERMUX_PREFIX}/bin/antux-report\" << 'DDREPORT'\n", "\nDDREPORT\n"),
     ("Ubuntu xdg-open", "cat > /usr/local/bin/xdg-open << 'PXDGOPEN'\n", "\nPXDGOPEN\n"),
     ("Ubuntu antux-post-install-fix.sh", "cat > /usr/local/bin/antux-post-install-fix.sh << 'DDFIXEOF'\n", "\nDDFIXEOF\n"),
     ("Ubuntu citrix-selfservice", "cat > /usr/local/bin/citrix-selfservice << 'CSSEOF'\n", "\nCSSEOF\n"),
@@ -67,6 +68,28 @@ print("OK: the uninstaller's copy")
 meta = json.loads(re.search(r"""printf '(\{"uuid".*?\})\\n' > "\$ext/metadata.json\"""", src).group(1))
 assert f"/extensions/{meta['uuid']}\"" in src and f"extensions enabled {meta['uuid']}" in src, "the extension's folder or start doesn't match its uuid"
 print(f"OK: GNOME extension {meta['uuid']}")
+
+# ---- JavaScript: GNOME's extension, its first scale on each screen, and the two small services ----
+node = shutil.which("node")
+scripts = [(n, re.search(e, src, re.S).group(1)) for n, e in (
+    ("extension.js", r"""cat > "\$ext/extension.js" << 'E'\n(.*?)\nE\n"""),
+    ("antux-gnome-power", r"""antux-gnome-power" << 'E'\n#![^\n]*\n(.*?)\nE\n"""),
+    ("antux-gnome-permissions", r"""antux-gnome-permissions" << 'E'\n#![^\n]*\n(.*?)\nE\n"""))]
+if node:
+    for name, code in scripts:
+        res = subprocess.run([node, "--input-type=module", "--check"], input=code, text=True, capture_output=True)
+        assert res.returncode == 0, f"{name}: {res.stderr}"
+        print(f"OK: {name}")
+    functions = "".join(re.findall(r"^function (?:isPhoneScreen|firstScale)\(.*?^}\n", scripts[0][1], re.S | re.M))
+    screens = {"2960x1848 tablet": 2, "1848x2960": 2, "1968x2184 Fold": 2, "1080x2520 phone": 2, "2520x1080": 2, "1080x2400 phone": 2,
+               "2400x1080": 2, "1920x1080 monitor": 1, "2560x1440": 1, "3840x2160": 1.5, "2560x1080 ultrawide": 1, "2560x1010": 1, "3440x1440": 1.5}
+    for screen, scale in screens.items():
+        size = screen.split()[0].replace("x", ",")
+        got = subprocess.check_output([node, "-e", functions + f"console.log(firstScale({size}))"], text=True).strip()
+        assert float(got) == scale, f"GNOME's first scale on {screen}: {got} instead of {scale}"
+    print("OK: GNOME's first scale on 13 screens")
+else:
+    print("skip JavaScript (node is not installed)")
 
 # ---- the old name, only where it is meant ----
 ALLOWED = {

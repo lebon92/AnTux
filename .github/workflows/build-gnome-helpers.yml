@@ -1,0 +1,38 @@
+name: Build GNOME's helpers
+
+# Builds the small libraries inside the setup again from docs/gnome-*.c and compares them.
+on:
+  push:
+    paths: ['docs/gnome-*.c', 'scripts/build-gnome-helpers.sh', '.github/workflows/build-gnome-helpers.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: gldirect, gbmheap, steady-refresh
+    runs-on: ubuntu-24.04-arm
+    container: ubuntu:26.04
+
+    steps:
+      - name: Install the compiler
+        run: |
+          apt-get update -y
+          apt-get install -y --no-install-recommends git ca-certificates gcc libc6-dev libgbm-dev libdrm-dev
+
+      - name: Checkout AnTux
+        uses: actions/checkout@v7
+
+      # A difference without a change of the sources comes from a newer compiler in Ubuntu
+      - name: Build and compare
+        run: bash scripts/build-gnome-helpers.sh /tmp/helpers
+
+      - name: Upload the result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gnome-helpers
+          path: |
+            /tmp/helpers/*.so
+            /tmp/helpers/*.b64
