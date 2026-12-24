@@ -2748,6 +2748,34 @@ if [ -e /dev/kgsl-3d0 ] && [ ! -e /dev/mali0 ]; then
     export DROIDDESK_GPU_ACTIVE=adreno
 fi
 E
+    # Keeps GNOME still when the phone's screen changes its refresh rate. Source: docs/gnome-steady-refresh.c
+    write_helper steady-refresh.so << 'B'
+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
+B
     v=$(gpu_name)
     case "$v" in *FD[0-9]*|*Adreno*) echo "[+] GPU: $v" ;; *) die "The Adreno driver does not answer on this GPU (${v:-no answer}). GNOME needs it. Use XFCE4 on this device." ;; esac
 }
@@ -2976,13 +3004,23 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 const HIDE = ['_network', '_bluetooth', '_volumeOutput', '_volumeInput', '_brightness', '_powerProfiles', '_rfkill', '_backlight', '_autoRotate', '_thunderbolt'];
 const CONFIG = GLib.get_user_config_dir();
 const SCALES = `${CONFIG}/droiddesk-gnome-scales.json`; // {"2960x1848": 2}: the last scale used on each screen size
+// Phones and foldables with a Qualcomm GPU: small screens with many pixels. MediaTek tablets keep the rules they had.
+const ADRENO = GLib.getenv('DROIDDESK_GPU_ACTIVE') === 'adreno';
 const DISPLAY = ['org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig'];
 
 function write(path, text) {
     GLib.file_set_contents_full(path, text, GLib.FileSetContentsFlags.CONSISTENT, 0o600);
 }
 
+// A phone's own screen, upright or turned. 2560 pixels wide is an ultrawide monitor.
+function isPhoneScreen(width, height) {
+    const long = Math.max(width, height), short = Math.min(width, height);
+    return ADRENO && short >= 1000 && short < 1200 && long / short > 2.1 && long !== 2560;
+}
+
 function firstScale(width, height) {
+    if (isPhoneScreen(width, height) || (ADRENO && Math.min(width, height) >= 1800 && Math.max(width, height) / Math.min(width, height) < 1.3))
+        return 2; // the second one is the inner screen of a foldable
     if (width / height > 1.7) // an external monitor, some of its height goes to Android's bars
         return width >= 3200 ? 1.5 : 1;
     return Math.max(width, height) >= 2400 ? 2 : 1;
@@ -3087,7 +3125,7 @@ export default class DroidDesk {
                 scale = best;
             }
         }
-        if (width < 1200) // a small window on Android's desktop
+        if (width < 1200 && !isPhoneScreen(width, height)) // a small window on Android's desktop
             return;
         this._scales[size] = scale;
         write(SCALES, JSON.stringify(this._scales));
@@ -3385,6 +3423,7 @@ else gsettings set org.gnome.desktop.search-providers disabled "['org.gnome.Soft
 [ ! -s /usr/local/lib/droiddesk/gldirect.so ] || export LD_PRELOAD=/usr/local/lib/droiddesk/gldirect.so
 dbus-update-activation-environment WAYLAND_DISPLAY=wayland-droiddesk ${LD_PRELOAD:+LD_PRELOAD="$LD_PRELOAD"}
 [ ! -x /usr/local/bin/droiddesk-gnome-power ] || /usr/local/bin/droiddesk-gnome-power &
+[ "${DROIDDESK_GPU_ACTIVE:-}" != adreno ] || [ ! -s /usr/local/lib/droiddesk/steady-refresh.so ] || export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}/usr/local/lib/droiddesk/steady-refresh.so"
 exec gnome-shell --wayland --anland --anland-socket="$ANLAND_SOCKET" --wayland-display=wayland-droiddesk
 E
     chmod 755 "$ROOT/usr/local/bin/droiddesk-gnome-session" "$ROOT/usr/local/bin/droiddesk-gnome-shell" "$ROOT/usr/local/bin/droiddesk-open" "$ROOT/usr/local/bin/droiddesk-gnome-terminal" \
@@ -3634,6 +3673,7 @@ do_doctor() {
         *) info "Super and Alt+Tab" "unknown. Check from a PC: adb shell settings get secure enabled_accessibility_services" ;;
     esac
     if [ "$(getprop persist.sys.fflag.override.settings_enable_monitor_phantom_procs 2>/dev/null)" = false ]; then ok "Android's limit for child processes" "off"
+    elif is_adreno; then info "Android's limit for child processes" "unknown. Check from a PC: adb shell settings get global settings_enable_monitor_phantom_procs (false is right)"
     else no "Android's limit for child processes" "on, it can end GNOME. Fix: Developer options > Disable child process restrictions"; fi
     info "Battery limits" "apps can't read them. Check from a PC: adb shell dumpsys deviceidle whitelist (com.termux and $APP should be there)"
     if [ "$bad" = 0 ]; then echo "[+] No problems found."; else echo "[!] $bad problem(s) found."; fi

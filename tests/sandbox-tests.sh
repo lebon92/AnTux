@@ -82,6 +82,7 @@ test_gnome() {
     # Qualcomm Adreno has a way of its own, and a Mali GPU never takes it
     touch "$d/kgsl"; hasnt "GNOME: Adreno needs no Mali GPU" "Mali" "$(dg start)"
     has "GNOME: Adreno's driver must be the expected one" "does not have the expected checksum" "$(touch "$d/app"; mkdir -p "$root/ubuntu/rootfs/usr/bin"; printf '#!/bin/bash\nexit 0\n' > "$d/bin/curl"; chmod +x "$d/bin/curl"; sed 's/^case "${1:-status}" in$/[ "${1:-}" != adreno ] || { install_adreno_driver; exit; }; &/' "$d/tool.sh" > "$d/tool2.sh"; HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash "$d/tool2.sh" adreno 2>&1)"
+    same "GNOME: the refresh helper is for Adreno only" "yes" "$(embedded DDGNOME | sed -n '/^install_adreno_driver() {/,/^}/p' | grep -q 'write_helper steady-refresh.so' && [ "$(embedded DDGNOME | grep -c 'write_helper steady-refresh.so')" = 1 ] && echo yes)"
     touch "$d/mali0"; same "GNOME: Mali devices get no Adreno driver" "|no" "$(HOME="$d/home" PREFIX="$d" TMPDIR="$d/tmp" PATH="$d/bin:$PATH" bash "$d/tool2.sh" adreno 2>&1)|$([ -e "$root/ubuntu/rootfs/usr/local/lib/droiddesk/adreno/build" ] && echo yes || echo no)"
     rm -rf "$d/kgsl" "$d/app" "$d/bin/curl" "$root/ubuntu/rootfs/usr/local/lib/droiddesk/adreno" "$root/ubuntu/rootfs/usr/local/lib/aarch64-linux-gnu"; : > "$d/calls"
     touch "$d/mali0"; has "GNOME: refuses without the GPU driver" "mali-panvk enable" "$(dg install)"
@@ -100,7 +101,7 @@ test_gnome() {
     mkdir -p "$root/ubuntu/rootfs/run"; touch "$root/ubuntu/rootfs/run/reboot-required"
     GNOME_SCALE=1.33 dg start >/dev/null
     same "GNOME: no leftover restart notice" "no" "$([ -e "$root/ubuntu/rootfs/run/reboot-required" ] && echo yes || echo no)"
-    has "GNOME: the power menu's service is started" "/usr/local/bin/droiddesk-gnome-power &" "$(embedded DDGNOME | grep -B1 '^exec gnome-shell')"
+    has "GNOME: the power menu's service is started" "/usr/local/bin/droiddesk-gnome-power &" "$(embedded DDGNOME | grep -B2 '^exec gnome-shell')"
     has "GNOME: keyboard and scale are passed on" "login ubuntu --user ubuntu --shared-tmp -- /usr/local/bin/droiddesk-gnome-session fr oss 1.33" "$(cat "$d/calls")"
     mkdir -p "$root/ubuntu-gnome/rootfs/etc" "$root/ubuntu-gnome/rootfs/usr/local/bin"; cp -p "$root/ubuntu/rootfs/usr/local/bin/droiddesk-gnome-session" "$root/ubuntu-gnome/rootfs/usr/local/bin/"; : > "$d/calls"; dg start >/dev/null
     has "GNOME: the second container of alpha 1 still works" "login ubuntu-gnome --user ubuntu" "$(cat "$d/calls")"; rm -rf "$root/ubuntu-gnome"

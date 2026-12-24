@@ -1,8 +1,9 @@
 #!/bin/bash
-# DroidDesk: build GNOME's four small helpers from their sources and compare them with the ones inside the setup.
+# DroidDesk: build GNOME's five small helpers from their sources and compare them with the ones inside the setup.
 #
 #   gldirect.so  docs/gnome-gldirect.c   lets OpenGL apps show their pictures     needs: arm64 Ubuntu 26.04 with gcc, libc6-dev,
 #   gbmheap.so   docs/gnome-gbmheap.c    lets Chromium draw its pages on the GPU         libgbm-dev and libdrm-dev
+#   steady-refresh.so  docs/gnome-steady-refresh.c   Adreno: rest when the screen slows down   needs: the same Ubuntu
 #   aaudio-close.so  docs/gnome-aaudio-close.c   keeps the sound server from freezing   needs: Termux itself, with clang (21.1.8)
 #   window.dex   docs/TermuxWindow.java  small Termux window for the fast cores   needs: JDK 21, and ANDROID_HOME with
 #                                                                                 build-tools 36.1.0 and platform android-36.1
@@ -33,7 +34,7 @@ if [ "$(uname -o)" = Android ]; then
     embedded "write_helper aaudio-close.so" | gzip -dc > setup-aaudio-close.so
     compare aaudio-close.so setup-aaudio-close.so
 elif [ "$(uname -m)" = aarch64 ] && command -v gcc >/dev/null; then
-    for n in gldirect gbmheap; do
+    for n in gldirect gbmheap steady-refresh; do
         gcc -shared -fPIC -O2 -Wall -Wextra -I/usr/include/libdrm -Wl,--build-id=none -o "$n.so" "$TOP/docs/gnome-$n.c" -ldl
         strip "$n.so"
         gzip -9nc "$n.so" | base64 -w 124 > "$n.so.b64"
@@ -41,7 +42,7 @@ elif [ "$(uname -m)" = aarch64 ] && command -v gcc >/dev/null; then
         compare "$n.so" "setup-$n.so"
     done
 else
-    echo "[*] gldirect.so and gbmheap.so: skipped, they need arm64 and gcc. aaudio-close.so: run this in Termux."
+    echo "[*] gldirect.so, gbmheap.so and steady-refresh.so: skipped, they need arm64 and gcc. aaudio-close.so: run this in Termux."
 fi
 
 D8="${ANDROID_HOME:-/none}/build-tools/36.1.0/lib/d8.jar" ANDROID="${ANDROID_HOME:-/none}/platforms/android-36.1/android.jar"
