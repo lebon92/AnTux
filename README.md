@@ -76,8 +76,16 @@ Not sure? Take XFCE4. GNOME is newer and has more [known limits](docs/gnome.md#k
 | **Other ARM Mali** (Exynos...) | CPU; GPU for single apps | no | VirGL with `gpu-run`; PanVK on request |
 | **Others** | CPU | no | Mesa's software rendering |
 
-**Tested on two devices only:** Galaxy Tab S11 Ultra and Galaxy Z Fold 7, both with Android 17. Other devices should work,
-but nobody has checked them yet.
+### Tested devices
+
+| Device | Chip, GPU | Android | XFCE4 | GNOME |
+| --- | --- | --- | --- | --- |
+| Samsung Galaxy Tab S11 Ultra | Dimensity 9400+, Mali-G925 | 17 | works | works |
+| Samsung Galaxy Z Fold 7 | Snapdragon 8 Elite, Adreno 830 | 17 | works | works |
+
+Other devices should work, but we have not checked them ourselves. **Did you try AnTux on yours?**
+[Report your device](https://github.com/lebon92/AnTux/issues/new?template=device-report.yml), whether it works or not. It takes two
+minutes and a GitHub account. You can also read [all reports from users](https://github.com/lebon92/AnTux/issues?q=is%3Aissue+label%3A%22device+report%22).
 
 ## Install
 

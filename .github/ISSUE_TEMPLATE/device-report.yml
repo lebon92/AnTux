@@ -1,0 +1,87 @@
+name: Device report
+description: Tell others if AnTux works on your phone or tablet, or not. Both answers help.
+title: "[Device] "
+labels: ["device report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing AnTux! This takes about two minutes. Please send one report for each device.
+
+        Put the name of your device and the result in the title, for example `[Device] Galaxy Tab S11 Ultra: works`.
+
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Brand and model.
+      placeholder: Samsung Galaxy Tab S11 Ultra
+    validations:
+      required: true
+
+  - type: input
+    id: chip
+    attributes:
+      label: Chip and GPU
+      description: Leave this empty if you don't know. The report below shows it too.
+      placeholder: Dimensity 9400+, Mali-G925
+
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      placeholder: "17"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: AnTux version
+      placeholder: 2.1.1
+    validations:
+      required: true
+
+  - type: dropdown
+    id: xfce4
+    attributes:
+      label: Does XFCE4 work?
+      options:
+        - Not tried
+        - Works well
+        - Works, with problems
+        - Doesn't work
+      default: 0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: gnome
+    attributes:
+      label: Does GNOME work?
+      options:
+        - Not tried
+        - Works well
+        - Works, with problems
+        - Doesn't work
+      default: 0
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: What works, and what doesn't?
+      description: |
+        For example: speed, browsers, video, sound, keyboard and mouse, an external monitor, sleep, long sessions.
+        If something fails, tell us at which step, and copy the error message.
+
+  - type: textarea
+    id: report
+    attributes:
+      label: Report from your device
+      description: |
+        Run this in Termux and paste everything it prints: `antux-xfce4 doctor --report` for XFCE4, or `antux-gnome doctor --report` for GNOME.
+        It shows your device, GPU and drivers, without serial numbers or names.
+        Leave this empty if the setup failed before the command was installed.
+      render: text

@@ -65,7 +65,7 @@ Some names and icons in Blender's window can be blank at startup until that part
 
 The setup leaves the driver off on **Mali-G610, G710 and G715**: neither we nor the author of mali-panvk have tested it there, and G715 is of
 the same generation as G615, where devices restarted. XFCE4 then draws with the CPU, and GNOME can't be installed. If you want to try it, save
-your work first and tell us what happened, with the text of `antux-xfce4 doctor --report`:
+your work first and tell us what happened in a [device report](https://github.com/lebon92/AnTux/issues/new?template=device-report.yml):
 
 ```bash
 termux-panvk enable      # in Termux: the XFCE4 desktop and Termux apps
