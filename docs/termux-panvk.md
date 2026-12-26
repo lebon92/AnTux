@@ -53,7 +53,7 @@ ANTUX_TERMUX_PANVK=0 bash setup.sh # install without it
 
 | Question | Answer |
 | --- | --- |
-| Can PanVK be built for Bionic with X11 presentation? | Yes. Upstream v1.7.0 plus patches `0001` to `0003` builds on the tablet with Termux's Clang 21. |
+| Can PanVK be built for Bionic with X11 presentation? | Yes. Upstream v1.7.0 plus patches `0001` to `0005` builds on the tablet with Termux's Clang 21. |
 | Can Termux's own Mesa use it for OpenGL? | Yes. Termux Mesa already ships Zink with GLX and EGL. It reports OpenGL 4.6 and OpenGL ES 3.2. |
 | Does the default Vulkan loader work? | No. `vulkan-loader-android` points to Android's own `libvulkan.so`, which ignores `VK_DRIVER_FILES`. |
 | Can the Khronos loader be installed instead? | Yes. `vulkan-loader-generic` replaces `vulkan-loader-android`, which changes Vulkan for all of Termux. |
@@ -67,6 +67,10 @@ Linux with X11 rather than as Android. It hard-codes the standard Termux prefix.
 `ANTUX_WSI_AHB=1` is set, as XFCE4's start script does. Termux:X11 shows such a picture without a copy if it covers the whole
 screen. In a window it still copies it, but from cached memory: 1 ms instead of 7 ms for 2960x1788. If Android's buffer does
 not fit or the X server refuses it, the driver uses a plain dma-buf.
+
+Since revision 4 (v2.1.2), `ANTUX_WSI_CACHED=1` limits these Android buffers to pictures that cover the whole screen. Other windows get cached
+memory from the driver itself, see [XFCE4's own build](mali-panvk.md#xfce4s-own-build): glmark2 rose from about 340 to about 455 on the slow CPU
+cores, because the server no longer locks an Android buffer for each copy. 784 pictures up to 2960x1704 were compared pixel by pixel: no errors.
 
 ## Build the driver
 

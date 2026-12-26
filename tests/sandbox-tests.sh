@@ -69,6 +69,18 @@ test_xfce_tool() {
     has "XFCE4: sound is for this device only" "listen=127.0.0.1 auth-ip-acl=127.0.0.1" "$(cat "$d/pa")"
     has "XFCE4: start before install" "not installed" "$(dx start)"; has "XFCE4: status" "not running" "$(dx status)"
     : > "$d/calls"; dx fast-cores auto; hasnt "XFCE4: no small window without asking" "am start" "$(cat "$d/calls")"
+    # Mali with its driver, large screen: the small window opens by itself, and the display server stays on the slow cores
+    mkdir -p "$d/usr/opt/antux-mali-panvk"; touch "$d/usr/opt/antux-mali-panvk/enabled" "$d/mali"
+    for c in 0:2400000 1:2400000 2:3300000 3:3700000; do mkdir -p "$d/cpu/cpu${c%:*}/cpufreq"; echo "${c#*:}" > "$d/cpu/cpu${c%:*}/cpufreq/cpuinfo_max_freq"; done
+    printf '#!/bin/bash\necho "  $FAKE_SCREEN  119.96*+"\n' > "$d/bin/xrandr"; printf '#!/bin/bash\necho "taskset $*" >> "%s/calls"\n' "$d" > "$d/bin/taskset"
+    cp "$d/bin/pgrep" "$d/pgrep.none"; printf '#!/bin/bash\ncase "$*" in *termux-x11*) echo 4242 ;; *) exit 1 ;; esac\n' > "$d/bin/pgrep"; chmod +x "$d/bin"/*
+    fc() { : > "$d/calls"; FAKE_SCREEN="$1" ANTUX_MALI_DEV="$d/$2" ANTUX_KGSL="$d/$3" ANTUX_CPU="$d/cpu" dx fast-cores "${4:-auto}" >/dev/null; cat "$d/calls"; }
+    has "Mali tablet: display server on the slow cores" "taskset -ap 3 4242" "$(fc 2960x1704 mali none)"
+    same "Mali phone: not by itself" "" "$(fc 2340x1080 mali none)"; same "Adreno: not by itself" "" "$(fc 2960x1704 none mali)"
+    fc 2960x1704 mali none off >/dev/null; same "Mali tablet: 'off' is respected" "" "$(fc 2960x1704 mali none)"
+    fc 2960x1704 mali none on >/dev/null; has "Mali tablet: 'on' again" "taskset" "$(fc 2960x1704 mali none)"
+    fc 2960x1704 none mali off >/dev/null; same "Adreno: 'off' leaves no trace" "no" "$([ -e "$d/home/.local/share/antux-xfce4/fast-cores-off" ] && echo yes || echo no)"
+    mv "$d/pgrep.none" "$d/bin/pgrep"; rm -rf "$d/usr/opt/antux-mali-panvk" "$d/mali" "$d/bin/taskset" "$d/bin/xrandr"
     dx screen smooth >/dev/null; has "XFCE4: smooth screen" "displayResolutionMode:scaled displayScale:150" "$(cat "$d/calls")"
     out=$(find "$d/home" "$d/usr" -type f -exec sha256sum {} + | sort); dx doctor >/dev/null; same "XFCE4: doctor changes nothing" "$out" "$(find "$d/home" "$d/usr" -type f -exec sha256sum {} + | sort)"
     # Chromium: Vulkan only without the compositor
@@ -380,6 +392,12 @@ test_mali_panvk() {
         echo "${rev% *}" > "$d/drv/revision"
         same "driver revision ${rev% *}" "${rev#* }" "$(ANTUX_KGSL="$d/none" ANTUX_PANVK_DIR="$d/drv" bash -c '. "$1"; echo "$ANTUX_GPU_ACTIVE"' _ "$d/env.sh")"
     done
+    # XFCE4's own driver build and its setting never reach GNOME
+    cached() { ANTUX_XFCE4_MARK="$d/$1" ANTUX_KGSL="$d/none" ANTUX_PANVK_DIR="$d/drv" bash -c '. "$1"; echo "${ANTUX_WSI_CACHED:-none}"' _ "$d/env.sh"; }
+    touch "$d/xfce4"; same "cached pictures only on XFCE4" "1 none" "$(cached xfce4) $(cached gnome)"
+    zip_for() { ANTUX_XFCE4_MARK="$d/$1" bash -c '. <(sed -n "/^DRIVER_REV=/,/^fi$/p" "$1"); echo "$DRIVER_REV $RELEASE $ZIP_NAME"' _ "$d/tool.sh"; }
+    same "XFCE4 gets its own driver" "6 v2.1.2 mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip" "$(zip_for xfce4)"
+    same "GNOME keeps its driver" "5 v2.1.1 mali-panvk-glibc-27.0.0-devel-f434375-antux.zip" "$(zip_for gnome)"
     unset FAKE_GPU
     # Qualcomm Adreno: Zink only with a Turnip that supports Android's Adreno driver
     [ ! -e /dev/mali0 ] || return 0

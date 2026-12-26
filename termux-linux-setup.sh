@@ -850,13 +850,13 @@ write_termux_panvk() {
 set -u
 umask 022
 
-DRIVER_REV="3"
-RELEASE="v2.1.1"
+DRIVER_REV="4"
+RELEASE="v2.1.2"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
-ZIP_NAME="mali-panvk-termux-27.0.0-devel-f434375-antux-r3.zip"
+ZIP_NAME="mali-panvk-termux-27.0.0-devel-f434375-antux-r4.zip"
 ZIP_URL="${ANTUX_TERMUX_PANVK_URL:-https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}}"
-ZIP_SHA256="611d2b45336d572d35221fb47867aae62cee4c551ceb850aa446ecb266f89bb6"
-DRIVER_SHA256="250303ba76bc095029fc8a05298dffd906ef1056d2987af5636264767617c453"
+ZIP_SHA256="5405f509765ce93920deeba954f6515f646e5d1c4b7bc9ac9715c5b3fb115b3d"
+DRIVER_SHA256="1c8f0cd9bbfef001b2547566a3ca86965d4cdb6170cb5819c764b697021d1a7b"
 
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 DIR="${ANTUX_TERMUX_PANVK_DIR:-$PREFIX/opt/antux-mali-panvk}"
@@ -1476,6 +1476,8 @@ if [ "${ANTUX_GPU:-}" != "software" ] && [ "${ANTUX_GPU:-}" != "virgl" ] && \
     export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink ANTUX_GPU_ACTIVE=panvk
     export MESA_SHADER_CACHE_MAX_SIZE="${MESA_SHADER_CACHE_MAX_SIZE:-2G}"
     export RUSTICL_ENABLE="${RUSTICL_ENABLE:-zink,llvmpipe}"
+    # XFCE4: window pictures in cached memory, which Termux:X11 copies several times as fast. GNOME has no such file.
+    [ ! -e "${ANTUX_XFCE4_MARK:-/usr/local/lib/antux/xfce4}" ] || export ANTUX_WSI_CACHED="${ANTUX_WSI_CACHED:-1}"
 elif [ "${ANTUX_GPU:-}" != "software" ] && [ "${ANTUX_GPU:-}" != "virgl" ] && \
    [ -e "${ANTUX_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e /dev/mali0 ] && \
    grep -qs /dev/kgsl-3d0 "${ANTUX_TURNIP:-/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so}" \
@@ -1509,6 +1511,15 @@ ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-antux.zip"
 ZIP_URL="https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}"
 ZIP_SHA256="973da2c36259d4262b74b290311fb30888afef3f450b75cd3987f62d48932f11"
 DRIVER_SHA256="72365748a43991165c1a083279395ff06e938898aa380360bafdb83cbb5e6687"
+# XFCE4 has a build of its own: also with Mesa 26.3's fixes for Mali, and window pictures in cached memory. GNOME keeps the one above.
+if [ -e "${ANTUX_XFCE4_MARK:-/usr/local/lib/antux/xfce4}" ]; then
+    DRIVER_REV="6"
+    RELEASE="v2.1.2"
+    ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip"
+    ZIP_URL="${ANTUX_MALI_PANVK_URL:-https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}}"
+    ZIP_SHA256="fceb78ff1e65dbaf5eb091685c58fe1295b6bf99a607abc27dab8b4d3ffed76d"
+    DRIVER_SHA256="c18a0474a10ed17e8a1b342536595c1e8acee3c21ed8a614f20967a6d2f59113"
+fi
 
 DIR="${ANTUX_PANVK_DIR:-/usr/local/lib/antux/mali-panvk}"
 DIR="${DIR%/}"
@@ -2162,6 +2173,8 @@ mkdir -p /etc/dpkg/dpkg.cfg.d
 echo 'post-invoke=if [ -x /usr/local/bin/antux-post-install-fix.sh ]; then /usr/local/bin/antux-post-install-fix.sh || true; fi' > /etc/dpkg/dpkg.cfg.d/99-antux-app-fixes
 /usr/local/bin/antux-post-install-fix.sh || true
 CFGEOF
+    # Tells Ubuntu's driver tools that this Ubuntu belongs to XFCE4 (removed if it now belongs to GNOME)
+    if [ "$WANT_GNOME" = true ]; then echo 'rm -f /usr/local/lib/antux/xfce4'; else echo ': > /usr/local/lib/antux/xfce4'; fi >> "$usercfg_host"
     chmod +x "$usercfg_host"
     run_logged "Configuring ${PROOT_LABEL} user & Mali gpu-run helper..." \
         proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$usercfg_guest" "$SETUP_USERNAME" || \
@@ -4089,6 +4102,7 @@ window_helper() {
 }
 slow_cores() { grep -q moderate "/proc/$(pgrep -x xfwm4 | head -1)/cpuset" 2>/dev/null; }
 fast_window() {
+    pin_display
     window_helper 2955 1843 3335 2183 | grep -q '^result [0-9]' || return 1
     sleep 0.5; am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1
     for _ in 1 2 3 4 5 6 7 8; do slow_cores || return 0; sleep 0.5; done
@@ -4099,6 +4113,30 @@ x11_set() { timeout 10 termux-x11-preference "$@" </dev/null >/dev/null 2>&1 || 
 
 # Settings of the running desktop, as its programs see them
 is_adreno() { [ -e "${ANTUX_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${ANTUX_MALI_DEV:-/dev/mali0}" ]; }
+
+# Mali GPU with its driver on, large screen: the fast cores are the normal setting, until 'fast-cores off'. Measured on a Galaxy
+# Tab S11 Ultra: programs compute 1.6 times as fast on one core and 2.1 times as fast on all.
+is_mali() { [ -e "${ANTUX_MALI_DEV:-/dev/mali0}" ] && ! is_adreno && [ -e "$PREFIX/opt/antux-mali-panvk/enabled" ]; }
+fast_wanted() {
+    local w h
+    [ ! -e "$LIB/fast-cores-on" ] || return 0
+    is_mali && [ ! -e "$LIB/fast-cores-off" ] || return 1
+    read -r w h _ <<< "$(screen_now)"
+    [ "${w:-0}" -ge 1400 ] && [ "${h:-0}" -ge 1400 ]
+}
+# With the fast cores, graphics on Mali lost about a quarter of their speed. Most of it comes back if the display server
+# stays on the slow ones. The setting holds until the display server ends.
+pin_display() {
+    local c f low="" mask=0 p
+    is_mali || return 0
+    for c in "${ANTUX_CPU:-/sys/devices/system/cpu}"/cpu[0-9]*; do
+        read -r f 2>/dev/null < "$c/cpufreq/cpuinfo_max_freq" || continue
+        if [ -z "$low" ] || [ "$f" -lt "$low" ]; then low="$f" mask=0; fi
+        [ "$f" != "$low" ] || mask=$((mask | 1 << ${c##*/cpu}))
+    done
+    [ "$mask" -gt 0 ] || return 0
+    for p in $(pgrep -f '^termux-x11 com.termux.x11'); do taskset -ap "$(printf %x "$mask")" "$p" >/dev/null 2>&1; done
+}
 
 # Phones with a variable refresh rate slow their screen down to 60 Hz while nothing moves. Termux:X11 reads the rate only when
 # it lays out the screen, so after opening or closing a foldable phone it can stay at 60 Hz: Firefox then scrolls at 57 pictures
@@ -4198,7 +4236,7 @@ do_doctor() {
         t=$(ticks); sleep 5; v=$(( ($(ticks) - t) / 5 ))  # 100 ticks per second: percent of one core
         if [ "$v" -le 15 ]; then ok "CPU use of the desktop now" "$v% of one core"; else info "CPU use of the desktop now" "$v% of one core. More than 15% is normal only while a program works"; fi
         if ! slow_cores; then ok "Fast CPU cores" "in use"
-        elif [ -e "$LIB/fast-cores-on" ]; then no "Fast CPU cores" "not used. Is the small Termux window gone? Fix: antux-xfce4 fast-cores now"
+        elif fast_wanted; then no "Fast CPU cores" "not used. Is the small Termux window gone? Fix: antux-xfce4 fast-cores now"
         else info "Fast CPU cores" "not used, the normal setting. Programs open faster with a small Termux window: antux-xfce4 fast-cores on"; fi
 
         v=$(PULSE_SERVER=127.0.0.1 timeout 4 pactl info 2>/dev/null | sed -n 's/^Default Sink: //p')
@@ -4237,12 +4275,12 @@ case "${1:-status}" in
     sound)   start_audio || exit 1; timeout 3 pactl info 2>/dev/null | grep "^Default Sink" ;;  # after a freeze, without a restart of XFCE4
     fast-cores)
         case "${2:-}" in
-            on)  mkdir -p "$LIB"; touch "$LIB/fast-cores-on"; echo "[+] The small Termux window opens when XFCE4 starts again. Now: antux-xfce4 fast-cores now" ;;
-            off) rm -f "$LIB/fast-cores-on"; echo "[+] The small Termux window no longer opens when XFCE4 starts. Close it if it is still there." ;;
+            on)  mkdir -p "$LIB"; rm -f "$LIB/fast-cores-off"; touch "$LIB/fast-cores-on"; echo "[+] The small Termux window opens when XFCE4 starts again. Now: antux-xfce4 fast-cores now" ;;
+            off) rm -f "$LIB/fast-cores-on"; ! is_mali || touch "$LIB/fast-cores-off"; echo "[+] The small Termux window no longer opens when XFCE4 starts. Close it if it is still there." ;;
             now) running || die "XFCE4 is not running."
                  fast_window || die "The window could not be opened. Allow Termux to 'Appear on top' in Android's settings and try again."
                  echo "[+] The small Termux window is open: XFCE4 uses the fast CPU cores." ;;
-            auto) [ -e "$LIB/fast-cores-on" ] && fast_window ;;  # used by start-x11.sh
+            auto) fast_wanted && fast_window ;;  # used by start-x11.sh
             *)   die "Use: antux-xfce4 fast-cores on|off|now" ;;
         esac ;;
     follow-screen) follow_screen ;;  # used by start-x11.sh
@@ -4450,6 +4488,8 @@ elif [ "\${ANTUX_GPU_ACTIVE:-}" = "panvk" ]; then
     # The driver then draws into Android buffers: Termux:X11 shows those without a copy on the whole screen, and copies
     # them much faster into a window. Only for Termux:X11; drivers without this ignore it. 0 turns it off.
     export ANTUX_WSI_AHB="\${ANTUX_WSI_AHB:-1}"
+    # Windows that don't cover the screen are copied in any case: faster from the driver's own cached memory. 0 turns it off.
+    export ANTUX_WSI_CACHED="\${ANTUX_WSI_CACHED:-1}"
 fi
 
 export USER="${SETUP_USERNAME}"
@@ -4567,7 +4607,7 @@ fi
 
 # Bring Termux:X11 app to foreground if available
 am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
-# Only after 'antux-xfce4 fast-cores on': a small Termux window, which gives XFCE4 the fast CPU cores
+# After 'antux-xfce4 fast-cores on', and on tablets with a Mali GPU until 'fast-cores off': a small Termux window, which gives XFCE4 the fast CPU cores
 (sleep 3; antux-xfce4 fast-cores auto) >/dev/null 2>&1 &
 # Only on Qualcomm Adreno: keeps 120 Hz and the panel's size right when a foldable phone opens or closes. Ends with Termux:X11
 (sleep 2; antux-xfce4 follow-screen) >/dev/null 2>&1 &

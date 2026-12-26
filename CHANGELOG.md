@@ -5,6 +5,19 @@ DroidDesk: [docs/changelog-before-antux.md](docs/changelog-before-antux.md).
 
 ---
 
+## [Unreleased: v2.1.2]
+
+Only XFCE4 on Mali GPUs. GNOME and Qualcomm Adreno keep their drivers and settings.
+
+### Changed
+- Ubuntu's and Termux's apps show their pictures faster: they are in cached memory now. On a Galaxy Tab S11 Ultra, glmark2 went from about 232 to 327
+  in Ubuntu and from about 337 to 400 in Termux, together with the next point. Firefox's WebGL is about 12% slower.
+- Tablets: XFCE4 uses the fast CPU cores by itself, with the small Termux window in the corner. Programs compute 1.6 times as fast on one core and
+  about twice as fast on all. Off: `antux-xfce4 fast-cores off`.
+- The Mali drivers for XFCE4 contain six fixes from Mesa 26.3.0 to 26.3.3. Ubuntu's driver for XFCE4 is now a separate file from GNOME's.
+
+---
+
 ## [v2.1.1] - 2026-12-24
 
 The first version with the name **AnTux**, and the new stable version. (2.1.0 was only the change of the name and was never published.)

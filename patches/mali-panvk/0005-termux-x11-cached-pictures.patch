@@ -1,0 +1,164 @@
+diff --git a/src/vulkan/wsi/wsi_common_drm.c b/src/vulkan/wsi/wsi_common_drm.c
+index fa1367b..9af38fc 100644
+--- a/src/vulkan/wsi/wsi_common_drm.c
++++ b/src/vulkan/wsi/wsi_common_drm.c
+@@ -760,6 +760,87 @@ wsi_init_image_dmabuf_fd(const struct wsi_swapchain *chain,
+                               &image->dma_buf_fd);
+ }
+ 
++#include <fcntl.h>
++#include <string.h>
++#include <linux/ioctl.h>
++
++void
++wsi_dma_buf_refresh_cpu_cache(int dma_buf_fd)
++{
++   struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
++   drmIoctl(dma_buf_fd, DMA_BUF_IOCTL_SYNC, &sync);
++   sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
++   drmIoctl(dma_buf_fd, DMA_BUF_IOCTL_SYNC, &sync);
++}
++
++/* Termux:X11 copies the pictures of glibc programs with the CPU. The driver's own memory is uncached, which makes that
++ * copy several times slower than it has to be. With ANTUX_WSI_CACHED=1, set by XFCE's start of Ubuntu programs, the
++ * images come from the cached heap instead. If that doesn't work out, the answer is false, and the image gets its
++ * memory the usual way.
++ */
++static bool
++wsi_cached_create_image_mem(const struct wsi_swapchain *chain,
++                            const struct wsi_image_info *info,
++                            struct wsi_image *image,
++                            const VkMemoryRequirements *reqs)
++{
++   const struct wsi_device *wsi = chain->wsi;
++   const char *wanted = getenv("ANTUX_WSI_CACHED");
++   if (!wanted || strcmp(wanted, "1") || info->explicit_sync)
++      return false;
++
++   struct {
++      uint64_t len;
++      uint32_t fd, fd_flags;
++      uint64_t heap_flags;
++   } req = {.len = align64(reqs->size, 4096), .fd_flags = O_RDWR | O_CLOEXEC};
++   int heap = open("/dev/dma_heap/system", O_RDONLY | O_CLOEXEC);
++   if (heap < 0)
++      return false;
++   int ret = drmIoctl(heap, _IOWR('H', 0x0, req), &req);
++   close(heap);
++   if (ret)
++      return false;
++
++   int keep_fd = os_dupfd_cloexec(req.fd);
++   const struct wsi_memory_allocate_info memory_wsi_info = {
++      .sType = VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA,
++      .implicit_sync = !chain->dma_buf_semaphore,
++      .dma_buf_sync_file = chain->dma_buf_semaphore,
++   };
++   const VkMemoryDedicatedAllocateInfo dedicated_info = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
++      .pNext = &memory_wsi_info,
++      .image = image->image,
++   };
++   const VkImportMemoryFdInfoKHR import_info = {
++      .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
++      .pNext = &dedicated_info,
++      .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
++      .fd = req.fd,
++   };
++   const VkMemoryAllocateInfo memory_info = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
++      .pNext = &import_info,
++      .allocationSize = reqs->size,
++      .memoryTypeIndex = wsi_select_device_memory_type(wsi, reqs->memoryTypeBits),
++   };
++   if (keep_fd < 0 ||
++       wsi->AllocateMemory(chain->device, &memory_info, &chain->alloc, &image->memory) != VK_SUCCESS) {
++      image->memory = VK_NULL_HANDLE;
++      close(req.fd);
++      if (keep_fd >= 0)
++         close(keep_fd);
++      return false;
++   }
++
++   image->dma_buf_fd = keep_fd;  /* the driver has the other one now */
++   image->cpu_cached = true;
++   if (getenv("ANTUX_WSI_DEBUG"))
++      fprintf(stderr, "wsi: cached picture memory, %u bytes\n", (unsigned)reqs->size);
++   return true;
++}
++
+ static VkResult
+ wsi_create_native_image_mem(const struct wsi_swapchain *chain,
+                             const struct wsi_image_info *info,
+@@ -798,14 +879,16 @@ wsi_create_native_image_mem(const struct wsi_swapchain *chain,
+       .memoryTypeIndex =
+          wsi_select_device_memory_type(wsi, reqs.memoryTypeBits),
+    };
+-   result = wsi->AllocateMemory(chain->device, &memory_info,
+-                                &chain->alloc, &image->memory);
+-   if (result != VK_SUCCESS)
+-      return result;
++   if (!wsi_cached_create_image_mem(chain, info, image, &reqs)) {
++      result = wsi->AllocateMemory(chain->device, &memory_info,
++                                   &chain->alloc, &image->memory);
++      if (result != VK_SUCCESS)
++         return result;
+ 
+-   result = wsi_init_image_dmabuf_fd(chain, image, false);
+-   if (result != VK_SUCCESS)
+-      return result;
++      result = wsi_init_image_dmabuf_fd(chain, image, false);
++      if (result != VK_SUCCESS)
++         return result;
++   }
+ 
+    if (info->drm_mod_list.drmFormatModifierCount > 0) {
+       VkImageDrmFormatModifierPropertiesEXT image_mod_props = {
+diff --git a/src/vulkan/wsi/wsi_common_drm.h b/src/vulkan/wsi/wsi_common_drm.h
+index 44774af..c365183 100644
+--- a/src/vulkan/wsi/wsi_common_drm.h
++++ b/src/vulkan/wsi/wsi_common_drm.h
+@@ -35,4 +35,7 @@ wsi_common_drm_devices_equal(int fd_a, int fd_b);
+ }
+ #endif
+ 
++/* Before the X server reads a finished image with the CPU: drop what the cache still holds of the last picture */
++void wsi_dma_buf_refresh_cpu_cache(int dma_buf_fd);
++
+ #endif /* WSI_COMMON_DRM_H */
+diff --git a/src/vulkan/wsi/wsi_common_private.h b/src/vulkan/wsi/wsi_common_private.h
+index 715962e..15b4ec7 100644
+--- a/src/vulkan/wsi/wsi_common_private.h
++++ b/src/vulkan/wsi/wsi_common_private.h
+@@ -191,6 +191,10 @@ struct wsi_image {
+    int dma_buf_fd;
+ #endif
+    void *cpu_map;
++#ifndef _WIN32
++   /* The X server reads this image through the CPU's cache, see wsi_cached_create_image_mem() */
++   bool cpu_cached;
++#endif
+ 
+    VkQueryPool query_pool;
+    VkCommandBuffer *timestamp_cmd_buffers;
+diff --git a/src/vulkan/wsi/wsi_common_x11.c b/src/vulkan/wsi/wsi_common_x11.c
+index 40a16cc..f71c4f0 100644
+--- a/src/vulkan/wsi/wsi_common_x11.c
++++ b/src/vulkan/wsi/wsi_common_x11.c
+@@ -63,6 +63,7 @@
+ #include "vk_enum_to_str.h"
+ #include "wsi_common_entrypoints.h"
+ #include "wsi_common_private.h"
++#include "wsi_common_drm.h"
+ #include "wsi_common_queue.h"
+ #include "loader/loader_dri_helper_screen.h"
+ 
+@@ -2562,6 +2563,8 @@ x11_manage_present_queue(void *state)
+             break;
+          }
+       }
++      if (chain->images[image_index].base.cpu_cached)
++         wsi_dma_buf_refresh_cpu_cache(chain->images[image_index].base.dma_buf_fd);
+ 
+       mtx_lock(&chain->thread_state_lock);
+ 

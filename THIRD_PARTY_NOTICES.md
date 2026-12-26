@@ -31,7 +31,7 @@ Relevant upstream projects include:
 ### mali-panvk (ARM Mali GPU driver)
 
 AnTux's releases redistribute a prebuilt Vulkan driver, for Ubuntu
-(`mali-panvk-glibc-*-antux.zip`) and for Termux (`mali-panvk-termux-*-antux-r3.zip`).
+(`mali-panvk-glibc-*-antux.zip`) and for Termux (`mali-panvk-termux-*-antux-r4.zip`).
 Both are built from
 <https://github.com/JimVulkan/mali-panvk> `v1.7.0` (`f434375`), a subset of Mesa
 with changes by JimVulkan (MIT license; other components are listed in its

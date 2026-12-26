@@ -61,6 +61,19 @@ In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes 
 
 Some names and icons in Blender's window can be blank at startup until that part of the window is redrawn.
 
+## XFCE4's own build
+
+Since v2.1.2, XFCE4 has a build of its own (`mali-panvk-glibc-*-antux-xfce4.zip`, revision 6); GNOME keeps revision 5. It adds:
+
+- [`0004`](../patches/mali-panvk/0004-mesa-26.3-mali-fixes.patch): six fixes for Mali from Mesa 26.3.0 to 26.3.3. The driver's Mesa code is from
+  about 19 October 2026 (27.0-devel): newer than the start of the 26.3 series, but without these.
+- [`0005`](../patches/mali-panvk/0005-termux-x11-cached-pictures.patch): with `ANTUX_WSI_CACHED=1`, the pictures of a window come from the cached memory heap.
+  Termux:X11 copies them with the CPU, and that was slow from the driver's uncached memory. The driver refreshes the CPU's cache before
+  each picture. 984 pictures from Ubuntu, up to 2960x1704, were compared pixel by pixel: no errors.
+
+`MALI_PANVK_XFCE4=1 bash scripts/build-mali-panvk.sh` builds it. Mesa's new shader compiler for Mali (Kraid) was tried as well, in the Termux
+build: no difference in glmark2, Chromium or Firefox, so it is left out.
+
 ## Untested GPUs
 
 The setup leaves the driver off on **Mali-G610, G710 and G715**: neither we nor the author of mali-panvk have tested it there, and G715 is of

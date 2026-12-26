@@ -14,10 +14,10 @@ index 6d08cf5..85f74e2 100644
     if (image->explicit_sync[WSI_ES_ACQUIRE].semaphore) {
  #if HAVE_LIBDRM
 diff --git a/src/vulkan/wsi/wsi_common_drm.c b/src/vulkan/wsi/wsi_common_drm.c
-index fa1367b..16e81a7 100644
+index 9af38fc..1b604bc 100644
 --- a/src/vulkan/wsi/wsi_common_drm.c
 +++ b/src/vulkan/wsi/wsi_common_drm.c
-@@ -760,6 +760,167 @@ wsi_init_image_dmabuf_fd(const struct wsi_swapchain *chain,
+@@ -760,6 +760,174 @@ wsi_init_image_dmabuf_fd(const struct wsi_swapchain *chain,
                                &image->dma_buf_fd);
  }
  
@@ -77,6 +77,13 @@ index fa1367b..16e81a7 100644
 +
 +   if (!api || info->explicit_sync || info->drm_mod_list.drmFormatModifierCount == 0 ||
 +       (info->create.format != VK_FORMAT_B8G8R8A8_UNORM && info->create.format != VK_FORMAT_B8G8R8A8_SRGB))
++      return false;
++
++   /* A window that doesn't cover the screen is copied in any case. That is faster from cached memory of our own, because
++    * the server locks and unlocks an Android buffer for each copy.
++    */
++   const char *cached = getenv("ANTUX_WSI_CACHED");
++   if (cached && !strcmp(cached, "1") && !chain->covers_screen)
 +      return false;
 +
 +   VkImageDrmFormatModifierPropertiesEXT mod = {
@@ -182,39 +189,26 @@ index fa1367b..16e81a7 100644
 +}
 +#endif
 +
- static VkResult
- wsi_create_native_image_mem(const struct wsi_swapchain *chain,
-                             const struct wsi_image_info *info,
-@@ -798,14 +959,20 @@ wsi_create_native_image_mem(const struct wsi_swapchain *chain,
+ #include <fcntl.h>
+ #include <string.h>
+ #include <linux/ioctl.h>
+@@ -879,7 +1047,13 @@ wsi_create_native_image_mem(const struct wsi_swapchain *chain,
        .memoryTypeIndex =
           wsi_select_device_memory_type(wsi, reqs.memoryTypeBits),
     };
--   result = wsi->AllocateMemory(chain->device, &memory_info,
--                                &chain->alloc, &image->memory);
--   if (result != VK_SUCCESS)
--      return result;
+-   if (!wsi_cached_create_image_mem(chain, info, image, &reqs)) {
 +   bool have_memory = false;
 +#ifdef __ANDROID__
 +   have_memory = wsi_ahb_create_image_mem(chain, info, image, &reqs);
 +#endif
++   if (!have_memory)
++      have_memory = wsi_cached_create_image_mem(chain, info, image, &reqs);
 +   if (!have_memory) {
-+      result = wsi->AllocateMemory(chain->device, &memory_info,
-+                                   &chain->alloc, &image->memory);
-+      if (result != VK_SUCCESS)
-+         return result;
- 
--   result = wsi_init_image_dmabuf_fd(chain, image, false);
--   if (result != VK_SUCCESS)
--      return result;
-+      result = wsi_init_image_dmabuf_fd(chain, image, false);
-+      if (result != VK_SUCCESS)
-+         return result;
-+   }
- 
-    if (info->drm_mod_list.drmFormatModifierCount > 0) {
-       VkImageDrmFormatModifierPropertiesEXT image_mod_props = {
+       result = wsi->AllocateMemory(chain->device, &memory_info,
+                                    &chain->alloc, &image->memory);
+       if (result != VK_SUCCESS)
 diff --git a/src/vulkan/wsi/wsi_common_private.h b/src/vulkan/wsi/wsi_common_private.h
-index 715962e..eed1091 100644
+index 15b4ec7..a7773c1 100644
 --- a/src/vulkan/wsi/wsi_common_private.h
 +++ b/src/vulkan/wsi/wsi_common_private.h
 @@ -189,6 +189,10 @@ struct wsi_image {
@@ -227,8 +221,8 @@ index 715962e..eed1091 100644
 +   struct AHardwareBuffer *ahb;
  #endif
     void *cpu_map;
- 
-@@ -197,6 +201,19 @@ struct wsi_image {
+ #ifndef _WIN32
+@@ -201,6 +205,19 @@ struct wsi_image {
     uint32_t query_pool_busy;
  };
  
@@ -248,8 +242,18 @@ index 715962e..eed1091 100644
  struct wsi_presentation_timing {
     uint64_t present_id;
     uint64_t target_time;
+@@ -232,6 +249,9 @@ struct wsi_swapchain {
+    /* CPU-image presentation for this swapchain: wsi->sw, or an X11 fallback (x11_sw_fallback). */
+    bool sw;
+ 
++   /* X11: the pictures are at least as large as the screen, so the server may show them without a copy */
++   bool covers_screen;
++
+    VkSwapchainCreateFlagsKHR create_flags;
+ 
+    VkDevice device;
 diff --git a/src/vulkan/wsi/wsi_common_x11.c b/src/vulkan/wsi/wsi_common_x11.c
-index 40a16cc..70f440f 100644
+index f71c4f0..54ea7b8 100644
 --- a/src/vulkan/wsi/wsi_common_x11.c
 +++ b/src/vulkan/wsi/wsi_common_x11.c
 @@ -39,6 +39,7 @@
@@ -260,7 +264,7 @@ index 40a16cc..70f440f 100644
  #include <errno.h>
  #include <string.h>
  #include <fcntl.h>
-@@ -2682,6 +2683,39 @@ x11_image_init(VkDevice device_h, struct x11_swapchain *chain,
+@@ -2685,6 +2686,39 @@ x11_image_init(VkDevice device_h, struct x11_swapchain *chain,
     }
     image->pixmap = xcb_generate_id(chain->conn);
  
@@ -300,3 +304,23 @@ index 40a16cc..70f440f 100644
     if (image->base.drm_modifier != DRM_FORMAT_MOD_INVALID) {
        /* If the image has a modifier, we must have DRI3 v1.2. */
        assert(chain->has_dri3_modifiers);
+@@ -3170,6 +3204,11 @@ x11_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+    const uint32_t bit_depth = geometry->depth;
+    const uint16_t cur_width = geometry->width;
+    const uint16_t cur_height = geometry->height;
++   xcb_get_geometry_reply_t *root =
++      xcb_get_geometry_reply(conn, xcb_get_geometry(conn, geometry->root), NULL);
++   const bool covers_screen = root && pCreateInfo->imageExtent.width >= root->width &&
++                              pCreateInfo->imageExtent.height >= root->height;
++   free(root);
+    free(geometry);
+ 
+    /* Allocate the actual swapchain. The size depends on image count. */
+@@ -3274,6 +3313,7 @@ x11_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+    if (result != VK_SUCCESS)
+       goto fail_alloc;
+    chain->base.sw = use_sw;
++   chain->base.covers_screen = covers_screen;
+ 
+    chain->base.destroy = x11_swapchain_destroy;
+    chain->base.get_wsi_image = x11_get_wsi_image;

@@ -4,6 +4,8 @@
 # Usage: build-mali-panvk.sh [--install-deps]     (--install-deps installs the build packages with apt)
 #   MALI_PANVK_SRC=/tmp/mali-panvk-src   source and build folder
 #   MALI_PANVK_INSTALL=0                 only build, don't install the result
+#   MALI_PANVK_XFCE4=1                   XFCE4's build: also patches 0004 (Mali fixes from Mesa 26.3.0 to 26.3.3) and
+#                                        0005 (window pictures in cached memory). Without it: GNOME's build
 #   LLVM_VERSION=21                      LLVM/clang/libclc packages to build with (Ubuntu 26.04 has 21)
 #
 # The C fixes in the patch:
@@ -24,7 +26,12 @@ UPSTREAM_COMMIT="f43437501d8cd8c0733327adaf87d818d86ce64b"
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
-PATCH_FILE="$REPO_ROOT/patches/mali-panvk/0001-antux-panvk-wsi-and-shadows.patch"
+PATCH_FILES=("$REPO_ROOT/patches/mali-panvk/0001-antux-panvk-wsi-and-shadows.patch")
+VARIANT=antux
+if [ "${MALI_PANVK_XFCE4:-0}" = 1 ]; then
+    PATCH_FILES+=("$REPO_ROOT"/patches/mali-panvk/000[45]-*.patch)
+    VARIANT=antux-xfce4
+fi
 SRC_DIR="${MALI_PANVK_SRC:-/tmp/mali-panvk-src}"
 INSTALL_AFTER="${MALI_PANVK_INSTALL:-1}"
 
@@ -32,7 +39,9 @@ INSTALL_AFTER="${MALI_PANVK_INSTALL:-1}"
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 [ "$(uname -m)" = "aarch64" ] || { echo "[-] Native build requires aarch64 Ubuntu PRoot." >&2; exit 1; }
-[ -r "$PATCH_FILE" ] || { echo "[-] Patch file not found: $PATCH_FILE" >&2; exit 1; }
+for patch_file in "${PATCH_FILES[@]}"; do
+    [ -r "$patch_file" ] || { echo "[-] Patch file not found: $patch_file" >&2; exit 1; }
+done
 
 LLVM_VERSION="${LLVM_VERSION:-21}"
 BUILD_DEPS=(
@@ -86,8 +95,10 @@ fi
 
 echo "[*] Applying AnTux C patch series..."
 git checkout -- .
-git apply --check "$PATCH_FILE"
-git apply "$PATCH_FILE"
+for patch_file in "${PATCH_FILES[@]}"; do
+    git apply --check "$patch_file"
+    git apply "$patch_file"
+done
 
 echo "[*] Building libvulkan_panfrost.so via build-glibc.sh..."
 ./build-glibc.sh
@@ -117,8 +128,8 @@ fi
 # The release asset's name; upstream's package script doesn't know the AnTux patch.
 for zip_file in "$SRC_DIR"/dist/mali-panvk-glibc-*.zip; do
     case "$zip_file" in
-        *-antux.zip|*'*'*) ;;
-        *) mv -f "$zip_file" "${zip_file%.zip}-antux.zip" ;;
+        *-antux.zip|*-antux-xfce4.zip|*'*'*) ;;
+        *) mv -f "$zip_file" "${zip_file%.zip}-$VARIANT.zip" ;;
     esac
 done
 

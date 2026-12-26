@@ -1,0 +1,264 @@
+diff --git a/src/panfrost/compiler/bifrost/bi_ra.c b/src/panfrost/compiler/bifrost/bi_ra.c
+index d86351f..4db66f0 100644
+--- a/src/panfrost/compiler/bifrost/bi_ra.c
++++ b/src/panfrost/compiler/bifrost/bi_ra.c
+@@ -294,10 +294,18 @@ bi_compute_liveness_ra(bi_context *ctx)
+ #define EVEN_BITS_MASK (0x5555555555555555ull)
+ 
+ static uint64_t
+-bi_make_affinity(uint64_t clobber, unsigned count, bool split_file)
++bi_make_affinity(uint64_t clobber, unsigned count, bool split_file,
++                 bool contains_blend, unsigned arch)
+ {
+    uint64_t clobbered = 0;
+ 
++   /* Blend shaders might read sample_id, but unlike cumulative_coverage, it's
++    * not explicitly preloaded by BLEND.
++    * Add it to the clobber set to ensure it's not written to before being read
++    * in the blend shader, even by multi register writes. */
++   if (contains_blend)
++      clobber |= BITFIELD64_BIT(bi_preload_reg(BI_PRELOAD_SAMPLE_ID, arch));
++
+    for (unsigned i = 0; i < count; ++i)
+       clobbered |= (clobber >> i);
+ 
+@@ -343,7 +351,7 @@ bi_next_live(const uint8_t *live, unsigned i, unsigned n)
+ static void
+ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
+                      uint64_t preload_live, unsigned node_count, bool is_blend,
+-                     bool split_file, unsigned arch)
++                     bool contains_blend, bool split_file, unsigned arch)
+ {
+    bool aligned_sr = arch >= 9;
+    bi_foreach_instr_in_block_rev(block, ins) {
+@@ -361,8 +369,9 @@ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
+           * offset, so we shift right. */
+          unsigned count = bi_count_write_registers(ins, d);
+          unsigned offset = ins->dest[d].offset;
+-         uint64_t affinity =
+-            bi_make_affinity(preload_live, count, split_file) >> offset;
++         uint64_t affinity = bi_make_affinity(preload_live, count, split_file,
++                                              contains_blend, arch) >>
++                             offset;
+          /* Valhall needs >= 64-bit staging writes to be pair-aligned */
+          if (aligned_sr && (count >= 2 || offset))
+             affinity &= EVEN_BITS_MASK;
+@@ -446,7 +455,8 @@ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
+ }
+ 
+ static void
+-bi_compute_interference(bi_context *ctx, struct lcra_state *l, bool full_regs)
++bi_compute_interference(bi_context *ctx, struct lcra_state *l, bool full_regs,
++                        bool contains_blend)
+ {
+    bi_compute_liveness_ra(ctx);
+    bi_postra_liveness(ctx);
+@@ -455,7 +465,8 @@ bi_compute_interference(bi_context *ctx, struct lcra_state *l, bool full_regs)
+       uint8_t *live = mem_dup(blk->live_out, ctx->ssa_alloc);
+ 
+       bi_mark_interference(blk, l, live, blk->reg_live_out, ctx->ssa_alloc,
+-                           ctx->inputs->is_blend, !full_regs, ctx->arch);
++                           ctx->inputs->is_blend, contains_blend, !full_regs,
++                           ctx->arch);
+ 
+       free(live);
+    }
+@@ -479,6 +490,8 @@ bi_allocate_registers(bi_context *ctx, bool *success, bool full_regs)
+    if (bifrost_debug & BIFROST_DBG_SPILL && !ctx->inputs->is_blend && (bifrost_debug & BIFROST_DBG_NOSSARA))
+       default_affinity &= BITFIELD64_MASK(48) << 8;
+ 
++   bool contains_blend = false;
++
+    bi_foreach_instr_global(ctx, ins) {
+       bi_foreach_dest(ins, d)
+          l->affinity[ins->dest[d].value] = default_affinity;
+@@ -486,6 +499,8 @@ bi_allocate_registers(bi_context *ctx, bool *success, bool full_regs)
+       /* Blend shaders expect the src colour to be in blend_src0_c0
+        * through c3 */
+       if (ins->op == BI_OPCODE_BLEND && !ctx->inputs->is_blend) {
++         contains_blend = true;
++
+          assert(bi_is_ssa(ins->src[0]));
+          l->solutions[ins->src[0].value] =
+             bi_preload_reg(BI_PRELOAD_BLEND_SRC0_C0, ctx->arch);
+@@ -523,7 +538,7 @@ bi_allocate_registers(bi_context *ctx, bool *success, bool full_regs)
+       }
+    }
+ 
+-   bi_compute_interference(ctx, l, full_regs);
++   bi_compute_interference(ctx, l, full_regs, contains_blend);
+ 
+    /* Coalesce register moves if we're allowed. We need to be careful due
+     * to the restricted affinity induced by the blend shader ABI.
+diff --git a/src/panfrost/genxml/cs_builder.h b/src/panfrost/genxml/cs_builder.h
+index 5ac0133..f225df4 100644
+--- a/src/panfrost/genxml/cs_builder.h
++++ b/src/panfrost/genxml/cs_builder.h
+@@ -2698,11 +2698,9 @@ cs_function_end(struct cs_builder *b,
+ 
+    function->dump_size = BITSET_COUNT(function->dirty.regs) * sizeof(uint32_t);
+ 
+-   /* Make sure the current chunk is able to accommodate the block
+-    * instructions as well as the preamble and postamble.
+-    * Adding 4 instructions (2x wait_slot and the move for the address) as
+-    * the move might actually be translated to two MOVE32 instructions. */
+-   num_instrs += (num_ranges * 2) + 4;
++   /* (preamble + postamble) * (load_addr + wait + store_reg + wait) */
++   if (num_ranges)
++      num_instrs += 2 * (num_ranges + 3);
+ 
+    /* Align things on a cache-line in case the buffer contains more than one
+     * function (64 bytes = 8 instructions). */
+@@ -2711,8 +2709,8 @@ cs_function_end(struct cs_builder *b,
+    if (!cs_reserve_instrs(b, padded_num_instrs))
+       return;
+ 
+-   function->address =
+-      b->cur_chunk.buffer.gpu + (b->cur_chunk.pos * sizeof(uint64_t));
++   const uint32_t start_pos = b->cur_chunk.pos;
++   function->address = b->cur_chunk.buffer.gpu + start_pos * sizeof(uint64_t);
+ 
+    /* Preamble: backup modified registers */
+    if (num_ranges > 0) {
+@@ -2752,6 +2750,8 @@ cs_function_end(struct cs_builder *b,
+       cs_flush_loads(b);
+    }
+ 
++   assert(b->cur_chunk.pos - start_pos == num_instrs);
++
+    /* Fill the rest of the buffer with NOPs. */
+    for (; num_instrs < padded_num_instrs; num_instrs++)
+       cs_nop(b, CS_NOP_TYPE_NOP, 0);
+diff --git a/src/panfrost/lib/pan_afbc.h b/src/panfrost/lib/pan_afbc.h
+index 524ca19..cee7ee8 100644
+--- a/src/panfrost/lib/pan_afbc.h
++++ b/src/panfrost/lib/pan_afbc.h
+@@ -174,7 +174,7 @@ pan_afbc_superblock_size(uint64_t modifier)
+    }
+ }
+ 
+-/* Same as pan_afbc_superblock_size_el() but counted in block elements
++/* Same as pan_afbc_superblock_size() but counted in block elements
+  * instead of pixels. For anything non-YUV this is the same. */
+ static inline struct pan_image_block_size
+ pan_afbc_superblock_size_el(enum pipe_format format, uint64_t modifier)
+@@ -190,6 +190,41 @@ pan_afbc_superblock_size_el(enum pipe_format format, uint64_t modifier)
+    };
+ }
+ 
++/* Same as pan_afbc_superblock_size_el() but counted in bytes
++ * instead of pixels. This could involve some alignment
++ * padding for some YUV formats; we also need to know the plane
++ * we're dealing with to know the blocksize */
++static inline uint32_t
++pan_afbc_superblock_size_B(enum pipe_format format, uint64_t modifier,
++                           unsigned plane_idx)
++{
++   struct pan_image_block_size sb_size_el =
++      pan_afbc_superblock_size_el(format, modifier);
++   uint32_t size_B = sb_size_el.width * sb_size_el.height *
++      pan_format_get_plane_blocksize(format, plane_idx);
++
++   /* For sparse or tiled formats, each superblock payload must be
++    * rounded up to a multiple of 128 bytes. For most formats this
++    * will happen naturally, but for a few 10 bit ones it won't.
++    * Add an assert so we see if anything unexpected happens.
++    */
++   switch (format) {
++   case PIPE_FORMAT_R10G10B10_420_UNORM_PACKED:
++   case PIPE_FORMAT_R10_G10B10_420_UNORM:
++   case PIPE_FORMAT_R10_G10B10_422_UNORM:
++      /* expected not to already be aligned */
++      break;
++   default:
++      /* verify that they are aligned */
++      assert(size_B % 128 == 0);
++      break;
++   }
++   if (modifier & (AFBC_FORMAT_MOD_SPARSE | AFBC_FORMAT_MOD_TILED))
++      size_B = ALIGN_POT(size_B, 128);
++
++   return size_B;
++}
++
+ /*
+  * Given an AFBC modifier, return the render size.
+  */
+diff --git a/src/panfrost/lib/pan_mod.c b/src/panfrost/lib/pan_mod.c
+index 66766c9..d287cbf 100644
+--- a/src/panfrost/lib/pan_mod.c
++++ b/src/panfrost/lib/pan_mod.c
+@@ -30,11 +30,8 @@ pan_mod_afbc_get_wsi_row_pitch(const struct pan_image *image,
+    const struct pan_image_layout *layout = &image->planes[plane_idx]->layout;
+    const unsigned header_row_stride_B =
+       layout->slices[mip_level].afbc.header.row_stride_B;
+-   const struct pan_image_block_size tile_extent_el =
+-      pan_afbc_superblock_size_el(props->format, props->modifier);
+    const unsigned tile_payload_size_B =
+-      tile_extent_el.width * tile_extent_el.height *
+-      pan_format_get_plane_blocksize(props->format, plane_idx);
++      pan_afbc_superblock_size_B(props->format, props->modifier, plane_idx);
+    const unsigned tile_row_payload_size_B =
+       pan_afbc_stride_blocks(props->format,
+                              props->modifier, header_row_stride_B) *
+@@ -74,11 +71,8 @@ pan_mod_afbc_init_slice_layout(
+    unsigned row_align_mask = pan_afbc_header_row_stride_align(
+                                 PAN_ARCH, props->format, props->modifier) -
+                              1;
+-   struct pan_image_block_size afbc_tile_extent_el =
+-      pan_afbc_superblock_size_el(props->format, props->modifier);
+    unsigned afbc_tile_payload_size_B =
+-      afbc_tile_extent_el.width * afbc_tile_extent_el.height *
+-      pan_format_get_plane_blocksize(props->format, plane_idx);
++      pan_afbc_superblock_size_B(props->format, props->modifier, plane_idx);
+ 
+    struct pan_image_block_size align_px =
+       pan_afbc_renderblock_size(props->modifier);
+@@ -120,7 +114,12 @@ pan_mod_afbc_init_slice_layout(
+          (afbc_tile_payload_row_stride_B / afbc_tile_payload_size_B) *
+          pan_afbc_superblock_width(props->modifier);
+ 
+-      if (width_from_wsi_row_stride < mip_extent_px.width) {
++      /* allow the user to skip this check with the driconf
++       *  pan_relax_afbc_yuv_imports=true
++       * this shouldn't be necessary, but allows recovery from
++       * software that miscalculates pitches */
++      if (layout_constraints->strict &&
++          width_from_wsi_row_stride < mip_extent_px.width) {
+          mesa_loge("WSI pitch too small");
+          return false;
+       }
+diff --git a/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c b/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
+index ad38979..55c4114 100644
+--- a/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
++++ b/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
+@@ -5587,8 +5587,8 @@ setup_tiler_oom_ctx(struct panvk_cmd_buffer *cmdbuf)
+ {
+    struct panvk_rendering_state *render = &cmdbuf->state.gfx.render;
+    struct cs_builder *b = panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_FRAGMENT);
+-
+-   uint32_t layer_count = render->layer_count;
++   /* Multiview FBD arrays contain only the enabled views. */
++   uint32_t layer_count = calc_enabled_layer_count(cmdbuf);
+    uint32_t td_count = DIV_ROUND_UP(layer_count, MAX_LAYERS_PER_TILER_DESC);
+ 
+    struct cs_index counter = cs_scratch_reg32(b, 1);
+diff --git a/src/panfrost/vulkan/csf/panvk_vX_exception_handler.c b/src/panfrost/vulkan/csf/panvk_vX_exception_handler.c
+index bf7e16c..ba88efb 100644
+--- a/src/panfrost/vulkan/csf/panvk_vX_exception_handler.c
++++ b/src/panfrost/vulkan/csf/panvk_vX_exception_handler.c
+@@ -95,6 +95,14 @@ copy_fbd(struct cs_builder *b, bool has_zs_ext, uint32_t rt_count,
+ #endif
+    cs_store(b, cs_scratch_reg_tuple(b, 0, 8), dst, BITFIELD_MASK(8),
+             8 * sizeof(uint32_t));
++
++#if PAN_ARCH >= 11
++   /* Copy VRS Image Rate and VRS Image Plane fields. */
++   const unsigned vrs_offset = 16 * sizeof(uint32_t);
++   struct cs_index vrs = cs_scratch_reg64(b, 0);
++   cs_load64_to(b, vrs, src_other, vrs_offset);
++   cs_store64(b, vrs, dst, vrs_offset);
++#endif
+ #endif
+ 
+    if (has_zs_ext) {
