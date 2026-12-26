@@ -220,7 +220,10 @@ test_gnome() {
     same "GNOME: Settings keeps the pages it can't start without" "sound" "$(for c in wifi wwan sharing wacom sound; do [ ! -e "$g/share/applications/gnome-$c-panel.desktop" ] || printf %s "$c"; done)"
     same "GNOME: Chromium's flags are for GNOME only" "|--no-sandbox" "$(CHROMIUM_FLAGS='' bash -c '. "$1"; printf %s "$CHROMIUM_FLAGS|"; ANTUX_GNOME=1; . "$1"; set -- $CHROMIUM_FLAGS; printf %s "$1"' _ "$x")"
     mkdir -p "$d/ffbin"; printf '#!/bin/sh\necho "${ZINK_DEBUG:-none} $1"\n' > "$d/ffbin/firefox"; chmod +x "$d/ffbin/firefox"; sed "s#/usr/bin/firefox#$d/ffbin/firefox#" "$g/bin/firefox" > "$d/ffbin/start"
-    same "GNOME: Firefox draws without flicker, in GNOME only" "norp,sync a b|none a b|mine a b" "$(ANTUX_GNOME=1 sh "$d/ffbin/start" "a b")|$(env -u ANTUX_GNOME sh "$d/ffbin/start" "a b")|$(ANTUX_GNOME=1 ZINK_DEBUG=mine sh "$d/ffbin/start" "a b")"
+    ff() { env -u ZINK_DEBUG "$@" ANTUX_PANVK_DIR="$d/ffdrv" sh "$d/ffbin/start" "a b"; }; mkdir -p "$d/ffdrv"; echo old > "$d/ffdrv/libvulkan_panfrost.so"
+    same "GNOME: Firefox draws without flicker, in GNOME only" "norp,sync a b|none a b|mine a b" "$(ff ANTUX_GNOME=1)|$(ff -u ANTUX_GNOME)|$(ff ANTUX_GNOME=1 ZINK_DEBUG=mine)"
+    echo "x ANTUX_RP_BARRIER x" > "$d/ffdrv/libvulkan_panfrost.so"; same "GNOME: faster WebGL in Firefox with the newer driver" "norp a b" "$(ff ANTUX_GNOME=1)"
+    same "GNOME: the driver's extra wait is for Firefox only" "0 1" "$(sed -n 's/^export ANTUX_RP_BARRIER="${ANTUX_RP_BARRIER:-\(.\)}"$/\1/p' "$g/bin/antux-gnome-session") $(sed -n 's/.*ANTUX_RP_BARRIER=\(.\)$/\1/p' "$g/bin/firefox")"
     same "GNOME: the small window is off" "no" "$([ -e "$g/share/antux/fast-cores-on" ] && echo yes || echo no)"
     dg fast-cores on >/dev/null; same "GNOME: and there for those who want it" "yes" "$([ -e "$g/share/antux/fast-cores-on" ] && echo yes || echo no)"; dg fast-cores off >/dev/null
     has "GNOME: Software is off" "NoDisplay=true" "$(cat "$g/share/applications/org.gnome.Software.desktop")"
@@ -414,9 +417,8 @@ test_mali_panvk() {
         bash "$d/boot.sh"; (cd "$d/root" && find . -type f | sort | tr '\n' ' '); }
     same "Ubuntu of XFCE4 on Mali: one core for apt" "./etc/apt/apt.conf.d/98-antux-one-core ./usr/local/lib/antux/one-core ./usr/local/lib/antux/xfce4 " "$(boot true)"
     same "Ubuntu elsewhere: no such files" "" "$(boot false)"
-    zip_for() { ANTUX_XFCE4_MARK="$d/$1" bash -c '. <(sed -n "/^DRIVER_REV=/,/^fi$/p" "$1"); echo "$DRIVER_REV $RELEASE $ZIP_NAME"' _ "$d/tool.sh"; }
-    same "XFCE4 gets its own driver" "7 v2.1.2 mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip" "$(zip_for xfce4)"
-    same "GNOME keeps its driver" "5 v2.1.1 mali-panvk-glibc-27.0.0-devel-f434375-antux.zip" "$(zip_for gnome)"
+    zip_for() { ANTUX_XFCE4_MARK="$d/$1" bash -c '. <(sed -n "/^DRIVER_REV=/,/^DRIVER_SHA256=/p" "$1"); echo "$DRIVER_REV $RELEASE $ZIP_NAME"' _ "$d/tool.sh"; }
+    same "XFCE4 and GNOME use the same driver file" "7 v2.1.2 mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip|same" "$(zip_for xfce4)|$([ "$(zip_for xfce4)" = "$(zip_for gnome)" ] && echo same)"
     unset FAKE_GPU
     # Qualcomm Adreno: Zink only with a Turnip that supports Android's Adreno driver
     [ ! -e /dev/mali0 ] || return 0

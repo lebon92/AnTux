@@ -61,9 +61,9 @@ In live X11 capture tests across `default`, `fifo`, and `mailbox` present modes 
 
 Some names and icons in Blender's window can be blank at startup until that part of the window is redrawn.
 
-## XFCE4's own build
+## The build since v2.1.2
 
-Since v2.1.2, XFCE4 has a build of its own (`mali-panvk-glibc-*-antux-xfce4.zip`, revision 6); GNOME keeps revision 5. It adds:
+Since v2.1.2, both desktops use `mali-panvk-glibc-*-antux-xfce4.zip` (revision 7). GNOME uses the driver in it, but not the pictures in cached memory and the Zink, which are for X11. It adds:
 
 - [`0004`](../patches/mali-panvk/0004-mesa-26.3-mali-fixes.patch): six fixes for Mali from Mesa 26.3.0 to 26.3.3. The driver's Mesa code is from
   about 19 October 2026 (27.0-devel): newer than the start of the 26.3 series, but without these.

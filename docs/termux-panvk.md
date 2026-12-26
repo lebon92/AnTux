@@ -69,7 +69,7 @@ screen. In a window it still copies it, but from cached memory: 1 ms instead of 
 not fit or the X server refuses it, the driver uses a plain dma-buf.
 
 Since revision 4 (v2.1.2), windows get cached
-memory from the driver itself, see [XFCE4's own build](mali-panvk.md#xfce4s-own-build): glmark2 rose from about 340 to about 455 on the slow CPU
+memory from the driver itself, see [the build since v2.1.2](mali-panvk.md#the-build-since-v212): glmark2 rose from about 340 to about 455 on the slow CPU
 cores, because the server no longer locks an Android buffer for each copy. 784 pictures up to 2960x1704 were compared pixel by pixel: no errors.
 
 ## Build the driver

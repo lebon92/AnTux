@@ -1554,24 +1554,15 @@ cat > /usr/local/bin/mali-panvk << 'PMALIPANVK'
 set -u
 umask 022
 
-DRIVER_REV="5"
-RELEASE="v2.1.1"
+DRIVER_REV="7"
+SIZE="14 MB"
+RELEASE="v2.1.2"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
-ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-antux.zip"
-ZIP_URL="https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}"
-ZIP_SHA256="973da2c36259d4262b74b290311fb30888afef3f450b75cd3987f62d48932f11"
-DRIVER_SHA256="72365748a43991165c1a083279395ff06e938898aa380360bafdb83cbb5e6687"
-# XFCE4 has a build of its own: also with Mesa 26.3's fixes for Mali, window pictures in cached memory, and a newer Zink. GNOME keeps the one above.
-SIZE="6.5 MB"
-if [ -e "${ANTUX_XFCE4_MARK:-/usr/local/lib/antux/xfce4}" ]; then
-    DRIVER_REV="7"
-    SIZE="14 MB"
-    RELEASE="v2.1.2"
-    ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip"
-    ZIP_URL="${ANTUX_MALI_PANVK_URL:-https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}}"
-    ZIP_SHA256="051a374f986021d445a5fc9c9f649617620d6f42606382677f947207b714d878"
-    DRIVER_SHA256="31be01aad31fd8df31833582fc978ed136b41027b01924b36144d321b94ca8d6"
-fi
+# One file for both desktops. It also contains a newer Zink for X11, which only XFCE4 uses.
+ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip"
+ZIP_URL="${ANTUX_MALI_PANVK_URL:-https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}}"
+ZIP_SHA256="051a374f986021d445a5fc9c9f649617620d6f42606382677f947207b714d878"
+DRIVER_SHA256="31be01aad31fd8df31833582fc978ed136b41027b01924b36144d321b94ca8d6"
 
 DIR="${ANTUX_PANVK_DIR:-/usr/local/lib/antux/mali-panvk}"
 DIR="${DIR%/}"
@@ -3070,7 +3061,14 @@ write_guest_files() {
     # white and coloured blocks flashed when tabs opened. norp and sync turn these shortcuts off. Chromium doesn't need it.
     cat > "$ROOT/usr/local/bin/firefox" << 'E'
 #!/bin/sh
-[ -z "${ANTUX_GNOME:-}" ] || export ZINK_DEBUG="${ZINK_DEBUG:-norp,sync}"
+if [ -n "${ANTUX_GNOME:-}" ]; then
+    # sync made WebGL about 15 times slower. Newer drivers wait once before each render pass instead, which is off for the rest of GNOME.
+    if [ -z "${ZINK_DEBUG:-}" ]; then
+        ZINK_DEBUG=norp
+        grep -qs ANTUX_RP_BARRIER "${ANTUX_PANVK_DIR:-/usr/local/lib/antux/mali-panvk}/libvulkan_panfrost.so" || ZINK_DEBUG=norp,sync
+    fi
+    export ZINK_DEBUG ANTUX_RP_BARRIER=1
+fi
 exec /usr/bin/firefox "$@"
 E
     chmod 755 "$ROOT/usr/local/bin/firefox"
@@ -3583,6 +3581,8 @@ export XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_CURRENT_DESKTOP=ubunt
 export GNOME_SHELL_SESSION_MODE=ubuntu XDG_DATA_DIRS=/usr/share/ubuntu:/usr/local/share:/usr/share
 export PULSE_SERVER=127.0.0.1 MOZ_ENABLE_WAYLAND=1
 export ANTUX_GNOME=1
+# The Mali driver's extra wait before each render pass is for Firefox only (/usr/local/bin/firefox): it costs other OpenGL programs about 8%
+export ANTUX_RP_BARRIER="${ANTUX_RP_BARRIER:-0}"
 export GIO_USE_VOLUME_MONITOR=unix  # no helpers for cameras, phones and USB disks: PRoot can't reach any
 export ANLAND=1 ANLAND_NO_DRM_DEVICE=1 ANLAND_SOCKET=/tmp/anland/display_daemon.sock EGL_PLATFORM=surfaceless
 export MESA_LOG=null  # the driver would report a harmless message for every frame
