@@ -44,26 +44,30 @@ Termux, typing worked in a test, but the list of suggestions stayed invisible.
   several times as fast. `0` turns it off.
 - **`ANTUX_WSI_AHB=0`**, set by `start-x11.sh`. `1` shows pictures that cover the whole screen without a copy, from Android buffers, but some
   appeared before the GPU had finished them: mpv with `--video-sync=display-resample` flickered black (1 to 4 of about 540 recorded pictures).
-  Without it: none of 1409, more even timing, and the same CPU use.
+  Without it: none of 1409, more even timing (jitter 0.24 to 0.32 instead of about 0.5), and the same CPU use. It skips some pictures
+  in that mode, about 56 in 9 seconds on the slow cores. With mpv's normal timing, none are skipped.
 - **`fast-cores on`** (off by default) also keeps Termux:X11's server on the slow cores. With everything on the fast ones, glmark2 fell from about 340
   to 250. `antux-xfce4` does this on Mali only.
 - **`ZINK_DEBUG=norp`**, set by `start-x11.sh`. Without it, Firefox misses text and buttons. Until v2.1.1 it was `norp,sync`: `sync` waits before every
   drawing step, and WebGL in Firefox was about 20 times slower. The driver now waits once before each render pass instead (`ANTUX_RP_BARRIER=0` turns
   that off). WebGL Aquarium, 5,000 fish, 2560x1400: Firefox 1.4 -> 31 FPS, Chromium 64 FPS before and after.
 
-| Galaxy Tab S11 Ultra, 120 Hz | v2.1.1 | v2.1.2 | v2.1.2, `fast-cores on` |
+| Galaxy Tab S11 Ultra, 120 Hz, measured on the same evening | v2.1.1 | v2.1.2 | v2.1.2, `fast-cores on` |
 | --- | --- | --- | --- |
-| glmark2, 6 scenes, 1280x720, Ubuntu | 232, 233 | 322, 318 | 312, 309 |
-| glmark2, 6 scenes, 1280x720, Termux | 340, 335 | 476, 475 | 406, 391 |
-| Blender 5.0.1 (Vulkan), 3D view, solid / rendered | 38 / 10.6 FPS | 41 / 13.0 FPS | 41 / 12.7 FPS |
-| Python loop, one process / eight processes | 3.0 s / 4.4 s | 3.0 s / 4.3 s | 1.9 s / 2.2 s |
-| Chromium: JavaScript / layout of 4000 boxes | 462-498 / 672-763 ms | 460 / 714-772 ms | 857-868 / 200-217 ms |
-| Firefox: JavaScript / layout of 4000 boxes | 803-830 / 158-160 ms | 796-817 / 143-177 ms | 1716-1747 / 70 ms |
-| Firefox: heavy WebGL shader on the whole window | 42-43 FPS | 43 FPS | 37-38 FPS |
-| Firefox: 300 boxes that change size in every picture | 35-38 FPS | 46-47 FPS | |
-| Both browsers: scrolling a long page | 115-118 FPS | 117-119 FPS | 117-118 FPS |
+| glmark2, 6 scenes, 1280x720, Termux | 357, 384 | 465, 476 | 443, 447 |
+| glmark2, 6 scenes, 1280x720, Ubuntu | 240, 243 | 321, 309 | 321, 320 |
+| Blender 5.0.1 (Vulkan), 3D view, solid / rendered | 38.1 / 10.5 FPS | 41.1 / 13.1 FPS | 41.0 / 12.9 FPS |
+| Blender 5.0.1 (Vulkan), 1280x720 EEVEE picture | 3.8 s | 3.2 s | not measured |
+| WebGL Aquarium, 5,000 fish, 2560x1400, Firefox | 1.4 FPS | 31 FPS | 28 FPS |
+| WebGL Aquarium, 5,000 fish, 2560x1400, Chromium | 64 FPS | 64 FPS | 106 FPS |
+| Firefox: 300 boxes that change size in every picture | 38 FPS | 46-47 FPS | 79-80 FPS |
+| Firefox: heavy WebGL shader on the whole window | 43 FPS | 44 FPS | 36-38 FPS |
+| Firefox: JavaScript / layout of 4000 boxes | 803-817 / 146-151 ms | 789-817 / 145-154 ms | 1728-1764 / 65-69 ms |
+| Chromium: JavaScript / layout of 4000 boxes | 461-462 / 687-767 ms | 457-458 / 745-749 ms | 858 / 213-215 ms |
+| Both browsers: scrolling a long page | 116-118 FPS | 115-120 FPS | 118-120 FPS |
+| Python loop, one process / eight processes | 3.0 s / 4.4 s | 3.0-3.2 s / 4.3 s | 1.9 s / 2.2 s |
 
-Chromium's result for the heavy shader varies too much from run to run (25 to 54 FPS) to compare versions.
+Chromium's result for the heavy shader varies too much from run to run (18 to 54 FPS) to compare versions.
 
 ## Settings that matter on Qualcomm Adreno
 
