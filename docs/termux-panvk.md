@@ -64,11 +64,11 @@ file path, no `pthread_cancel`, mutex handling, `reallocarray`, `memfd`. It also
 Linux with X11 rather than as Android. It hard-codes the standard Termux prefix.
 
 `0003-termux-x11-hardware-buffers.patch` puts the pictures of a program's window into Android buffers (`AHardwareBuffer`) when
-`ANTUX_WSI_AHB=1` is set, as XFCE4's start script does. Termux:X11 shows such a picture without a copy if it covers the whole
+`ANTUX_WSI_AHB=1` is set. XFCE4's start script no longer does, see [xfce4.md](xfce4.md#settings-that-matter-on-a-mali-gpu). Termux:X11 shows such a picture without a copy if it covers the whole
 screen. In a window it still copies it, but from cached memory: 1 ms instead of 7 ms for 2960x1788. If Android's buffer does
 not fit or the X server refuses it, the driver uses a plain dma-buf.
 
-Since revision 4 (v2.1.2), `ANTUX_WSI_CACHED=1` limits these Android buffers to pictures that cover the whole screen. Other windows get cached
+Since revision 4 (v2.1.2), windows get cached
 memory from the driver itself, see [XFCE4's own build](mali-panvk.md#xfce4s-own-build): glmark2 rose from about 340 to about 455 on the slow CPU
 cores, because the server no longer locks an Android buffer for each copy. 784 pictures up to 2960x1704 were compared pixel by pixel: no errors.
 

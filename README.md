@@ -59,7 +59,7 @@ An install has **one** desktop. The setup asks which one.
 | **Runs in** | Termux, directly on Android | Ubuntu, in PRoot |
 | **Shown by the app** | Termux:X11 | Anland Termux (Wayland) |
 | **Apps from** | `pkg install` in Termux, and `apt install` in Ubuntu, all in one menu | `sudo apt install` in Ubuntu |
-| **Included** | Firefox, VS Code (`code-oss`), Git, Node.js, Python | Firefox, Chromium, Files, Text Editor, Settings |
+| **Included** | Firefox, Chromium, VS Code (`code-oss`), Git, Node.js, Python | Firefox, Chromium, Files, Text Editor, Settings |
 | **Needs** | Any 64-bit ARM device | A supported Mali or Adreno GPU, 4 GB of free space during the setup |
 | **Guide** | [docs/xfce4.md](docs/xfce4.md) | [docs/gnome.md](docs/gnome.md) |
 

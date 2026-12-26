@@ -3,7 +3,7 @@
 #   Stage 1: host tools (mesa_clc, vtn_bindgen2, panfrost_compile), Bionic, from Termux's LLVM + libclc.
 #   Stage 2: libvulkan_panfrost.so with -Dplatforms=x11 (VK_KHR_xcb_surface / VK_KHR_xlib_surface).
 # Patches, in this order: 0001 (AnTux driver fixes, shared with the Ubuntu build) + 0004 (Mali fixes from Mesa 26.3.0 to
-# 26.3.3) + 0005 (window pictures in cached memory) + 0002 (Bionic/X11 portability, adapted from termux-packages' Mesa
+# 26.3.3) + 0005 (window pictures in cached memory) + 0006 (Mesa's newer shader compiler, Kraid; add-kraid.sh fetches it) + 0002 (Bionic/X11 portability, adapted from termux-packages' Mesa
 # patches) + 0003 (pictures in Android buffers for Termux:X11).
 #
 # Usage: build-mali-panvk-termux.sh [--install-deps]      (nothing is installed outside the build folder)
@@ -22,7 +22,7 @@ JOBS="${JOBS:-$(nproc)}"
 
 APT_DEPS=(git clang lld llvm libllvm libclc spirv-llvm-translator spirv-tools glslang ninja python
     python-pip bison flex pkg-config xorgproto libxcb libx11 libxext libxfixes libxshmfence libxrandr
-    xcb-util-keysyms libdrm libandroid-shmem vulkan-headers)
+    xcb-util-keysyms libdrm libandroid-shmem vulkan-headers rust rust-bindgen)
 
 die() { echo "[-] $*" >&2; exit 1; }
 [ "$(uname -o)" = "Android" ] && [ "$(uname -m)" = "aarch64" ] || die "Run this in Termux on a 64-bit ARM device (not inside PRoot)."
@@ -32,7 +32,7 @@ if [ "${1:-}" = "--install-deps" ]; then
     DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confold "${APT_DEPS[@]}"
     pip install meson mako pyyaml packaging ply
 fi
-for t in git clang ninja meson python3 glslangValidator pkg-config llvm-config bison flex; do
+for t in git clang rustc bindgen ninja meson python3 glslangValidator pkg-config llvm-config bison flex; do
     command -v "$t" >/dev/null 2>&1 || die "$t is missing. Re-run with --install-deps."
 done
 
@@ -41,14 +41,15 @@ cd "$SRC"
 [ "$(git rev-parse HEAD)" = "$UPSTREAM_COMMIT" ] || die "Unexpected commit in $SRC (expected $UPSTREAM_COMMIT)."
 
 # Re-apply the patches only when they changed, so an interrupted build can go on.
-PATCHES=("$PATCH_DIR"/0001-*.patch "$PATCH_DIR"/0004-*.patch "$PATCH_DIR"/0005-*.patch "$PATCH_DIR"/0002-*.patch "$PATCH_DIR"/0003-*.patch)
+PATCHES=("$PATCH_DIR"/0001-*.patch "$PATCH_DIR"/0004-*.patch "$PATCH_DIR"/0005-*.patch "$PATCH_DIR"/0006-*.patch "$PATCH_DIR"/0002-*.patch "$PATCH_DIR"/0003-*.patch)
 want=$(cat "${PATCHES[@]}" | sha256sum | cut -d' ' -f1)
 if [ "$(cat .dd-patches 2>/dev/null)" != "$want" ]; then
     if [ -f .dd-patches ]; then
-        git reset -q --hard && git clean -fdq src include
+        git reset -q --hard && git clean -fdq src include subprojects
     elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
         die "$SRC has local changes. Use another MALI_PANVK_SRC."
     fi
+    bash "$SCRIPT_DIR/add-kraid.sh"
     for p in "${PATCHES[@]}"; do
         echo "[*] Applying $(basename "$p")"; git apply "$p"
     done
@@ -75,7 +76,7 @@ B=build-termux
 if [ ! -f "$B/build.ninja" ]; then
     meson setup "$B" -Dbuildtype=release -Db_ndebug=true -Dprefix="$PREFIX" \
         -Dplatforms=x11 -Dvulkan-drivers=panfrost -Dgallium-drivers= -Dvulkan-layers= \
-        -Dtools= -Dvideo-codecs= -Dmesa-clc=system -Dprecomp-compiler=system \
+        -Dpanfrost-rust=true -Dtools= -Dvideo-codecs= -Dmesa-clc=system -Dprecomp-compiler=system \
         -Dllvm=disabled -Dzstd=disabled -Dlmsensors=disabled -Dperfetto=false -Dvalgrind=disabled \
         -Dlibunwind=disabled -Dxmlconfig=disabled -Ddisplay-info=disabled \
         -Dglx=disabled -Dgbm=disabled -Degl=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled \

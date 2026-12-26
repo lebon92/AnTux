@@ -71,8 +71,14 @@ Since v2.1.2, XFCE4 has a build of its own (`mali-panvk-glibc-*-antux-xfce4.zip`
   Termux:X11 copies them with the CPU, and that was slow from the driver's uncached memory. The driver refreshes the CPU's cache before
   each picture. 984 pictures from Ubuntu, up to 2960x1704, were compared pixel by pixel: no errors.
 
-`MALI_PANVK_XFCE4=1 bash scripts/build-mali-panvk.sh` builds it. Mesa's new shader compiler for Mali (Kraid) was tried as well, in the Termux
-build: no difference in glmark2, Chromium or Firefox, so it is left out.
+- [`0006`](../patches/mali-panvk/0006-mesa-kraid-compiler.patch): Mesa's newer shader compiler for Mali (Kraid), which mali-panvk leaves out.
+  `scripts/add-kraid.sh` takes it from the Mesa commit closest to the driver. Blender's rendered view went from 10.6 to 12.9 FPS and a 1280x720 EEVEE
+  render from 3.5 to 2.8 s. The shadows of a scene with four lights match a picture drawn by the CPU. No difference in glmark2, Chromium or Firefox.
+
+`MALI_PANVK_XFCE4=1 bash scripts/build-mali-panvk.sh` builds it.
+
+Known: in about one of ten starts, the first picture that Blender 5.0 renders in Vulkan mode has a few black dashes of 8 pixels. Older drivers do it
+too. Blender 5.0 reads the picture back without refreshing the CPU's cache; its development version does.
 
 ## Untested GPUs
 

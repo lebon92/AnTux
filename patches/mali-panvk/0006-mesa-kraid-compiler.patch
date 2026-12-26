@@ -1,0 +1,45 @@
+diff --git a/src/panfrost/compiler/kraid/proc/macros.rs b/src/panfrost/compiler/kraid/proc/macros.rs
+index d5c6272..ed6f01f 100644
+--- a/src/panfrost/compiler/kraid/proc/macros.rs
++++ b/src/panfrost/compiler/kraid/proc/macros.rs
+@@ -105,7 +105,7 @@ impl Parse for GenIsaArgs {
+ }
+ 
+ struct CfgArgs {
+-    args: std::env::Args,
++    args: std::vec::IntoIter<String>,
+ }
+ 
+ impl Iterator for CfgArgs {
+@@ -134,7 +134,17 @@ impl Iterator for CfgArgs {
+ }
+ 
+ fn cfg_args() -> CfgArgs {
+-    let args = std::env::args();
++    // On Android, std::env::args() is empty inside a proc macro: Bionic does not pass the arguments
++    // to the constructors of a library, where Rust collects them on glibc.
++    let mut args: Vec<String> = std::env::args().collect();
++    if args.is_empty() {
++        args = std::fs::read("/proc/self/cmdline")
++            .unwrap_or_default()
++            .split(|b| *b == 0)
++            .map(|a| String::from_utf8_lossy(a).into_owned())
++            .collect();
++    }
++    let args = args.into_iter();
+     CfgArgs { args }
+ }
+ 
+diff --git a/src/panfrost/compiler/pan_compiler.c b/src/panfrost/compiler/pan_compiler.c
+index 6150e49..dc58d60 100644
+--- a/src/panfrost/compiler/pan_compiler.c
++++ b/src/panfrost/compiler/pan_compiler.c
+@@ -53,7 +53,7 @@ static const struct debug_named_value pan_use_kraid_flags[] = {
+ };
+ 
+ DEBUG_GET_ONCE_FLAGS_OPTION(use_kraid, "PAN_USE_KRAID",
+-                            pan_use_kraid_flags, 0)
++                            pan_use_kraid_flags, USE_KRAID_ALL)
+ #endif
+ 
+ bool

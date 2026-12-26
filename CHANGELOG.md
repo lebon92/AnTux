@@ -7,14 +7,18 @@ DroidDesk: [docs/changelog-before-antux.md](docs/changelog-before-antux.md).
 
 ## [Unreleased: v2.1.2]
 
-Only XFCE4 on Mali GPUs. GNOME and Qualcomm Adreno keep their drivers and settings.
+XFCE4 on Mali GPUs. GNOME and Qualcomm Adreno keep their drivers and settings; Chromium is new in every XFCE4 install.
 
 ### Changed
-- Ubuntu's and Termux's apps show their pictures faster: they are in cached memory now. On a Galaxy Tab S11 Ultra, glmark2 went from about 232 to 327
-  in Ubuntu and from about 337 to 400 in Termux, together with the next point. Firefox's WebGL is about 12% slower.
-- Tablets: XFCE4 uses the fast CPU cores by itself, with the small Termux window in the corner. Programs compute 1.6 times as fast on one core and
-  about twice as fast on all. Off: `antux-xfce4 fast-cores off`.
+- Ubuntu's and Termux's apps show their pictures faster: they are in cached memory now. On a Galaxy Tab S11 Ultra, glmark2 went from about 232 to 320
+  in Ubuntu and from about 337 to 475 in Termux.
+- The Mali drivers use Mesa's newer shader compiler (Kraid). Blender's rendered view is about 22% faster and renders take about 20% less time.
+- `fast-cores on` keeps the display server on the slow cores, which costs less graphics speed than before. It stays off by default.
+- Chromium is installed next to Firefox, also on Qualcomm Adreno.
 - The Mali drivers for XFCE4 contain six fixes from Mesa 26.3.0 to 26.3.3. Ubuntu's driver for XFCE4 is now a separate file from GNOME's.
+
+### Fixed
+- mpv flickered black on the whole screen with `--video-sync=display-resample`.
 
 ---
 

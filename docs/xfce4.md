@@ -19,12 +19,9 @@ antux-xfce4 fast-cores on    # programs open faster, with a small Termux window 
 On a phone, Android keeps a corner of that window visible: about 3 mm of the right edge, at the bottom. It also redraws all the
 time, which costs about 11% of one CPU core. On the Galaxy Z Fold 7 it is worth it for smooth 120 Hz video and faster program starts.
 
-**Tablets with a Mali GPU** use the fast cores by themselves. The small window sits in the bottom right corner, over the end of
-the panel; `antux-xfce4 fast-cores off` turns this off for good. To log out, use *Shut Down Desktop*, or the Applications menu.
-
 `fast-cores` and the return to Termux after a stop need **Appear on top** (*Display over other apps*) allowed for Termux.
 
-Chromium is not installed by the setup: `pkg install chromium`. Its settings are already there. They keep its passwords in
+Firefox and Chromium are both installed, in Termux. Chromium's settings from the setup keep its passwords in
 its own folder instead of a "keyring", which would ask for a password at the first start.
 
 ## Keyboard
@@ -45,27 +42,25 @@ Termux, typing worked in a test, but the list of suggestions stayed invisible.
 - **`vblank_mode=off`.** `glx` halves the pictures per second while a window moves (56 instead of 112), `xpresent` gives 87.
 - **`ANTUX_WSI_CACHED=1`**, set by `start-x11.sh` and for Ubuntu's apps: window pictures in cached memory, which Termux:X11 copies
   several times as fast. `0` turns it off.
-- **`ANTUX_WSI_AHB=1`**, set by `start-x11.sh`: Termux's own programs use Android buffers if they cover the whole screen, see below.
-  `0` turns it off.
-- **Fast CPU cores, display server on the slow ones.** With everything on the fast cores, glmark2 falls from about 340 to 250. Keeping only
-  Termux:X11's server on the slow cores brings most of it back. `antux-xfce4` does this on Mali only.
+- **`ANTUX_WSI_AHB=0`**, set by `start-x11.sh`. `1` shows pictures that cover the whole screen without a copy, from Android buffers, but some
+  appeared before the GPU had finished them: mpv with `--video-sync=display-resample` flickered black (1 to 4 of about 540 recorded pictures).
+  Without it: none of 1409, more even timing, and the same CPU use.
+- **`fast-cores on`** (off by default) also keeps Termux:X11's server on the slow cores. With everything on the fast ones, glmark2 fell from about 340
+  to 250. `antux-xfce4` does this on Mali only.
 - **`ZINK_DEBUG=norp,sync`**, set by `start-x11.sh`. Without it, Firefox missed text and buttons, and Chromium stayed blank.
 
-| Galaxy Tab S11 Ultra, 120 Hz, after a normal start | v2.1.1 | v2.1.2 |
-| --- | --- | --- |
-| glmark2, 6 scenes, 1280x720, Ubuntu | 232, 233 | 328, 326 |
-| glmark2, 6 scenes, 1280x720, Termux | 340, 335 | 409, 391 |
-| Python loop, one process / eight processes | 3.0 s / 4.4 s | 1.9 s / 2.1 s |
-| Chromium: JavaScript / layout of 4000 boxes | 462-498 / 672-763 ms | 868 / 210-215 ms |
-| Firefox: JavaScript / layout of 4000 boxes | 803-830 / 158-160 ms | 1736-1751 / 66-69 ms |
-| Chromium: heavy WebGL shader on the whole window | 25-37 FPS | 52-54 FPS |
-| Firefox: the same shader | 42-43 FPS | 37 FPS |
-| Both browsers: scrolling a long page | 115-118 FPS | 118-119 FPS |
+| Galaxy Tab S11 Ultra, 120 Hz | v2.1.1 | v2.1.2 | v2.1.2, `fast-cores on` |
+| --- | --- | --- | --- |
+| glmark2, 6 scenes, 1280x720, Ubuntu | 232, 233 | 322, 318 | 312, 309 |
+| glmark2, 6 scenes, 1280x720, Termux | 340, 335 | 476, 475 | 406, 391 |
+| Blender 5.0.1 (Vulkan), 3D view, solid / rendered | 38 / 10.6 FPS | 41 / 13.0 FPS | 41 / 12.7 FPS |
+| Python loop, one process / eight processes | 3.0 s / 4.4 s | 3.0 s / 4.3 s | 1.9 s / 2.2 s |
+| Chromium: JavaScript / layout of 4000 boxes | 462-498 / 672-763 ms | 460 / 714-772 ms | 857-868 / 200-217 ms |
+| Firefox: JavaScript / layout of 4000 boxes | 803-830 / 158-160 ms | 796-817 / 143-177 ms | 1716-1747 / 70 ms |
+| Firefox: heavy WebGL shader on the whole window | 42-43 FPS | 43 FPS | 37-38 FPS |
+| Both browsers: scrolling a long page | 115-118 FPS | 117-119 FPS | 117-118 FPS |
 
-Firefox's WebGL is the one test that got slower: it does so with the fast cores, whatever the driver.
-
-After that: more than three minutes with glmark2 in Ubuntu, vkmark in Termux and Chromium or Firefox at the same time. Nothing crashed, the free
-memory stayed the same (7.0 and 6.9 GB), and Android reported no throttling.
+Chromium's result for the heavy shader varies too much from run to run (25 to 54 FPS) to compare versions.
 
 ## Settings that matter on Qualcomm Adreno
 

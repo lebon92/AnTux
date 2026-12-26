@@ -855,8 +855,8 @@ RELEASE="v2.1.2"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
 ZIP_NAME="mali-panvk-termux-27.0.0-devel-f434375-antux-r4.zip"
 ZIP_URL="${ANTUX_TERMUX_PANVK_URL:-https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}}"
-ZIP_SHA256="5405f509765ce93920deeba954f6515f646e5d1c4b7bc9ac9715c5b3fb115b3d"
-DRIVER_SHA256="1c8f0cd9bbfef001b2547566a3ca86965d4cdb6170cb5819c764b697021d1a7b"
+ZIP_SHA256="294a43eae67d4f7643fda3df8e9a074cedeb374e25a59c42015091224e5d8423"
+DRIVER_SHA256="0bbc0ca6957c0552168c478d056777d1690138b9088a93ef9e31669f78bb4311"
 
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 DIR="${ANTUX_TERMUX_PANVK_DIR:-$PREFIX/opt/antux-mali-panvk}"
@@ -1173,8 +1173,8 @@ step_apps() {
     update_progress
     echo -e "${PURPLE}[Step ${CURRENT_STEP}/${TOTAL_STEPS}] Installing Core Apps & Tools...${NC}"
     echo ""
-    install_pkg_group "Core Apps & Tools (Firefox, VS Code, Git, Node.js...)" \
-        firefox git wget curl imagemagick nodejs openssh fastfetch htop code-oss
+    install_pkg_group "Core Apps & Tools (Firefox, Chromium, VS Code, Git, Node.js...)" \
+        firefox chromium git wget curl imagemagick nodejs openssh fastfetch htop code-oss
 }
 
 # ============== STEP 8: PYTHON ==============
@@ -1517,8 +1517,8 @@ if [ -e "${ANTUX_XFCE4_MARK:-/usr/local/lib/antux/xfce4}" ]; then
     RELEASE="v2.1.2"
     ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip"
     ZIP_URL="${ANTUX_MALI_PANVK_URL:-https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}}"
-    ZIP_SHA256="fceb78ff1e65dbaf5eb091685c58fe1295b6bf99a607abc27dab8b4d3ffed76d"
-    DRIVER_SHA256="c18a0474a10ed17e8a1b342536595c1e8acee3c21ed8a614f20967a6d2f59113"
+    ZIP_SHA256="03e48ac782d917d19ac8e7d00eaf5502e2342e67c80660ba54e5a3708e807848"
+    DRIVER_SHA256="0ac5a01b8e1ec1630a2804ab860698b855c1b1967a9c9f2e72b512e6fb19df66"
 fi
 
 DIR="${ANTUX_PANVK_DIR:-/usr/local/lib/antux/mali-panvk}"
@@ -4114,16 +4114,8 @@ x11_set() { timeout 10 termux-x11-preference "$@" </dev/null >/dev/null 2>&1 || 
 # Settings of the running desktop, as its programs see them
 is_adreno() { [ -e "${ANTUX_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e "${ANTUX_MALI_DEV:-/dev/mali0}" ]; }
 
-# Mali GPU with its driver on, large screen: the fast cores are the normal setting, until 'fast-cores off'. Measured on a Galaxy
-# Tab S11 Ultra: programs compute 1.6 times as fast on one core and 2.1 times as fast on all.
+# Mali GPU, and its driver is on
 is_mali() { [ -e "${ANTUX_MALI_DEV:-/dev/mali0}" ] && ! is_adreno && [ -e "$PREFIX/opt/antux-mali-panvk/enabled" ]; }
-fast_wanted() {
-    local w h
-    [ ! -e "$LIB/fast-cores-on" ] || return 0
-    is_mali && [ ! -e "$LIB/fast-cores-off" ] || return 1
-    read -r w h _ <<< "$(screen_now)"
-    [ "${w:-0}" -ge 1400 ] && [ "${h:-0}" -ge 1400 ]
-}
 # With the fast cores, graphics on Mali lost about a quarter of their speed. Most of it comes back if the display server
 # stays on the slow ones. The setting holds until the display server ends.
 pin_display() {
@@ -4217,9 +4209,9 @@ do_doctor() {
                 *,sync,*) ok "Browser pictures" "fix is in place" ;;
                 *) no "Browser pictures" "this session started without the fix: Firefox can miss text, Chromium can stay blank. Fix: antux-xfce4 restart" ;;
             esac
-            if grep -q ANTUX_WSI_AHB "$PREFIX/opt/antux-mali-panvk/libvulkan_panfrost.so" 2>/dev/null; then
-                if [ "$(session_env ANTUX_WSI_AHB)" = 1 ]; then ok "Pictures of programs" "in Android buffers, without slow copies"; else info "Pictures of programs" "Android buffers are turned off (ANTUX_WSI_AHB)"; fi
-            else info "Pictures of programs" "this driver copies them: use 'antux-xfce4 screen smooth' for 60 FPS video on the whole screen"; fi
+            if [ "$(session_env ANTUX_WSI_AHB)" = 1 ]; then info "Pictures of programs" "in Android buffers (ANTUX_WSI_AHB=1). Video on the whole screen can flicker black"
+            elif [ "$(session_env ANTUX_WSI_CACHED)" = 1 ]; then ok "Pictures of programs" "in cached memory, which is copied fast"
+            else info "Pictures of programs" "in uncached memory, which is slow. Fix: antux-xfce4 restart"; fi
             v=$(in_session xfconf-query -c xfwm4 -p /general/use_compositing); t=$(in_session xfconf-query -c xfwm4 -p /general/vblank_mode)
             if [ "$v" = false ]; then ok "Window manager" "compositor off, the fastest setting on this GPU"
             else info "Window manager" "compositor on (vblank $t). Off is faster: Settings > Window Manager Tweaks > Compositor"; fi
@@ -4236,7 +4228,7 @@ do_doctor() {
         t=$(ticks); sleep 5; v=$(( ($(ticks) - t) / 5 ))  # 100 ticks per second: percent of one core
         if [ "$v" -le 15 ]; then ok "CPU use of the desktop now" "$v% of one core"; else info "CPU use of the desktop now" "$v% of one core. More than 15% is normal only while a program works"; fi
         if ! slow_cores; then ok "Fast CPU cores" "in use"
-        elif fast_wanted; then no "Fast CPU cores" "not used. Is the small Termux window gone? Fix: antux-xfce4 fast-cores now"
+        elif [ -e "$LIB/fast-cores-on" ]; then no "Fast CPU cores" "not used. Is the small Termux window gone? Fix: antux-xfce4 fast-cores now"
         else info "Fast CPU cores" "not used, the normal setting. Programs open faster with a small Termux window: antux-xfce4 fast-cores on"; fi
 
         v=$(PULSE_SERVER=127.0.0.1 timeout 4 pactl info 2>/dev/null | sed -n 's/^Default Sink: //p')
@@ -4275,12 +4267,12 @@ case "${1:-status}" in
     sound)   start_audio || exit 1; timeout 3 pactl info 2>/dev/null | grep "^Default Sink" ;;  # after a freeze, without a restart of XFCE4
     fast-cores)
         case "${2:-}" in
-            on)  mkdir -p "$LIB"; rm -f "$LIB/fast-cores-off"; touch "$LIB/fast-cores-on"; echo "[+] The small Termux window opens when XFCE4 starts again. Now: antux-xfce4 fast-cores now" ;;
-            off) rm -f "$LIB/fast-cores-on"; ! is_mali || touch "$LIB/fast-cores-off"; echo "[+] The small Termux window no longer opens when XFCE4 starts. Close it if it is still there." ;;
+            on)  mkdir -p "$LIB"; touch "$LIB/fast-cores-on"; echo "[+] The small Termux window opens when XFCE4 starts again. Now: antux-xfce4 fast-cores now" ;;
+            off) rm -f "$LIB/fast-cores-on"; echo "[+] The small Termux window no longer opens when XFCE4 starts. Close it if it is still there." ;;
             now) running || die "XFCE4 is not running."
                  fast_window || die "The window could not be opened. Allow Termux to 'Appear on top' in Android's settings and try again."
                  echo "[+] The small Termux window is open: XFCE4 uses the fast CPU cores." ;;
-            auto) fast_wanted && fast_window ;;  # used by start-x11.sh
+            auto) [ -e "$LIB/fast-cores-on" ] && fast_window ;;  # used by start-x11.sh
             *)   die "Use: antux-xfce4 fast-cores on|off|now" ;;
         esac ;;
     follow-screen) follow_screen ;;  # used by start-x11.sh
@@ -4383,7 +4375,7 @@ AAAAEBEAAA==
 XB
     chmod 400 "$lib/window.dex"  # Android refuses code that can be changed
     cat > "${TERMUX_PREFIX}/etc/chromium/antux-xfce4.conf" << 'E'
-# AnTux, XFCE4: settings for Termux's Chromium (pkg install chromium)
+# AnTux, XFCE4: settings for Termux's Chromium
 # Without this, the first start waits for a password for a new "keyring" and shows no page until it gets one.
 CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic"
 # Vulkan is the fastest way on the Mali GPU, but only without the window manager's compositor: with it, Chromium wants a
@@ -4485,11 +4477,9 @@ elif [ "\${ANTUX_GPU_ACTIVE:-}" = "panvk" ]; then
     # Zink leaves out steps that browsers need: Firefox missed text and buttons, Chromium stayed blank. norp and sync turn
     # these shortcuts off. Cost: 5% in glmark2, nothing measurable in Firefox.
     export ZINK_DEBUG="\${ZINK_DEBUG:-norp,sync}"
-    # The driver then draws into Android buffers: Termux:X11 shows those without a copy on the whole screen, and copies
-    # them much faster into a window. Only for Termux:X11; drivers without this ignore it. 0 turns it off.
-    export ANTUX_WSI_AHB="\${ANTUX_WSI_AHB:-1}"
-    # Windows that don't cover the screen are copied in any case: faster from the driver's own cached memory. 0 turns it off.
-    export ANTUX_WSI_CACHED="\${ANTUX_WSI_CACHED:-1}"
+    # Pictures of windows in cached memory, which Termux:X11 copies fast. 0 turns it off. Android buffers (ANTUX_WSI_AHB=1) save
+    # that copy on the whole screen, but some pictures were shown before the GPU had finished them: mpv flickered black.
+    export ANTUX_WSI_CACHED="\${ANTUX_WSI_CACHED:-1}" ANTUX_WSI_AHB="\${ANTUX_WSI_AHB:-0}"
 fi
 
 export USER="${SETUP_USERNAME}"
@@ -4607,7 +4597,7 @@ fi
 
 # Bring Termux:X11 app to foreground if available
 am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
-# After 'antux-xfce4 fast-cores on', and on tablets with a Mali GPU until 'fast-cores off': a small Termux window, which gives XFCE4 the fast CPU cores
+# Only after 'antux-xfce4 fast-cores on': a small Termux window, which gives XFCE4 the fast CPU cores
 (sleep 3; antux-xfce4 fast-cores auto) >/dev/null 2>&1 &
 # Only on Qualcomm Adreno: keeps 120 Hz and the panel's size right when a foldable phone opens or closes. Ends with Termux:X11
 (sleep 2; antux-xfce4 follow-screen) >/dev/null 2>&1 &
@@ -4979,6 +4969,7 @@ rm -rf \
     "$HOME/.config/antux-gpu-session" \
     "$HOME/.config/antux-version" \
     "$HOME/Desktop/Firefox.desktop" \
+    "$HOME/Desktop/Chromium.desktop" \
     "$HOME/Desktop/Files.desktop" \
     "$HOME/Desktop/Terminal.desktop" \
     "$HOME/Desktop/Proot.desktop" \
@@ -5093,7 +5084,7 @@ if [ "$REMOVE_PACKAGES" = "yes" ]; then
         PKGS_TO_REMOVE=$(dpkg-query -W -f='${Status}\t${Package}\n' \
             xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter xfce4-appfinder thunar mousepad ristretto \
             termux-x11-nightly xclip virglrenderer-android angle-android mesa-demos vulkan-tools \
-            firefox code-oss anland proot-distro proot 2>/dev/null \
+            firefox chromium code-oss anland proot-distro proot 2>/dev/null \
             | awk -F'\t' '$1 ~ /installed$/ {print $2}')
         if [ -n "$PKGS_TO_REMOVE" ]; then
             echo "  [*] Removing: $PKGS_TO_REMOVE"
@@ -5639,6 +5630,14 @@ step_shortcuts() {
 Name=Firefox
 Exec=firefox
 Icon=firefox
+Type=Application
+EOF
+
+    cat > ~/Desktop/Chromium.desktop << 'EOF'
+[Desktop Entry]
+Name=Chromium
+Exec=chromium-browser
+Icon=chromium
 Type=Application
 EOF
 

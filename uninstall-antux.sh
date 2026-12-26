@@ -230,6 +230,7 @@ rm -rf \
     "$HOME/.config/antux-gpu-session" \
     "$HOME/.config/antux-version" \
     "$HOME/Desktop/Firefox.desktop" \
+    "$HOME/Desktop/Chromium.desktop" \
     "$HOME/Desktop/Files.desktop" \
     "$HOME/Desktop/Terminal.desktop" \
     "$HOME/Desktop/Proot.desktop" \
@@ -344,7 +345,7 @@ if [ "$REMOVE_PACKAGES" = "yes" ]; then
         PKGS_TO_REMOVE=$(dpkg-query -W -f='${Status}\t${Package}\n' \
             xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter xfce4-appfinder thunar mousepad ristretto \
             termux-x11-nightly xclip virglrenderer-android angle-android mesa-demos vulkan-tools \
-            firefox code-oss anland proot-distro proot 2>/dev/null \
+            firefox chromium code-oss anland proot-distro proot 2>/dev/null \
             | awk -F'\t' '$1 ~ /installed$/ {print $2}')
         if [ -n "$PKGS_TO_REMOVE" ]; then
             echo "  [*] Removing: $PKGS_TO_REMOVE"
