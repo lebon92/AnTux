@@ -1221,13 +1221,48 @@ step_proot() {
     cat > "$bootstrap_host" << 'BOOTEOF'
 #!/bin/bash
 set -e
-SKIP_PROOT_UPGRADE="${1:-0}" GNOME="${2:-false}" ASIAN_FONT="${3:-}"
+SKIP_PROOT_UPGRADE="${1:-0}" GNOME="${2:-false}" ASIAN_FONT="${3:-}" XFCE4_MALI="${4:-false}"
 export DEBIAN_FRONTEND=noninteractive
 mkdir -p /etc/apt/apt.conf.d /etc/apt/preferences.d /etc/apt/keyrings
 # Snap packages can't run in PRoot, and a half-installed snapd blocks apt (the same file as in GNOME's part)
 printf 'Package: snapd\nPin: release *\nPin-Priority: -1\n' > /etc/apt/preferences.d/no-snapd
 echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-disable-sandbox
 echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99-force-ipv4
+# XFCE4 on a Mali GPU only. The file xfce4 tells the driver tools and gpu-env.sh that this Ubuntu gets XFCE4's driver and settings.
+if [ "$XFCE4_MALI" = true ]; then
+    mkdir -p /usr/local/lib/antux
+    : > /usr/local/lib/antux/xfce4
+    cat > /usr/local/lib/antux/one-core << 'ONECORE'
+#!/bin/sh
+# AnTux: while apt installs packages, apt, dpkg and PRoot share one CPU core. PRoot handles every file access of dpkg, and most of
+# the time goes into waking up the other one on another core. Only this terminal, and only until apt is done.
+# From /etc/apt/apt.conf.d/98-antux-one-core: one-core on|off <process that apt runs its hooks in>
+command -v taskset >/dev/null 2>&1 || exit 0
+status() { sed -n "s/^$2:[[:space:]]*//p" "/proc/$1/status" 2>/dev/null; }
+tracer=$(status self TracerPid) apt=$(status "${2:-0}" PPid)
+[ "${tracer:-0}" -gt 0 ] && [ "${apt:-0}" -gt 1 ] || exit 0
+pin() { for p in "$tracer" "$apt"; do taskset -a -cp "$1" "$p" >/dev/null 2>&1; done; }
+all=0-$(($(ls -d /sys/devices/system/cpu/cpu[0-9]* | wc -l) - 1))
+[ "${1:-}" = on ] || { pin "$all"; exit 0; }
+best=0 core=""
+for c in $(status self Cpus_allowed_list | tr ',' '\n' | while IFS=- read -r a b; do seq "$a" "${b:-$a}"; done); do
+    f=$(cat "/sys/devices/system/cpu/cpu$c/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0)
+    [ "$f" -lt "$best" ] || { best=$f; core=$c; }
+done
+[ -n "$core" ] || exit 0
+pin "$core"
+# If apt is interrupted, it doesn't run the second hook
+( while kill -0 "$apt" 2>/dev/null; do sleep 3; done; pin "$all" ) >/dev/null 2>&1 </dev/null &
+exit 0
+ONECORE
+    chmod 755 /usr/local/lib/antux/one-core
+    cat > /etc/apt/apt.conf.d/98-antux-one-core << 'ONECONF'
+DPkg::Pre-Invoke { "[ ! -x /usr/local/lib/antux/one-core ] || /usr/local/lib/antux/one-core on $PPID || true"; };
+DPkg::Post-Invoke { "[ ! -x /usr/local/lib/antux/one-core ] || /usr/local/lib/antux/one-core off $PPID || true"; };
+ONECONF
+else
+    rm -f /usr/local/lib/antux/xfce4 /usr/local/lib/antux/one-core /etc/apt/apt.conf.d/98-antux-one-core
+fi
 APT_OPTS=(
     -o Acquire::http::Timeout=25
     -o Acquire::https::Timeout=25
@@ -1262,7 +1297,8 @@ apt-get clean
 BOOTEOF
     chmod +x "$bootstrap_host"
     run_logged "Updating, upgrading & bootstrapping ${PROOT_LABEL} packages..." \
-        proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$bootstrap_guest" "${ANTUX_SKIP_PROOT_UPGRADE:-0}" "$WANT_GNOME" "$ASIAN_FONT" || \
+        proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$bootstrap_guest" "${ANTUX_SKIP_PROOT_UPGRADE:-0}" "$WANT_GNOME" "$ASIAN_FONT" \
+        "$([ "$WANT_GNOME" = false ] && [ "$GPU_DRIVER" = mali_virgl ] && echo true || echo false)" || \
         note_failed "${PROOT_LABEL}'s basic packages"
     rm -f "$bootstrap_host"
 
@@ -1465,6 +1501,12 @@ case ":${LD_PRELOAD:-}:" in
         ;;
 esac
 unset _dd_vfix VTEST_SOCKET_NAME MESA_GL_VERSION_OVERRIDE MESA_GLES_VERSION_OVERRIDE
+case ":${LD_LIBRARY_PATH:-}:" in
+    *":$_dd_panvk/zink:"*)  # from the shell this one was started in: only the first case below uses it
+        LD_LIBRARY_PATH=":$LD_LIBRARY_PATH:"; LD_LIBRARY_PATH="${LD_LIBRARY_PATH//:"$_dd_panvk/zink":/:}"
+        LD_LIBRARY_PATH="${LD_LIBRARY_PATH#:}"; LD_LIBRARY_PATH="${LD_LIBRARY_PATH%:}"
+        [ -n "$LD_LIBRARY_PATH" ] || unset LD_LIBRARY_PATH ;;
+esac
 if [ "${ANTUX_GPU:-}" != "software" ] && [ "${ANTUX_GPU:-}" != "virgl" ] && \
    { [ -e "$_dd_panvk/enabled" ] || [ "${ANTUX_GPU:-}" = "panvk" ]; } && \
    [ "$_dd_rev" -ge "$_dd_min_rev" ] 2>/dev/null && \
@@ -1476,8 +1518,16 @@ if [ "${ANTUX_GPU:-}" != "software" ] && [ "${ANTUX_GPU:-}" != "virgl" ] && \
     export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink ANTUX_GPU_ACTIVE=panvk
     export MESA_SHADER_CACHE_MAX_SIZE="${MESA_SHADER_CACHE_MAX_SIZE:-2G}"
     export RUSTICL_ENABLE="${RUSTICL_ENABLE:-zink,llvmpipe}"
-    # XFCE4: window pictures in cached memory, which Termux:X11 copies several times as fast. GNOME has no such file.
-    [ ! -e "${ANTUX_XFCE4_MARK:-/usr/local/lib/antux/xfce4}" ] || export ANTUX_WSI_CACHED="${ANTUX_WSI_CACHED:-1}"
+    if [ -e "${ANTUX_XFCE4_MARK:-/usr/local/lib/antux/xfce4}" ]; then  # GNOME has no such file
+        # Window pictures in cached memory, which Termux:X11 copies several times as fast
+        export ANTUX_WSI_CACHED="${ANTUX_WSI_CACHED:-1}"
+        # glibc keeps freed memory for the next request instead of giving it back to Android each time
+        export GLIBC_TUNABLES="${GLIBC_TUNABLES:-glibc.malloc.trim_threshold=268435456:glibc.malloc.mmap_threshold=134217728:glibc.malloc.top_pad=16777216}"
+        # A newer Zink than Ubuntu's. ANTUX_ZINK=0 goes back to Ubuntu's
+        if [ "${ANTUX_ZINK:-1}" != 0 ] && [ -r "$_dd_panvk/zink/libGLX_mesa.so.0" ]; then
+            export LD_LIBRARY_PATH="$_dd_panvk/zink${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        fi
+    fi
 elif [ "${ANTUX_GPU:-}" != "software" ] && [ "${ANTUX_GPU:-}" != "virgl" ] && \
    [ -e "${ANTUX_KGSL:-/dev/kgsl-3d0}" ] && [ ! -e /dev/mali0 ] && \
    grep -qs /dev/kgsl-3d0 "${ANTUX_TURNIP:-/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so}" \
@@ -1511,13 +1561,15 @@ ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-antux.zip"
 ZIP_URL="https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}"
 ZIP_SHA256="973da2c36259d4262b74b290311fb30888afef3f450b75cd3987f62d48932f11"
 DRIVER_SHA256="72365748a43991165c1a083279395ff06e938898aa380360bafdb83cbb5e6687"
-# XFCE4 has a build of its own: also with Mesa 26.3's fixes for Mali, and window pictures in cached memory. GNOME keeps the one above.
+# XFCE4 has a build of its own: also with Mesa 26.3's fixes for Mali, window pictures in cached memory, and a newer Zink. GNOME keeps the one above.
+SIZE="6.5 MB"
 if [ -e "${ANTUX_XFCE4_MARK:-/usr/local/lib/antux/xfce4}" ]; then
-    DRIVER_REV="6"
+    DRIVER_REV="7"
+    SIZE="14 MB"
     RELEASE="v2.1.2"
     ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip"
     ZIP_URL="${ANTUX_MALI_PANVK_URL:-https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}}"
-    ZIP_SHA256="87a2a8353b282f3a0df8e725afa57ee5260f22ec51ddf128a000817b6837e571"
+    ZIP_SHA256="051a374f986021d445a5fc9c9f649617620d6f42606382677f947207b714d878"
     DRIVER_SHA256="31be01aad31fd8df31833582fc978ed136b41027b01924b36144d321b94ca8d6"
 fi
 
@@ -1569,6 +1621,12 @@ write_icd_and_swap() {
     mkdir -p "$DIR.new" || die "Could not create $DIR.new"
     cp "$src_so" "$DIR.new/libvulkan_panfrost.so" || die "Could not copy driver to $DIR.new"
     chmod 0755 "$DIR.new/libvulkan_panfrost.so" || die "Could not set permissions on driver."
+    # XFCE4's newer Zink comes in the same file (a driver built by the user keeps the Zink that is there)
+    local zink; zink=$(dirname "$src_so"); [ -r "$zink/libGLX_mesa.so.0" ] || zink="$DIR/zink"
+    if [ -e "${ANTUX_XFCE4_MARK:-/usr/local/lib/antux/xfce4}" ] && [ -r "$zink/libGLX_mesa.so.0" ]; then
+        mkdir -p "$DIR.new/zink" && cp "$zink"/libEGL_mesa.so.0 "$zink"/libGLX_mesa.so.0 "$zink"/libgallium-*.so "$DIR.new/zink/" || die "Could not copy Zink to $DIR.new"
+        chmod 0755 "$DIR.new/zink" && chmod 0644 "$DIR.new/zink"/* || die "Could not set permissions on Zink."
+    fi
     if [ -n "$src_notice" ] && [ -r "$src_notice" ]; then
         cp "$src_notice" "$DIR.new/NOTICE.txt" || die "Could not copy NOTICE.txt"
         chmod 0644 "$DIR.new/NOTICE.txt" || true
@@ -1644,7 +1702,7 @@ install_driver() {
         return 0
     fi
     WORK=$(mktemp -d) || die "Could not create a temporary folder."
-    echo "[*] Downloading source-built mali-panvk (${RELEASE}, 6.5 MB)..."
+    echo "[*] Downloading source-built mali-panvk (${RELEASE}, ${SIZE})..."
     curl -fsSL --retry 3 --connect-timeout 25 --max-time 300 -o "$WORK/driver.zip" "$ZIP_URL" || \
         die "Download failed: $ZIP_URL"
     sha_ok "$WORK/driver.zip" "$ZIP_SHA256" || die "The download's checksum is wrong. Nothing was installed."
@@ -1968,6 +2026,7 @@ T=/data/data/com.termux/files
 unset LD_PRELOAD VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE \
       GALLIUM_DRIVER LIBGL_ALWAYS_SOFTWARE MESA_GL_VERSION_OVERRIDE \
       MESA_GLES_VERSION_OVERRIDE VTEST_SOCKET_NAME ANTUX_GPU_ACTIVE
+case "${LD_LIBRARY_PATH:-}" in */antux/mali-panvk/zink*) unset LD_LIBRARY_PATH ;; esac
 if [ -r "$T/home/.config/linux-gpu.sh" ]; then
   # shellcheck disable=SC1091
   . "$T/home/.config/linux-gpu.sh"
@@ -2176,8 +2235,6 @@ mkdir -p /etc/dpkg/dpkg.cfg.d
 echo 'post-invoke=if [ -x /usr/local/bin/antux-post-install-fix.sh ]; then /usr/local/bin/antux-post-install-fix.sh || true; fi' > /etc/dpkg/dpkg.cfg.d/99-antux-app-fixes
 /usr/local/bin/antux-post-install-fix.sh || true
 CFGEOF
-    # Tells Ubuntu's driver tools that this Ubuntu belongs to XFCE4 (removed if it now belongs to GNOME)
-    if [ "$WANT_GNOME" = true ]; then echo 'rm -f /usr/local/lib/antux/xfce4'; else echo ': > /usr/local/lib/antux/xfce4'; fi >> "$usercfg_host"
     chmod +x "$usercfg_host"
     run_logged "Configuring ${PROOT_LABEL} user & Mali gpu-run helper..." \
         proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$usercfg_guest" "$SETUP_USERNAME" || \

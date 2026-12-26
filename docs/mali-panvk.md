@@ -78,7 +78,9 @@ Since v2.1.2, XFCE4 has a build of its own (`mali-panvk-glibc-*-antux-xfce4.zip`
   it, vertices were sometimes read before they were there, and Firefox drew triangles instead of text. It replaces `ZINK_DEBUG=sync`. glmark2 is the
   same with and without it; programs that use Vulkan directly don't get it.
 
-`MALI_PANVK_XFCE4=1 bash scripts/build-mali-panvk.sh` builds it.
+The file also contains a newer Zink for Ubuntu's OpenGL programs, without changes, from Mesa's commit `83f308a5` of 2026-12-26.
+
+`MALI_PANVK_XFCE4=1 bash scripts/build-mali-panvk.sh` builds the driver, and `bash scripts/build-mali-zink.sh <zip>` adds Zink to its file.
 
 Known: in about one of ten starts, the first picture that Blender 5.0 renders in Vulkan mode has a few black dashes of 8 pixels. Older drivers do it
 too. Blender 5.0 reads the picture back without refreshing the CPU's cache; its development version does.

@@ -394,8 +394,28 @@ test_mali_panvk() {
     # XFCE4's own driver build and its setting never reach GNOME
     cached() { ANTUX_XFCE4_MARK="$d/$1" ANTUX_KGSL="$d/none" ANTUX_PANVK_DIR="$d/drv" bash -c '. "$1"; echo "${ANTUX_WSI_CACHED:-none}"' _ "$d/env.sh"; }
     touch "$d/xfce4"; same "cached pictures only on XFCE4" "1 none" "$(cached xfce4) $(cached gnome)"
+    # The newer Zink and the memory reserves: XFCE4 on Mali only, and a shell inside another one doesn't keep them
+    mkdir -p "$d/drv/zink"; touch "$d/drv/zink/libGLX_mesa.so.0"
+    extras() { env -u GLIBC_TUNABLES LD_LIBRARY_PATH="${3:-}" ANTUX_GPU="${2:-}" ANTUX_XFCE4_MARK="$d/$1" ANTUX_KGSL="$d/none" ANTUX_PANVK_DIR="$d/drv" \
+        bash -c '. "$1"; echo "${LD_LIBRARY_PATH:-none} ${GLIBC_TUNABLES:+reserves}"' _ "$d/env.sh"; }
+    same "XFCE4 on Mali: newer Zink and memory reserves" "$d/drv/zink reserves" "$(extras xfce4)"
+    same "GNOME: neither of them" "none " "$(extras gnome)"
+    same "software rendering: Ubuntu's own OpenGL" "none " "$(extras xfce4 software "$d/drv/zink")"
+    same "other library folders stay" "$d/drv/zink:/a:/b reserves" "$(extras xfce4 "" "/a:$d/drv/zink:/b")"
+    same "ANTUX_ZINK=0: Ubuntu's Zink" "none reserves" "$(ANTUX_ZINK=0 extras xfce4)"
+    # A Snapdragon with every one of these files still gets none of them
+    touch "$d/kgsl0"; echo "x /dev/kgsl-3d0 x" > "$d/turnip0"
+    [ -e /dev/mali0 ] || same "Snapdragon: none of XFCE4's settings for Mali" "adreno none none none" "$(embedded PGPUENV > "$d/envs.sh"
+        env -u GLIBC_TUNABLES -u LD_LIBRARY_PATH ANTUX_KGSL="$d/kgsl0" ANTUX_TURNIP="$d/turnip0" ANTUX_XFCE4_MARK="$d/xfce4" ANTUX_PANVK_DIR="$d/drv" \
+        bash -c '. "$1"; echo "$ANTUX_GPU_ACTIVE ${LD_LIBRARY_PATH:-none} ${GLIBC_TUNABLES:-none} ${ANTUX_WSI_CACHED:-none}"' _ "$d/envs.sh")"
+    # What the installer writes into Ubuntu for apt and the driver tools
+    boot() { rm -rf "$d/root"; mkdir -p "$d/root/etc/apt/apt.conf.d" "$d/root/usr/local/lib"
+        { echo "XFCE4_MALI=$1"; sed -n '/^if \[ "\$XFCE4_MALI" = true \]; then$/,/^APT_OPTS=/p' "$SETUP" | sed '$d' | sed "s#/usr/local/lib/antux/#$d/root&#g;s#mkdir -p /usr#mkdir -p $d/root/usr#;s#/etc/apt/apt.conf.d/98#$d/root&#g"; } > "$d/boot.sh"
+        bash "$d/boot.sh"; (cd "$d/root" && find . -type f | sort | tr '\n' ' '); }
+    same "Ubuntu of XFCE4 on Mali: one core for apt" "./etc/apt/apt.conf.d/98-antux-one-core ./usr/local/lib/antux/one-core ./usr/local/lib/antux/xfce4 " "$(boot true)"
+    same "Ubuntu elsewhere: no such files" "" "$(boot false)"
     zip_for() { ANTUX_XFCE4_MARK="$d/$1" bash -c '. <(sed -n "/^DRIVER_REV=/,/^fi$/p" "$1"); echo "$DRIVER_REV $RELEASE $ZIP_NAME"' _ "$d/tool.sh"; }
-    same "XFCE4 gets its own driver" "6 v2.1.2 mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip" "$(zip_for xfce4)"
+    same "XFCE4 gets its own driver" "7 v2.1.2 mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip" "$(zip_for xfce4)"
     same "GNOME keeps its driver" "5 v2.1.1 mali-panvk-glibc-27.0.0-devel-f434375-antux.zip" "$(zip_for gnome)"
     unset FAKE_GPU
     # Qualcomm Adreno: Zink only with a Turnip that supports Android's Adreno driver

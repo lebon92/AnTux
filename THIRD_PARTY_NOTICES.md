@@ -39,6 +39,8 @@ notices), plus AnTux's source patch in
 [`patches/mali-panvk/`](patches/mali-panvk/).
 [`scripts/build-mali-panvk.sh`](scripts/build-mali-panvk.sh) and
 [`scripts/build-mali-panvk-termux.sh`](scripts/build-mali-panvk-termux.sh) rebuild them.
+XFCE4's file for Ubuntu (`-antux-xfce4.zip`) also contains Mesa's Zink, EGL and GLX libraries (MIT), unchanged, from
+<https://gitlab.freedesktop.org/mesa/mesa> commit `83f308a5`; [`scripts/build-mali-zink.sh`](scripts/build-mali-zink.sh) rebuilds them.
 
 The setup downloads the driver and turns it on automatically on MediaTek devices
 with an ARM Mali GPU, except Mali-G615, G610, G710 and G715. On other Mali devices it is downloaded

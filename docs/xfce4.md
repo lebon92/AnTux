@@ -51,21 +51,32 @@ Termux, typing worked in a test, but the list of suggestions stayed invisible.
 - **`ZINK_DEBUG=norp`**, set by `start-x11.sh`. Without it, Firefox misses text and buttons. Until v2.1.1 it was `norp,sync`: `sync` waits before every
   drawing step, and WebGL in Firefox was about 20 times slower. The driver now waits once before each render pass instead (`ANTUX_RP_BARRIER=0` turns
   that off). WebGL Aquarium, 5,000 fish, 2560x1400: Firefox 1.4 -> 31 FPS, Chromium 64 FPS before and after.
+- **Ubuntu's OpenGL programs** use a newer Zink than Ubuntu's, from Mesa's development version. It comes with the driver, in
+  `/usr/local/lib/antux/mali-panvk/zink`, and `gpu-env.sh` puts it first with `LD_LIBRARY_PATH`. `ANTUX_ZINK=0` before a program's name uses Ubuntu's.
+- **Installing packages in Ubuntu:** `/etc/apt/apt.conf.d/98-antux-one-core` keeps apt, dpkg and PRoot of that terminal on one CPU core until apt is
+  done. PRoot handles each file access of dpkg, and waking it up on another core takes most of the time. Delete the file to turn this off.
+- **Memory of Ubuntu's programs:** `GLIBC_TUNABLES` in `gpu-env.sh` makes glibc keep up to 256 MB of freed memory in each program instead of giving
+  it back at once. Set `GLIBC_TUNABLES` yourself to change it.
 
-| Galaxy Tab S11 Ultra, 120 Hz, measured on the same evening | v2.1.1 | v2.1.2 | v2.1.2, `fast-cores on` |
-| --- | --- | --- | --- |
-| glmark2, 6 scenes, 1280x720, Termux | 357, 384 | 465, 476 | 443, 447 |
-| glmark2, 6 scenes, 1280x720, Ubuntu | 240, 243 | 321, 309 | 321, 320 |
-| Blender 5.0.1 (Vulkan), 3D view, solid / rendered | 38.1 / 10.5 FPS | 41.1 / 13.1 FPS | 41.0 / 12.9 FPS |
-| Blender 5.0.1 (Vulkan), 1280x720 EEVEE picture | 3.8 s | 3.2 s | not measured |
-| WebGL Aquarium, 5,000 fish, 2560x1400, Firefox | 1.4 FPS | 31 FPS | 28 FPS |
-| WebGL Aquarium, 5,000 fish, 2560x1400, Chromium | 64 FPS | 64 FPS | 106 FPS |
-| Firefox: 300 boxes that change size in every picture | 38 FPS | 46-47 FPS | 79-80 FPS |
-| Firefox: heavy WebGL shader on the whole window | 43 FPS | 44 FPS | 36-38 FPS |
-| Firefox: JavaScript / layout of 4000 boxes | 803-817 / 146-151 ms | 789-817 / 145-154 ms | 1728-1764 / 65-69 ms |
-| Chromium: JavaScript / layout of 4000 boxes | 461-462 / 687-767 ms | 457-458 / 745-749 ms | 858 / 213-215 ms |
-| Both browsers: scrolling a long page | 116-118 FPS | 115-120 FPS | 118-120 FPS |
-| Python loop, one process / eight processes | 3.0 s / 4.4 s | 3.0-3.2 s / 4.3 s | 1.9 s / 2.2 s |
+| Galaxy Tab S11 Ultra, 120 Hz, averages of two runs in one evening | v2.1.1 | v2.1.1, `fast-cores on` | v2.1.2 | v2.1.2, `fast-cores on` |
+| --- | --- | --- | --- | --- |
+| glmark2, 6 scenes, 1280x720, Termux | 355 | 246 | 484 | 396 |
+| glmark2, 6 scenes, 1280x720, Ubuntu | 247 | 201 | 345 | 326 |
+| Blender 5.0.1 (Vulkan), 3D view, solid | 38.2 FPS | 38.0 FPS | 41.2 FPS | 40.6 FPS |
+| Blender 5.0.1 (Vulkan), 3D view, rendered | 10.5 FPS | 10.5 FPS | 13.0 FPS | 13.1 FPS |
+| Blender 5.0.1 (Vulkan), 1280x720 EEVEE picture | 3.9 s | 3.6 s | 3.0 s | 2.9 s |
+| WebGL Aquarium, 5,000 fish, 2560x1400, Firefox | 1.3 FPS | 1.5 FPS | 31 FPS | 28 FPS |
+| WebGL Aquarium, 5,000 fish, 2560x1400, Chromium | 64 FPS | 105 FPS | 67 FPS | 104 FPS |
+| Firefox: 300 boxes that change size in every picture | 38 FPS | 50 FPS | 49 FPS | 80 FPS |
+| Firefox: heavy WebGL shader on the whole window | 43 FPS | 37 FPS | 44 FPS | 38 FPS |
+| JavaScript test, Firefox / Chromium | 822 / 459 | 1731 / 854 | 787 / 460 | 1734 / 851 |
+| Both browsers: scrolling a long page | 117 FPS | 116-117 FPS | 118-120 FPS | 119-120 FPS |
+| Python loop, one process / eight processes | 3.0 s / 4.4 s | 1.9 s / 2.2 s | 3.1 s / 4.5 s | 1.9 s / 2.2 s |
+| Ubuntu: apt installs 6 packages from files | 37 s | 23 s | 25 s | 10 s |
+| Ubuntu: Python with 1.8 GB of objects, first round / later rounds | 1.62 / 0.53 s | 0.79 / 0.37 s | 1.21 / 0.48 s | 0.72 / 0.33 s |
+| mpv, `display-resample`, whole screen, Termux: skipped in 9 s | 0 | 0-1 | 41-54 | 15-23 |
+| The same: black pictures in about 1,050 recorded ones | 5 | 2 | 0 | 0 |
+| mpv, `display-resample`, whole screen, Ubuntu: skipped in 9 s | 330-343 | 320-347 | 52-70 | 56-61 |
 
 Chromium's result for the heavy shader varies too much from run to run (18 to 54 FPS) to compare versions.
 
