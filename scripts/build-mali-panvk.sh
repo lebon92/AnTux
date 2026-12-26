@@ -5,7 +5,8 @@
 #   MALI_PANVK_SRC=/tmp/mali-panvk-src   source and build folder
 #   MALI_PANVK_INSTALL=0                 only build, don't install the result
 #   MALI_PANVK_XFCE4=1                   XFCE4's build: also patches 0004 (Mali fixes from Mesa 26.3.0 to 26.3.3) and
-#                                        0005 (window pictures in cached memory), and Mesa's newer shader compiler (Kraid, 0006).
+#                                        0005 (window pictures in cached memory), and Mesa's newer shader compiler (Kraid, 0006),
+#                                        and a barrier before each render pass for OpenGL programs (0007).
 #                                        Without it: GNOME's build
 #   LLVM_VERSION=21                      LLVM/clang/libclc packages to build with (Ubuntu 26.04 has 21)
 #
@@ -30,7 +31,7 @@ REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 PATCH_FILES=("$REPO_ROOT/patches/mali-panvk/0001-antux-panvk-wsi-and-shadows.patch")
 VARIANT=antux
 if [ "${MALI_PANVK_XFCE4:-0}" = 1 ]; then
-    PATCH_FILES+=("$REPO_ROOT"/patches/mali-panvk/000[4-6]-*.patch)
+    PATCH_FILES+=("$REPO_ROOT"/patches/mali-panvk/000[4-7]-*.patch)
     export MESON_ARGS="-Dpanfrost-rust=true -Ddisplay-info=disabled ${MESON_ARGS:-}"
     VARIANT=antux-xfce4
 fi

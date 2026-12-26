@@ -74,6 +74,9 @@ Since v2.1.2, XFCE4 has a build of its own (`mali-panvk-glibc-*-antux-xfce4.zip`
 - [`0006`](../patches/mali-panvk/0006-mesa-kraid-compiler.patch): Mesa's newer shader compiler for Mali (Kraid), which mali-panvk leaves out.
   `scripts/add-kraid.sh` takes it from the Mesa commit closest to the driver. Blender's rendered view went from 10.6 to 12.9 FPS and a 1280x720 EEVEE
   render from 3.5 to 2.8 s. The shadows of a scene with four lights match a picture drawn by the CPU. No difference in glmark2, Chromium or Firefox.
+- [`0007`](../patches/mali-panvk/0007-render-pass-barrier-for-zink.patch): one full barrier before each render pass of OpenGL programs (Zink). Without
+  it, vertices were sometimes read before they were there, and Firefox drew triangles instead of text. It replaces `ZINK_DEBUG=sync`. glmark2 is the
+  same with and without it; programs that use Vulkan directly don't get it.
 
 `MALI_PANVK_XFCE4=1 bash scripts/build-mali-panvk.sh` builds it.
 

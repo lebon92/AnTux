@@ -1,0 +1,56 @@
+diff --git a/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c b/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
+index 55c4114..d5460b5 100644
+--- a/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
++++ b/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
+@@ -5139,6 +5139,41 @@ invalidate_initial_attachment_crcs(struct panvk_cmd_buffer *cmdbuf,
+    }
+ }
+ 
++/* Zink (OpenGL): some of its barriers are too narrow for what it does. Vertices uploaded for a render pass were read before
++ * they were there, and Firefox drew triangles instead of text. ZINK_DEBUG=sync hides that with a barrier and a new render
++ * pass for every draw, which made WebGL about 20 times slower. One full barrier before each render pass is enough.
++ * ANTUX_RP_BARRIER=0 turns it off.
++ */
++static bool
++needs_render_pass_barrier(struct panvk_cmd_buffer *cmdbuf)
++{
++   static int wanted = -1;
++   if (wanted < 0) {
++      const char *env = getenv("ANTUX_RP_BARRIER");
++      wanted = !env || strcmp(env, "0");
++   }
++   const char *engine = cmdbuf->vk.base.device->physical->instance->app_info.engine_name;
++   return wanted && engine && !strcmp(engine, "mesa zink");
++}
++
++static void
++render_pass_barrier(struct panvk_cmd_buffer *cmdbuf)
++{
++   const VkMemoryBarrier2 barrier = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
++      .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
++      .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
++      .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
++      .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
++   };
++   const VkDependencyInfo dep = {
++      .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
++      .memoryBarrierCount = 1,
++      .pMemoryBarriers = &barrier,
++   };
++   panvk_per_arch(CmdPipelineBarrier2)(panvk_cmd_buffer_to_handle(cmdbuf), &dep);
++}
++
+ VKAPI_ATTR void VKAPI_CALL
+ panvk_per_arch(CmdBeginRendering)(VkCommandBuffer commandBuffer,
+                                   const VkRenderingInfo *pRenderingInfo)
+@@ -5156,6 +5191,9 @@ panvk_per_arch(CmdBeginRendering)(VkCommandBuffer commandBuffer,
+ 
+    bool resuming = pRenderingInfo->flags & VK_RENDERING_RESUMING_BIT;
+ 
++   if (!resuming && needs_render_pass_barrier(cmdbuf))
++      render_pass_barrier(cmdbuf);
++
+    panvk_per_arch(cmd_init_render_state)(cmdbuf, pRenderingInfo);
+ 
+    /* Renderpass lowering can fold an initial layout transition into

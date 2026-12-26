@@ -18,6 +18,7 @@ XFCE4 on Mali GPUs. GNOME and Qualcomm Adreno keep their drivers and settings; C
 - The Mali drivers for XFCE4 contain six fixes from Mesa 26.3.0 to 26.3.3. Ubuntu's driver for XFCE4 is now a separate file from GNOME's.
 
 ### Fixed
+- WebGL in Firefox was about 20 times slower than it has to be: 1.4 instead of 31 pictures per second in the WebGL Aquarium with 5,000 fish.
 - mpv flickered black on the whole screen with `--video-sync=display-resample`.
 
 ---

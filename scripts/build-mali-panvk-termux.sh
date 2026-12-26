@@ -3,7 +3,8 @@
 #   Stage 1: host tools (mesa_clc, vtn_bindgen2, panfrost_compile), Bionic, from Termux's LLVM + libclc.
 #   Stage 2: libvulkan_panfrost.so with -Dplatforms=x11 (VK_KHR_xcb_surface / VK_KHR_xlib_surface).
 # Patches, in this order: 0001 (AnTux driver fixes, shared with the Ubuntu build) + 0004 (Mali fixes from Mesa 26.3.0 to
-# 26.3.3) + 0005 (window pictures in cached memory) + 0006 (Mesa's newer shader compiler, Kraid; add-kraid.sh fetches it) + 0002 (Bionic/X11 portability, adapted from termux-packages' Mesa
+# 26.3.3) + 0005 (window pictures in cached memory) + 0006 (Mesa's newer shader compiler, Kraid; add-kraid.sh fetches it)
+# + 0007 (a barrier before each render pass for OpenGL programs) + 0002 (Bionic/X11 portability, adapted from termux-packages' Mesa
 # patches) + 0003 (pictures in Android buffers for Termux:X11).
 #
 # Usage: build-mali-panvk-termux.sh [--install-deps]      (nothing is installed outside the build folder)
@@ -41,7 +42,7 @@ cd "$SRC"
 [ "$(git rev-parse HEAD)" = "$UPSTREAM_COMMIT" ] || die "Unexpected commit in $SRC (expected $UPSTREAM_COMMIT)."
 
 # Re-apply the patches only when they changed, so an interrupted build can go on.
-PATCHES=("$PATCH_DIR"/0001-*.patch "$PATCH_DIR"/0004-*.patch "$PATCH_DIR"/0005-*.patch "$PATCH_DIR"/0006-*.patch "$PATCH_DIR"/0002-*.patch "$PATCH_DIR"/0003-*.patch)
+PATCHES=("$PATCH_DIR"/0001-*.patch "$PATCH_DIR"/0004-*.patch "$PATCH_DIR"/0005-*.patch "$PATCH_DIR"/0006-*.patch "$PATCH_DIR"/0007-*.patch "$PATCH_DIR"/0002-*.patch "$PATCH_DIR"/0003-*.patch)
 want=$(cat "${PATCHES[@]}" | sha256sum | cut -d' ' -f1)
 if [ "$(cat .dd-patches 2>/dev/null)" != "$want" ]; then
     if [ -f .dd-patches ]; then

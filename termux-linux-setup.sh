@@ -855,8 +855,8 @@ RELEASE="v2.1.2"
 UPSTREAM_BASE="JimVulkan/mali-panvk v1.7.0 (f434375)"
 ZIP_NAME="mali-panvk-termux-27.0.0-devel-f434375-antux-r4.zip"
 ZIP_URL="${ANTUX_TERMUX_PANVK_URL:-https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}}"
-ZIP_SHA256="294a43eae67d4f7643fda3df8e9a074cedeb374e25a59c42015091224e5d8423"
-DRIVER_SHA256="0bbc0ca6957c0552168c478d056777d1690138b9088a93ef9e31669f78bb4311"
+ZIP_SHA256="6e3f258969f29fbaf540205b34ea17b10b198b5d621c939d5a31850c136c1d2d"
+DRIVER_SHA256="afe2a266dfe9f6310e6be3d5e2fb8342e3eba7b2f7830582136f5742d8be482e"
 
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 DIR="${ANTUX_TERMUX_PANVK_DIR:-$PREFIX/opt/antux-mali-panvk}"
@@ -1517,8 +1517,8 @@ if [ -e "${ANTUX_XFCE4_MARK:-/usr/local/lib/antux/xfce4}" ]; then
     RELEASE="v2.1.2"
     ZIP_NAME="mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip"
     ZIP_URL="${ANTUX_MALI_PANVK_URL:-https://github.com/lebon92/AnTux/releases/download/${RELEASE}/${ZIP_NAME}}"
-    ZIP_SHA256="03e48ac782d917d19ac8e7d00eaf5502e2342e67c80660ba54e5a3708e807848"
-    DRIVER_SHA256="0ac5a01b8e1ec1630a2804ab860698b855c1b1967a9c9f2e72b512e6fb19df66"
+    ZIP_SHA256="87a2a8353b282f3a0df8e725afa57ee5260f22ec51ddf128a000817b6837e571"
+    DRIVER_SHA256="31be01aad31fd8df31833582fc978ed136b41027b01924b36144d321b94ca8d6"
 fi
 
 DIR="${ANTUX_PANVK_DIR:-/usr/local/lib/antux/mali-panvk}"
@@ -1972,7 +1972,10 @@ if [ -r "$T/home/.config/linux-gpu.sh" ]; then
   # shellcheck disable=SC1091
   . "$T/home/.config/linux-gpu.sh"
   # As in start-x11.sh: without this, Firefox misses text and buttons on the Mali GPU
-  [ "${ANTUX_GPU_ACTIVE:-}" != panvk ] || export ZINK_DEBUG="${ZINK_DEBUG:-norp,sync}"
+  if [ "${ANTUX_GPU_ACTIVE:-}" = panvk ] && [ -z "${ZINK_DEBUG:-}" ]; then
+    export ZINK_DEBUG=norp
+    grep -q ANTUX_RP_BARRIER "$T/usr/opt/antux-mali-panvk/libvulkan_panfrost.so" 2>/dev/null || ZINK_DEBUG=norp,sync
+  fi
 else
   export LIBGL_ALWAYS_SOFTWARE=1 MESA_LOADER_DRIVER_OVERRIDE=swrast GALLIUM_DRIVER=llvmpipe MESA_NO_ERROR=1
 fi
@@ -2569,7 +2572,7 @@ build_launch_cmd() {
         PROOT_LAUNCH_CMD="unset VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE VTEST_SOCKET_NAME ANTUX_GPU_ACTIVE; export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; dbus-run-session $APP_CMD \"\$@\""
     elif [ "${program##*/}" = "firefox" ]; then
         # As in the rest of XFCE4 and in GNOME: without this, Firefox misses text and buttons on the Mali GPU
-        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; [ \"\${ANTUX_GPU_ACTIVE:-}\" != \"panvk\" ] || export ZINK_DEBUG=\"\${ZINK_DEBUG:-norp,sync}\"; dbus-run-session $APP_CMD \"\$@\""
+        PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; [ \"\${ANTUX_GPU_ACTIVE:-}\" != \"panvk\" ] || export ZINK_DEBUG=\"\${ZINK_DEBUG:-\$(grep -qs ANTUX_RP_BARRIER /usr/local/lib/antux/mali-panvk/libvulkan_panfrost.so && echo norp || echo norp,sync)}\"; dbus-run-session $APP_CMD \"\$@\""
     elif [ "$IS_CHROMIUM_ELECTRON" = "true" ]; then
         # With a GPU driver for Ubuntu (Mali or Adreno), pass ANGLE/Vulkan flags so Chromium/VS Code/Electron use the GPU instead of the CPU
         PROOT_LAUNCH_CMD="if [ -r /usr/local/lib/antux/gpu-env.sh ]; then . /usr/local/lib/antux/gpu-env.sh; fi; if [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"panvk\" ] || [ \"\${ANTUX_GPU_ACTIVE:-}\" = \"adreno\" ]; then dbus-run-session /usr/local/bin/gpu-run $APP_CMD --ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan --disable-gpu-sandbox \"\$@\"; else dbus-run-session $APP_CMD \"\$@\"; fi"
@@ -4207,6 +4210,7 @@ do_doctor() {
         if [ "$(session_env ANTUX_GPU_ACTIVE)" = panvk ]; then
             case ",$(session_env ZINK_DEBUG)," in
                 *,sync,*) ok "Browser pictures" "fix is in place" ;;
+                *,norp,*) ok "Browser pictures" "fix is in place, in the driver" ;;
                 *) no "Browser pictures" "this session started without the fix: Firefox can miss text, Chromium can stay blank. Fix: antux-xfce4 restart" ;;
             esac
             if [ "$(session_env ANTUX_WSI_AHB)" = 1 ]; then info "Pictures of programs" "in Android buffers (ANTUX_WSI_AHB=1). Video on the whole screen can flicker black"
@@ -4474,9 +4478,12 @@ if [ -n "\$GPU_NOTE" ]; then
     echo "    This start uses software rendering. The next one tries the GPU again."
 elif [ "\${ANTUX_GPU_ACTIVE:-}" = "panvk" ]; then
     echo "[*] Desktop and apps: Mali GPU (mali-panvk + Zink). Turn off: termux-panvk disable"
-    # Zink leaves out steps that browsers need: Firefox missed text and buttons, Chromium stayed blank. norp and sync turn
-    # these shortcuts off. Cost: 5% in glmark2, nothing measurable in Firefox.
-    export ZINK_DEBUG="\${ZINK_DEBUG:-norp,sync}"
+    # Zink leaves out steps that browsers need: Firefox missed text and buttons. norp turns one shortcut off. Drivers before
+    # revision 4 also need sync, which waits before every drawing step: Firefox's WebGL is about 20 times slower with it.
+    if [ -z "\${ZINK_DEBUG:-}" ]; then
+        export ZINK_DEBUG=norp
+        grep -q ANTUX_RP_BARRIER "${TERMUX_PANVK_DIR}/libvulkan_panfrost.so" 2>/dev/null || ZINK_DEBUG=norp,sync
+    fi
     # Pictures of windows in cached memory, which Termux:X11 copies fast. 0 turns it off. Android buffers (ANTUX_WSI_AHB=1) save
     # that copy on the whole screen, but some pictures were shown before the GPU had finished them: mpv flickered black.
     export ANTUX_WSI_CACHED="\${ANTUX_WSI_CACHED:-1}" ANTUX_WSI_AHB="\${ANTUX_WSI_AHB:-0}"

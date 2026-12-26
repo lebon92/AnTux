@@ -47,7 +47,9 @@ Termux, typing worked in a test, but the list of suggestions stayed invisible.
   Without it: none of 1409, more even timing, and the same CPU use.
 - **`fast-cores on`** (off by default) also keeps Termux:X11's server on the slow cores. With everything on the fast ones, glmark2 fell from about 340
   to 250. `antux-xfce4` does this on Mali only.
-- **`ZINK_DEBUG=norp,sync`**, set by `start-x11.sh`. Without it, Firefox missed text and buttons, and Chromium stayed blank.
+- **`ZINK_DEBUG=norp`**, set by `start-x11.sh`. Without it, Firefox misses text and buttons. Until v2.1.1 it was `norp,sync`: `sync` waits before every
+  drawing step, and WebGL in Firefox was about 20 times slower. The driver now waits once before each render pass instead (`ANTUX_RP_BARRIER=0` turns
+  that off). WebGL Aquarium, 5,000 fish, 2560x1400: Firefox 1.4 -> 31 FPS, Chromium 64 FPS before and after.
 
 | Galaxy Tab S11 Ultra, 120 Hz | v2.1.1 | v2.1.2 | v2.1.2, `fast-cores on` |
 | --- | --- | --- | --- |
@@ -58,6 +60,7 @@ Termux, typing worked in a test, but the list of suggestions stayed invisible.
 | Chromium: JavaScript / layout of 4000 boxes | 462-498 / 672-763 ms | 460 / 714-772 ms | 857-868 / 200-217 ms |
 | Firefox: JavaScript / layout of 4000 boxes | 803-830 / 158-160 ms | 796-817 / 143-177 ms | 1716-1747 / 70 ms |
 | Firefox: heavy WebGL shader on the whole window | 42-43 FPS | 43 FPS | 37-38 FPS |
+| Firefox: 300 boxes that change size in every picture | 35-38 FPS | 46-47 FPS | |
 | Both browsers: scrolling a long page | 115-118 FPS | 117-119 FPS | 117-118 FPS |
 
 Chromium's result for the heavy shader varies too much from run to run (25 to 54 FPS) to compare versions.
