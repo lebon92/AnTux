@@ -81,6 +81,15 @@ test_xfce_tool() {
     fc 2960x1704 mali none off >/dev/null; same "Mali: off again" "" "$(fc 2960x1704 mali none)"
     mv "$d/pgrep.none" "$d/bin/pgrep"; rm -rf "$d/usr/opt/antux-mali-panvk" "$d/mali" "$d/bin/taskset" "$d/bin/xrandr"
     dx screen smooth >/dev/null; has "XFCE4: smooth screen" "displayResolutionMode:scaled displayScale:150" "$(cat "$d/calls")"
+    # Android's bars: hidden once, at the first start; the extra keys stay, and so does a later choice of one's own
+    fs() { : > "$d/calls"; dx full-screen "$1" >/dev/null; grep '^termux-x11-preference' "$d/calls"; }
+    l="$d/home/.local/share/antux-xfce4/full-screen-set"; cp "$d/bin/termux-x11-preference" "$d/x11.ok"
+    printf '#!/bin/bash\nexit 1\n' > "$d/bin/termux-x11-preference"; fs auto >/dev/null
+    same "XFCE4: full screen is tried again at the next start" "no" "$([ -e "$l" ] && echo yes || echo no)"; mv "$d/x11.ok" "$d/bin/termux-x11-preference"
+    same "XFCE4: the first start hides Android's bars only" "termux-x11-preference fullscreen:true" "$(fs auto)"; same "XFCE4: later starts leave the setting alone" "" "$(fs auto)"
+    rm -f "$l"; same "XFCE4: full-screen off" "termux-x11-preference fullscreen:false showAdditionalKbd:true" "$(fs off)"; same "XFCE4: and it stays off" "" "$(fs auto)"
+    same "XFCE4: full-screen on" "termux-x11-preference fullscreen:true showAdditionalKbd:false" "$(fs on)"
+    has "XFCE4: every start asks for it" "antux-xfce4 full-screen auto" "$(sed -n '/^    cat > ~\/start-x11.sh/,/^LAUNCHEREOF/p' "$SETUP")"
     out=$(find "$d/home" "$d/usr" -type f -exec sha256sum {} + | sort); dx doctor >/dev/null; same "XFCE4: doctor changes nothing" "$out" "$(find "$d/home" "$d/usr" -type f -exec sha256sum {} + | sort)"
     # Chromium: Vulkan only without the compositor
     cr() { printf '#!/bin/bash\necho %s\n' "$1" > "$d/bin/xfconf-query"; chmod +x "$d/bin/xfconf-query"; ANTUX_GPU_ACTIVE="$2" PATH="$d/bin:$PATH" sh -c '. "$1"; echo "$CHROMIUM_FLAGS"' _ "$d/usr/etc/chromium/antux-xfce4.conf"; }

@@ -11,12 +11,15 @@ antux-xfce4 stop             # or Log Out, at the end of the panel
 antux-xfce4 restart
 antux-xfce4 doctor           # checks GPU, window manager, idle CPU use, sound, CPU cores, clipboard; changes nothing. For a bug report: doctor --report
 antux-xfce4 sound            # no sound any more: starts the sound server again, XFCE4 stays open
-antux-xfce4 full-screen on   # with a real keyboard: without Android's bar and the row of extra keys
+antux-xfce4 full-screen on   # with a real keyboard: also hides the row of extra keys. off: shows Android's bars and the keys
 antux-xfce4 screen smooth    # smooth 60 FPS video on the whole tablet screen, but less sharp; back: screen sharp
 antux-xfce4 fast-cores on    # programs open faster, with a small Termux window in the corner
 ```
 
-On a phone, Android keeps a corner of that window visible: about 3 mm of the right edge, at the bottom. It also redraws all the
+Android's status and navigation bars are hidden from the first start on. Swipe from the edge of the screen to see them for a moment.
+The setup changes this only once, so your own choice stays, also one made in Termux:X11's preferences.
+
+On a phone, Android keeps a corner of the small Termux window visible: about 3 mm of the right edge, at the bottom. It also redraws all the
 time, which costs about 11% of one CPU core. On the Galaxy Z Fold 7 it is worth it for smooth 120 Hz video and faster program starts.
 
 `fast-cores` and the return to Termux after a stop need **Appear on top** (*Display over other apps*) allowed for Termux.

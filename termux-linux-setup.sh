@@ -26,7 +26,7 @@ set -o pipefail
 
 # ============== CONFIGURATION ==============
 # Release tag without the "v": X.Y.Z-alpha.N, then X.Y.Z-beta.N, then X.Y.Z (stable)
-ANTUX_VERSION="2.1.2"
+ANTUX_VERSION="2.1.3"
 VERSION_FILE="$HOME/.config/antux-version"
 TOTAL_STEPS=12
 CURRENT_STEP=0
@@ -4351,12 +4351,22 @@ case "${1:-status}" in
             *)      die "Use: antux-xfce4 screen sharp|smooth" ;;
         esac
         echo "[+] The tablet's screen is set to '$2'. Open programs take the new text size when they start again." ;;
-    full-screen)  # without Android's bar and Termux:X11's extra keys, for a real keyboard
+    # Android's bars are hidden from the first start on. That is set only once, so a later choice stays, also one made in
+    # Termux:X11's own preferences. 'on' also hides Termux:X11's extra keys, for a real keyboard.
+    full-screen)
         case "${2:-}" in
+            auto) # used by start-x11.sh; Termux:X11 takes settings only when its app is open
+                 [ ! -e "$LIB/full-screen-set" ] || exit 0
+                 for _ in 1 2 3 4 5 6 7 8 9 10; do
+                     if (x11_set fullscreen:true) 2>/dev/null; then mkdir -p "$LIB"; touch "$LIB/full-screen-set"; exit 0; fi
+                     sleep 1
+                 done
+                 exit 1 ;;
             on)  x11_set fullscreen:true showAdditionalKbd:false ;;
             off) x11_set fullscreen:false showAdditionalKbd:true ;;
             *)   die "Use: antux-xfce4 full-screen on|off" ;;
         esac
+        mkdir -p "$LIB"; touch "$LIB/full-screen-set"
         echo "[+] Full screen is $2." ;;
     *)
         echo "Usage: antux-xfce4 start|stop|restart|status|doctor [--report]|sound|fast-cores on/off/now|screen sharp/smooth|full-screen on/off"
@@ -4665,6 +4675,8 @@ fi
 
 # Bring Termux:X11 app to foreground if available
 am start --user 0 -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
+# Only at the first start: hides Android's bars. Back: antux-xfce4 full-screen off
+(sleep 1; antux-xfce4 full-screen auto) >/dev/null 2>&1 &
 # Only after 'antux-xfce4 fast-cores on': a small Termux window, which gives XFCE4 the fast CPU cores
 (sleep 3; antux-xfce4 fast-cores auto) >/dev/null 2>&1 &
 # Only on Qualcomm Adreno: keeps 120 Hz and the panel's size right when a foldable phone opens or closes. Ends with Termux:X11

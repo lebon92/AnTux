@@ -160,7 +160,8 @@ Commands and settings have new names: `droiddesk-gnome` is now `antux-gnome`, `D
 | `antux-xfce4 doctor --report`, `antux-gnome doctor --report` | The same with facts about your device and drivers, to copy into a bug report |
 | `antux-xfce4 sound`, `antux-gnome sound` | No sound any more? Starts the sound server again, the desktop stays open |
 | `antux-xfce4 fast-cores on`, `antux-gnome fast-cores on` | Programs open faster, with a small Termux window in the corner |
-| `antux-xfce4 screen smooth`, `full-screen on` | Smoother video on large screens; real full screen for a keyboard |
+| `antux-xfce4 screen smooth` | Smoother video on large screens |
+| `antux-xfce4 full-screen off` / `on` | Shows Android's bars again; they are hidden by default. `on` hides them and also the row of extra keys, for a real keyboard |
 | `bash ~/start-proot.sh`, `antux-gnome shell` | Ubuntu's terminal with XFCE4 / with GNOME |
 | `bash ~/proot-menu-sync.sh` | XFCE4: puts newly installed Ubuntu apps into the menu, marked `[P]` |
 | `bash ~/bin/display-profile.sh --menu` | XFCE4: sizes for the tablet, a monitor or a 4K screen |

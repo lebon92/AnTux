@@ -5,6 +5,12 @@ DroidDesk: [docs/changelog-before-antux.md](docs/changelog-before-antux.md).
 
 ---
 
+## [v2.1.3] - 2026-12-27
+
+### Changed
+- XFCE4: Android's status and navigation bars are hidden by default, on Mali and on Qualcomm Adreno. A swipe from the edge of the screen shows them for a
+  moment, and `antux-xfce4 full-screen off` brings them back for good. Termux:X11's row of extra keys stays; `antux-xfce4 full-screen on` hides it too.
+
 ## [v2.1.2] - 2026-12-27
 
 XFCE4 and GNOME on Mali GPUs. Qualcomm Adreno keeps its drivers and settings; Chromium is new in every XFCE4 install.
