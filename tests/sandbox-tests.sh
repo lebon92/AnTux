@@ -223,6 +223,8 @@ test_gnome() {
     ff() { env -u ZINK_DEBUG "$@" ANTUX_PANVK_DIR="$d/ffdrv" sh "$d/ffbin/start" "a b"; }; mkdir -p "$d/ffdrv"; echo old > "$d/ffdrv/libvulkan_panfrost.so"
     same "GNOME: Firefox draws without flicker, in GNOME only" "norp,sync a b|none a b|mine a b" "$(ff ANTUX_GNOME=1)|$(ff -u ANTUX_GNOME)|$(ff ANTUX_GNOME=1 ZINK_DEBUG=mine)"
     echo "x ANTUX_RP_BARRIER x" > "$d/ffdrv/libvulkan_panfrost.so"; same "GNOME: faster WebGL in Firefox with the newer driver" "norp a b" "$(ff ANTUX_GNOME=1)"
+    dr() { ( unset ANTUX_DELAY_RELEASE; ANTUX_GPU_ACTIVE=$1; eval "$(grep '^\[ .*ANTUX_DELAY_RELEASE=0$' "$g/bin/antux-gnome-session")"; echo "${ANTUX_DELAY_RELEASE:-on}" ); }
+    same "GNOME: the window manager holds pictures back on Mali only" "on 0" "$(dr panvk) $(dr adreno)"
     same "GNOME: the driver's extra wait is for Firefox only" "0 1" "$(sed -n 's/^export ANTUX_RP_BARRIER="${ANTUX_RP_BARRIER:-\(.\)}"$/\1/p' "$g/bin/antux-gnome-session") $(sed -n 's/.*ANTUX_RP_BARRIER=\(.\)$/\1/p' "$g/bin/firefox")"
     same "GNOME: the small window is off" "no" "$([ -e "$g/share/antux/fast-cores-on" ] && echo yes || echo no)"
     dg fast-cores on >/dev/null; same "GNOME: and there for those who want it" "yes" "$([ -e "$g/share/antux/fast-cores-on" ] && echo yes || echo no)"; dg fast-cores off >/dev/null

@@ -1,0 +1,267 @@
+AnTux: an app that draws faster than the screen gets a picture back only when the GPU has finished GNOME's last frame with it.
+
+Such an app could draw into a returned picture while the GPU still read it. On a Mali GPU, parts of the app's window were black for a
+moment. Apps that keep pace with the screen don't wait: it would cost them a few pictures, and none of them showed this. The end of a
+frame is asked for once and kept: Zink on the Mali driver can hand it out only once, and a second request stopped GNOME for up to
+4 seconds. ANTUX_DELAY_RELEASE=0 turns the wait off.
+---
+diff --git a/cogl/cogl/winsys/cogl-winsys-egl.c b/cogl/cogl/winsys/cogl-winsys-egl.c
+index 7f1c0ec..c2a86e2 100644
+--- a/cogl/cogl/winsys/cogl-winsys-egl.c
++++ b/cogl/cogl/winsys/cogl-winsys-egl.c
+@@ -32,6 +32,9 @@
+ 
+ #include "config.h"
+ 
++#include <fcntl.h>
++#include <unistd.h>
++
+ #include "cogl/cogl-util.h"
+ #include "cogl/cogl-feature-private.h"
+ #include "cogl/cogl-context.h"
+@@ -515,11 +518,17 @@ _cogl_winsys_get_sync_fd (CoglWinsys  *winsys,
+   if (!renderer->pf_eglDupNativeFenceFD)
+     return -1;
+ 
+-  fd = renderer->pf_eglDupNativeFenceFD (renderer->edpy, renderer->sync);
+-  if (fd == EGL_NO_NATIVE_FENCE_FD_ANDROID)
++  if (!renderer->sync_fd_valid)
++    {
++      fd = renderer->pf_eglDupNativeFenceFD (renderer->edpy, renderer->sync);
++      renderer->sync_fd = fd == EGL_NO_NATIVE_FENCE_FD_ANDROID ? -1 : fd;
++      renderer->sync_fd_valid = TRUE;
++    }
++
++  if (renderer->sync_fd < 0)
+     return -1;
+ 
+-  return fd;
++  return fcntl (renderer->sync_fd, F_DUPFD_CLOEXEC, 3);
+ }
+ 
+ static void
+@@ -534,6 +543,10 @@ _cogl_winsys_update_sync (CoglWinsys  *winsys,
+   if (renderer->sync != EGL_NO_SYNC_KHR)
+     renderer->pf_eglDestroySync (renderer->edpy, renderer->sync);
+ 
++  if (renderer->sync_fd_valid && renderer->sync_fd >= 0)
++    close (renderer->sync_fd);
++  renderer->sync_fd_valid = FALSE;
++
+   renderer->sync = renderer->pf_eglCreateSync (renderer->edpy,
+         EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
+ }
+diff --git a/cogl/cogl/winsys/cogl-winsys-egl.h b/cogl/cogl/winsys/cogl-winsys-egl.h
+index a1c1548..73fb23c 100644
+--- a/cogl/cogl/winsys/cogl-winsys-egl.h
++++ b/cogl/cogl/winsys/cogl-winsys-egl.h
+@@ -117,6 +117,9 @@ typedef struct _CoglRendererEGL
+ 
+   /* Sync for latest submitted work */
+   EGLSyncKHR sync;
++  /* The fence of sync, once it was asked for: some drivers can hand it out only once */
++  gboolean sync_fd_valid;
++  int sync_fd;
+ 
+ #ifndef APIENTRY
+ #define APIENTRY
+diff --git a/src/wayland/meta-wayland-buffer.c b/src/wayland/meta-wayland-buffer.c
+index d4a20ff..6247836 100644
+--- a/src/wayland/meta-wayland-buffer.c
++++ b/src/wayland/meta-wayland-buffer.c
+@@ -46,6 +46,9 @@
+ 
+ #include "config.h"
+ 
++#include <glib-unix.h>
++#include <unistd.h>
++
+ #include "wayland/meta-wayland-buffer.h"
+ 
+ #include <drm_fourcc.h>
+@@ -750,6 +753,176 @@ handle_release_points (MetaWaylandBuffer *buffer)
+                             buffer->release_points->len);
+ }
+ 
++/* The client may draw into a released buffer at once, while the GPU still reads it for the last frame.
++ * Kernel drivers prevent that by themselves; Android's Mali driver doesn't know about such buffers.
++ * So the client gets it back when the GPU has finished that frame.
++ */
++#define MAX_RELEASE_DELAY_MS 50
++
++typedef struct
++{
++  MetaWaylandBuffer *buffer;
++  int sync_fd;
++  guint fd_source_id;
++  guint timeout_id;
++} DelayedRelease;
++
++static void
++finish_delayed_release (DelayedRelease *delayed)
++{
++  MetaWaylandBuffer *buffer = delayed->buffer;
++
++  /* In use again: the release follows when that use ends */
++  if (buffer->use_count == 0 && buffer->resource)
++    wl_buffer_send_release (buffer->resource);
++
++  g_clear_handle_id (&delayed->fd_source_id, g_source_remove);
++  g_clear_handle_id (&delayed->timeout_id, g_source_remove);
++  close (delayed->sync_fd);
++  g_object_unref (buffer);
++  g_free (delayed);
++}
++
++static gboolean
++on_frame_finished (int          fd,
++                   GIOCondition condition,
++                   gpointer     user_data)
++{
++  DelayedRelease *delayed = user_data;
++
++  delayed->fd_source_id = 0;
++  finish_delayed_release (delayed);
++  return G_SOURCE_REMOVE;
++}
++
++static gboolean
++on_frame_timeout (gpointer user_data)
++{
++  DelayedRelease *delayed = user_data;
++
++  g_debug ("A frame took more than %d ms: releasing its buffer now",
++           MAX_RELEASE_DELAY_MS);
++  delayed->timeout_id = 0;
++  finish_delayed_release (delayed);
++  return G_SOURCE_REMOVE;
++}
++
++/* The wait costs a client that keeps pace with the screen a few pictures, and it doesn't need it: it draws
++ * into a returned buffer one frame later. So only clients that hand over more than one picture per frame
++ * have to wait, whatever the refresh rate is. A new client counts as one of them until it is known.
++ */
++#define PACE_FRAMES 30
++#define PACE_TOLERANCE 2
++#define PACE_MEMORY_FRAMES 240
++
++typedef struct
++{
++  struct wl_listener destroy_listener;
++  int64_t first_frame;
++  int64_t wait_until_frame;
++  unsigned int n_releases;
++} ClientPace;
++
++static void
++client_pace_destroyed (struct wl_listener *listener,
++                       void               *data)
++{
++  ClientPace *pace = wl_container_of (listener, pace, destroy_listener);
++
++  wl_list_remove (&pace->destroy_listener.link);
++  g_free (pace);
++}
++
++static gboolean
++is_client_ahead (MetaWaylandBuffer *buffer,
++                 MetaBackend       *backend)
++{
++  struct wl_client *client = wl_resource_get_client (buffer->resource);
++  ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
++  int64_t frame = clutter_stage_get_frame_counter (stage);
++  struct wl_listener *listener;
++  ClientPace *pace;
++
++  listener = wl_client_get_destroy_listener (client, client_pace_destroyed);
++  if (listener)
++    {
++      pace = wl_container_of (listener, pace, destroy_listener);
++    }
++  else
++    {
++      pace = g_new0 (ClientPace, 1);
++      pace->first_frame = frame;
++      pace->wait_until_frame = frame + PACE_MEMORY_FRAMES;
++      pace->destroy_listener.notify = client_pace_destroyed;
++      wl_client_add_destroy_listener (client, &pace->destroy_listener);
++    }
++
++  pace->n_releases++;
++  if (frame - pace->first_frame >= PACE_FRAMES)
++    {
++      if (pace->n_releases > frame - pace->first_frame + PACE_TOLERANCE)
++        pace->wait_until_frame = frame + PACE_MEMORY_FRAMES;
++
++      pace->first_frame = frame;
++      pace->n_releases = 0;
++    }
++
++  return frame < pace->wait_until_frame;
++}
++
++static gboolean
++delay_release (MetaWaylandBuffer *buffer)
++{
++  static int wanted = -1;
++  MetaContext *context;
++  MetaBackend *backend;
++  ClutterBackend *clutter_backend;
++  CoglContext *cogl_context;
++  DelayedRelease *delayed;
++  GPollFD poll_fd = { .events = G_IO_IN };
++  int sync_fd;
++
++  if (wanted < 0)
++    wanted = g_strcmp0 (g_getenv ("ANTUX_DELAY_RELEASE"), "0") != 0;
++  if (!wanted || buffer->type != META_WAYLAND_BUFFER_TYPE_DMA_BUF)
++    return FALSE;
++
++  context = meta_wayland_compositor_get_context (buffer->compositor);
++  backend = meta_context_get_backend (context);
++  if (!backend)
++    return FALSE;
++
++  if (!is_client_ahead (buffer, backend))
++    return FALSE;
++
++  clutter_backend = meta_backend_get_clutter_backend (backend);
++  cogl_context = clutter_backend_get_cogl_context (clutter_backend);
++  if (!cogl_context ||
++      !cogl_context_has_winsys_feature (cogl_context,
++                                        COGL_WINSYS_FEATURE_SYNC_FD))
++    return FALSE;
++
++  sync_fd = cogl_context_get_latest_sync_fd (cogl_context);
++  if (sync_fd < 0)
++    return FALSE;
++
++  poll_fd.fd = sync_fd;
++  if (g_poll (&poll_fd, 1, 0) != 0)
++    {
++      close (sync_fd);
++      return FALSE;
++    }
++
++  delayed = g_new0 (DelayedRelease, 1);
++  delayed->buffer = g_object_ref (buffer);
++  delayed->sync_fd = sync_fd;
++  delayed->fd_source_id = g_unix_fd_add_full (G_PRIORITY_HIGH, sync_fd, G_IO_IN,
++                                              on_frame_finished, delayed, NULL);
++  delayed->timeout_id = g_timeout_add (MAX_RELEASE_DELAY_MS, on_frame_timeout,
++                                       delayed);
++  return TRUE;
++}
++
+ void
+ meta_wayland_buffer_dec_use_count (MetaWaylandBuffer *buffer)
+ {
+@@ -759,7 +932,7 @@ meta_wayland_buffer_dec_use_count (MetaWaylandBuffer *buffer)
+ 
+   if (buffer->use_count == 0)
+     {
+-      if (buffer->resource)
++      if (buffer->resource && !delay_release (buffer))
+         wl_buffer_send_release (buffer->resource);
+ 
+       if (buffer->release_points->len)

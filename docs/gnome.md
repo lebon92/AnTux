@@ -62,7 +62,8 @@ in Termux and a restart of GNOME.
 
 GNOME 50 no longer supports X11, so Termux:X11 can't show it. Anland adds a display backend to GNOME's window manager
 (Mutter): GNOME draws into buffers that belong to the Android app. AnTux's setup adds its own build of the same Mutter,
-which rests when nothing changes ([patches](gnome-mutter-idle.patch), [build script](../scripts/build-gnome-mutter.sh)). Only
+which rests when nothing changes ([patches](gnome-mutter-idle.patch)) and keeps [apps that draw faster than the screen](gnome-mutter-delay-release.patch)
+from flickering ([build script](../scripts/build-gnome-mutter.sh)). Only
 GNOME's session sees it; Anland's packages stay as they are. AnTux adds the GPU side. On MediaTek, Mutter and
 the apps draw with OpenGL through Zink and `mali-panvk`. On Qualcomm Adreno, Mesa's own drivers do it directly: Freedreno for
 OpenGL and Turnip for Vulkan. They are in `/usr/local/lib/aarch64-linux-gnu`, and Ubuntu's Mesa packages stay as they are. It starts GNOME Shell directly, with a private system bus,
@@ -90,21 +91,21 @@ Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 
 
 | | v2.1.1 | v2.1.1, `fast-cores on` | v2.1.2 | v2.1.2, `fast-cores on` |
 | --- | --- | --- | --- | --- |
-| WebGL Aquarium, 5,000 fish, 2560x1400, Firefox | 1.4 FPS | 1.6 FPS | 23 FPS | 25 FPS |
-| WebGL Aquarium, 5,000 fish, 2560x1400, Chromium | 59 FPS | 118 FPS | 65 FPS | 119 FPS |
-| Firefox: scrolling a long page | 44 FPS | 71 FPS | 69 FPS | 89 FPS |
-| Firefox: 300 boxes that change size in every picture | 30 FPS | 35 FPS | 55 FPS | 63 FPS |
-| Chromium: scrolling a long page | 119 FPS | 118 FPS | 120 FPS | 120 FPS |
-| Blender 5.0.1 (Vulkan), 3D view, rendered | 15.4 FPS | 16.3 FPS | 17.2 FPS | 17.5 FPS |
-| Blender 5.0.1 (Vulkan), 1280x720 EEVEE picture | 4.0 s | 3.6 s | 3.1 s | 2.9 s |
-| glmark2, 6 scenes, 1280x720, off-screen | 340 | 315 | 345 | 319 |
-| JavaScript test, Firefox / Chromium | 932 / 989 | 2024 / 1798 | 968 / 981 | 2085 / 1817 |
-| Python loop, one process / eight processes | 3.1 s / 4.4 s | 1.9 s / 2.2 s | 3.1 s / 4.5 s | 1.9 s / 2.2 s |
-| apt installs 6 packages from files | 33 s | 21 s | 34 s | 22 s |
-| mpv, `display-resample`, whole screen: skipped in 9 s | 3-5 | 2-4 | 2-3 | 2-5 |
+| WebGL Aquarium, 5,000 fish, 2560x1400, Firefox | 1.4 FPS | 1.6 FPS | 22 FPS | 25 FPS |
+| WebGL Aquarium, 5,000 fish, 2560x1400, Chromium | 59 FPS | 118 FPS | 58 FPS | 119 FPS |
+| Firefox: scrolling a long page | 44 FPS | 71 FPS | 65 FPS | 95 FPS |
+| Firefox: 300 boxes that change size in every picture | 30 FPS | 35 FPS | 48 FPS | 69 FPS |
+| Chromium: scrolling a long page | 119 FPS | 118 FPS | 119 FPS | 120 FPS |
+| Blender 5.0.1 (Vulkan), 3D view, rendered | 15.4 FPS | 16.3 FPS | 16.7 FPS | 17.1 FPS |
+| Blender 5.0.1 (Vulkan), 1280x720 EEVEE picture | 4.0 s | 3.6 s | 3.4 s | 2.8 s |
+| glmark2, 6 scenes, 1280x720, off-screen | 340 | 315 | 345 | 318 |
+| JavaScript test, Firefox / Chromium | 932 / 989 | 2024 / 1798 | 922 / 1000 | 2112 / 1800 |
+| Python loop, one process / eight processes | 3.1 s / 4.4 s | 1.9 s / 2.2 s | 3.2 s / 4.4 s | 1.9 s / 2.2 s |
+| apt installs 6 packages from files | 33 s | 21 s | 34 s | 24 s |
+| mpv, `display-resample`, whole screen: skipped in 9 s | 3-5 | 2-4 | 4 | 2-4 |
 | CPU use of GNOME Shell when idle, 100% = one core | 1.3% | 5% | 1.3% | 4% |
 
-Measured on 26 December 2026 inside GNOME's session. With a window, glmark2 reaches about 260 with every one of them: the display is the limit there.
+Measured on 26 and 27 December 2026 inside GNOME's session. With a window, glmark2 reaches about 260 with every one of them: the display is the limit there.
 Without the GPU, GNOME reached 14 to 22 FPS.
 
 **Video in mpv** (1080p at 60 FPS): by default, mpv times pictures by the sound, and 8 to 47% of them stay on the screen for one
@@ -152,7 +153,7 @@ swap modes, `mesa_glthread` and full shader precision made no difference.
 
 ## Known limits
 
-- Android gives GNOME only the four slow CPU cores, because Termux itself is not visible. Chromium and WebGL run on the GPU and are as fast as before. Firefox scrolls at about three quarters of the speed, and programs take longer to start. `antux-gnome fast-cores on` changes that with a small Termux window, which must stay open.
+- Android gives GNOME only the four slow CPU cores, because Termux itself is not visible. Chromium and WebGL run on the GPU and are as fast as before. Firefox scrolls at about two thirds of the speed, and programs take longer to start. `antux-gnome fast-cores on` changes that with a small Termux window, which must stay open.
 - Firefox runs without a shortcut of the graphics driver (`ZINK_DEBUG=norp`), because text was missing with it. Until v2.1.1 it also had `sync`, which made WebGL about
   15 times slower. The driver now waits once before each render pass instead (`ANTUX_RP_BARRIER=1`), for Firefox only: other OpenGL programs lose about 8% with it and don't need it.
 - Videos are decoded on the CPU, which this chip does 40 times faster than needed for 1080p. Hardware decoding through Termux:VA 0.1.0 is not useful here: H.264 stops after 3 pictures, VP9 reaches 15 FPS.

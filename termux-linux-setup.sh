@@ -2862,9 +2862,9 @@ MUTTER_ZIP=mutter_anland-5.13-50.1-0ubuntu91.zip
 MUTTER_SHA=49c5491edd99c53785658bd9a8979217851358e35de0b9597f428b2abc18dcec
 XWL_DEB=xwayland_24.1.10-92_arm64.deb
 XWL_SHA=62b6ff60164b46e4eecad5b2e752d89c5fa47f58749570b654924d46e30bcf3d
-# AnTux's build of the same Mutter, which rests when nothing changes. Source: scripts/build-gnome-mutter.sh
-QUIET_URL="${ANTUX_QUIET_URL:-https://github.com/lebon92/AnTux/releases/download/v2.1.1/mutter-quiet-50.1-0ubuntu91-arm64.tar.gz}"
-QUIET_SHA=31bd6d1df4f80b5d2c9407a6250d4b68b2e59dee55153eb2a44fc9b76e25cd4b
+# AnTux's build of the same Mutter, which rests when nothing changes and keeps fast OpenGL apps from flickering. Source: scripts/build-gnome-mutter.sh
+QUIET_URL="${ANTUX_QUIET_URL:-https://github.com/lebon92/AnTux/releases/download/v2.1.2/mutter-quiet-50.1-0ubuntu91-arm64.tar.gz}"
+QUIET_SHA=af9347bae12bf992ef3b2e120491ddaf96399b7a181a2c0c315b58cc709d25d0
 # Qualcomm Adreno only: Mesa's Freedreno (OpenGL) and Turnip (Vulkan) for Android's GPU device, by the developer of Anland
 ADRENO_URL="https://github.com/lfdevs/mesa-for-android-container/releases/download/mesa-27.0.0-devel-20261129-r2/mesa-for-android-container_27.0.0-devel-20261129-r2_ubuntu_resolute_arm64.tar.gz"
 ADRENO_SHA=96a1191afa179017579b6e0a6a1be391baf40349f4c455a71cdfd79177d3d367
@@ -3583,6 +3583,8 @@ export PULSE_SERVER=127.0.0.1 MOZ_ENABLE_WAYLAND=1
 export ANTUX_GNOME=1
 # The Mali driver's extra wait before each render pass is for Firefox only (/usr/local/bin/firefox): it costs other OpenGL programs about 8%
 export ANTUX_RP_BARRIER="${ANTUX_RP_BARRIER:-0}"
+# Only on Mali does AnTux's window manager have to hold pictures back until the GPU has read them (docs/gnome-mutter-delay-release.patch)
+[ "${ANTUX_GPU_ACTIVE:-}" = panvk ] || export ANTUX_DELAY_RELEASE=0
 export GIO_USE_VOLUME_MONITOR=unix  # no helpers for cameras, phones and USB disks: PRoot can't reach any
 export ANLAND=1 ANLAND_NO_DRM_DEVICE=1 ANLAND_SOCKET=/tmp/anland/display_daemon.sock EGL_PLATFORM=surfaceless
 export MESA_LOG=null  # the driver would report a harmless message for every frame

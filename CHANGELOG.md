@@ -19,10 +19,12 @@ XFCE4 and GNOME on Mali GPUs. Qualcomm Adreno keeps its drivers and settings; Ch
 - `fast-cores on` keeps the display server on the slow cores, which costs less graphics speed than before. It stays off by default.
 - Chromium is installed next to Firefox, also on Qualcomm Adreno.
 - The Mali drivers for XFCE4 contain six fixes from Mesa 26.3.0 to 26.3.3. Both desktops use the same file for Ubuntu.
-- GNOME: the newer Mali driver too. Firefox scrolls about 1.5 times as fast (69 instead of 44 FPS), and Blender's pictures take about 23% less time.
+- GNOME: the newer Mali driver too. Firefox scrolls about 1.5 times as fast (65 instead of 44 FPS), and Blender's pictures take about 15 to 20% less time.
 
 ### Fixed
-- GNOME: WebGL in Firefox was about 15 times slower than it has to be: 1.4 instead of 23 pictures per second in the WebGL Aquarium.
+- GNOME: windows of OpenGL programs that draw faster than the screen had black parts for a moment, for example glmark2's `terrain`: 2 to 50 pictures
+  in 3 seconds, now none in 18 recordings. It needs a new build of the window manager in the release.
+- GNOME: WebGL in Firefox was about 15 times slower than it has to be: 1.4 instead of 22 pictures per second in the WebGL Aquarium.
 - WebGL in Firefox was about 20 times slower than it has to be: 1.4 instead of 31 pictures per second in the WebGL Aquarium with 5,000 fish.
 - mpv flickered black on the whole screen with `--video-sync=display-resample`. Termux's mpv skips some pictures in that mode instead.
 

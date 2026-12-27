@@ -1,5 +1,5 @@
 #!/bin/bash
-# AnTux: build Anland's window manager (Mutter) with docs/gnome-mutter-idle.patch, for GNOME's session.
+# AnTux: build Anland's window manager (Mutter) with docs/gnome-mutter-idle.patch and docs/gnome-mutter-delay-release.patch, for GNOME's session.
 #
 # Usage: build-gnome-mutter.sh [--install-deps]     on arm64, as root, in an Ubuntu 26.04 container of its own:
 #   proot-distro install ubuntu:26.04 --name mutter-build      (needs about 3 GB; remove it afterwards)
@@ -16,12 +16,13 @@ STOCK_ZIP="https://github.com/lfdevs/anland-termux/releases/download/5.13.4/mutt
 STOCK_SHA="49c5491edd99c53785658bd9a8979217851358e35de0b9597f428b2abc18dcec"
 
 PATCH_FILE="$(cd "$(dirname "$0")/.." && pwd)/docs/gnome-mutter-idle.patch"
+PATCH_FILE2="${PATCH_FILE%/*}/gnome-mutter-delay-release.patch"
 SRC="${MUTTER_SRC:-/tmp/mutter-src}"
 OUT="$SRC/mutter-quiet-50.1-0ubuntu91-arm64.tar.gz"
 LIB=usr/lib/aarch64-linux-gnu
 
 [ "$(uname -m)" = aarch64 ] || { echo "[-] This build needs an arm64 Ubuntu 26.04." >&2; exit 1; }
-[ -r "$PATCH_FILE" ] || { echo "[-] Patch file not found: $PATCH_FILE" >&2; exit 1; }
+for f in "$PATCH_FILE" "$PATCH_FILE2"; do [ -r "$f" ] || { echo "[-] Patch file not found: $f" >&2; exit 1; }; done
 
 if [ "${1:-}" = "--install-deps" ]; then
     export DEBIAN_FRONTEND=noninteractive
@@ -36,7 +37,8 @@ git clone -q --depth 1 -b "$TAG" "$REPO" "$SRC/mutter"
 cd "$SRC/mutter"
 [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "[-] The source is not the expected version." >&2; exit 1; }
 cp "$PATCH_FILE" debian/patches/anland/antux-idle.patch
-echo anland/antux-idle.patch >> debian/patches/series
+cp "$PATCH_FILE2" debian/patches/anland/antux-delay-release.patch
+printf '%s\n' anland/antux-idle.patch anland/antux-delay-release.patch >> debian/patches/series
 QUILT_PATCHES=debian/patches quilt push -a
 export DEB_BUILD_OPTIONS=nocheck
 debian/rules override_dh_auto_configure  # the options of Anland's package
