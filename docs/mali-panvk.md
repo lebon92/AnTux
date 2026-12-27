@@ -76,11 +76,11 @@ Since v2.1.2, both desktops use `mali-panvk-glibc-*-antux-xfce4.zip` (revision 7
   render from 3.5 to 2.8 s. The shadows of a scene with four lights match a picture drawn by the CPU. No difference in glmark2, Chromium or Firefox.
 - [`0007`](../patches/mali-panvk/0007-render-pass-barrier-for-zink.patch): one full barrier before each render pass of OpenGL programs (Zink). Without
   it, vertices were sometimes read before they were there, and Firefox drew triangles instead of text. It replaces `ZINK_DEBUG=sync`. glmark2 is the
-  same with and without it; programs that use Vulkan directly don't get it.
+  same with and without it on XFCE4, and about 8% slower with it on GNOME, where only Firefox uses it. Programs that use Vulkan directly don't get it.
 
 The file also contains a newer Zink for Ubuntu's OpenGL programs, without changes, from Mesa's commit `83f308a5` of 2026-12-26.
 
-`MALI_PANVK_XFCE4=1 bash scripts/build-mali-panvk.sh` builds the driver, and `bash scripts/build-mali-zink.sh <zip>` adds Zink to its file.
+`bash scripts/build-mali-panvk.sh` builds the driver, and `bash scripts/build-mali-zink.sh <zip>` adds Zink to its file.
 
 Known: in about one of ten starts, the first picture that Blender 5.0 renders in Vulkan mode has a few black dashes of 8 pixels. Older drivers do it
 too. Blender 5.0 reads the picture back without refreshing the CPU's cache; its development version does.

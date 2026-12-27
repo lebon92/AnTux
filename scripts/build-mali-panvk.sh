@@ -4,10 +4,9 @@
 # Usage: build-mali-panvk.sh [--install-deps]     (--install-deps installs the build packages with apt)
 #   MALI_PANVK_SRC=/tmp/mali-panvk-src   source and build folder
 #   MALI_PANVK_INSTALL=0                 only build, don't install the result
-#   MALI_PANVK_XFCE4=1                   XFCE4's build: also patches 0004 (Mali fixes from Mesa 26.3.0 to 26.3.3) and
-#                                        0005 (window pictures in cached memory), and Mesa's newer shader compiler (Kraid, 0006),
-#                                        and a barrier before each render pass for OpenGL programs (0007).
-#                                        Without it: GNOME's build
+#   MALI_PANVK_XFCE4=0                   the driver of v2.1.1: without patches 0004 (Mali fixes from Mesa 26.3.0 to 26.3.3),
+#                                        0005 (window pictures in cached memory), 0006 (Mesa's newer shader compiler, Kraid)
+#                                        and 0007 (a barrier before each render pass for OpenGL programs)
 #   LLVM_VERSION=21                      LLVM/clang/libclc packages to build with (Ubuntu 26.04 has 21)
 #
 # The C fixes in the patch:
@@ -30,7 +29,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 PATCH_FILES=("$REPO_ROOT/patches/mali-panvk/0001-antux-panvk-wsi-and-shadows.patch")
 VARIANT=antux
-if [ "${MALI_PANVK_XFCE4:-0}" = 1 ]; then
+if [ "${MALI_PANVK_XFCE4:-1}" = 1 ]; then
     PATCH_FILES+=("$REPO_ROOT"/patches/mali-panvk/000[4-7]-*.patch)
     export MESON_ARGS="-Dpanfrost-rust=true -Ddisplay-info=disabled ${MESON_ARGS:-}"
     VARIANT=antux-xfce4
@@ -59,7 +58,7 @@ BUILD_DEPS=(
     libxrandr-dev libxshmfence-dev libwayland-dev libwayland-bin wayland-protocols
 )
 
-[ "${MALI_PANVK_XFCE4:-0}" != 1 ] || BUILD_DEPS+=(rustc bindgen)
+[ "${MALI_PANVK_XFCE4:-1}" != 1 ] || BUILD_DEPS+=(rustc bindgen)
 
 if [ "${1:-}" = "--install-deps" ]; then
     SUDO=""
@@ -100,7 +99,7 @@ fi
 
 echo "[*] Applying AnTux C patch series..."
 git checkout -- .
-[ "${MALI_PANVK_XFCE4:-0}" != 1 ] || { git clean -fdq src subprojects; bash "$SCRIPT_DIR/add-kraid.sh"; }
+[ "${MALI_PANVK_XFCE4:-1}" != 1 ] || { git clean -fdq src subprojects; bash "$SCRIPT_DIR/add-kraid.sh"; }
 for patch_file in "${PATCH_FILES[@]}"; do
     git apply --check "$patch_file"
     git apply "$patch_file"

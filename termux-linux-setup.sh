@@ -26,7 +26,7 @@ set -o pipefail
 
 # ============== CONFIGURATION ==============
 # Release tag without the "v": X.Y.Z-alpha.N, then X.Y.Z-beta.N, then X.Y.Z (stable)
-ANTUX_VERSION="2.1.1"
+ANTUX_VERSION="2.1.2"
 VERSION_FILE="$HOME/.config/antux-version"
 TOTAL_STEPS=12
 CURRENT_STEP=0

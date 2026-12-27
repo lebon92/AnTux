@@ -30,7 +30,7 @@ jobs:
       - name: Compare with the driver the installer downloads
         run: |
           built=$(sha256sum /tmp/mali-panvk-src/build-glibc/libvulkan_panfrost.so | cut -d' ' -f1)
-          shipped=$(sed -n 's/^DRIVER_SHA256="\([0-9a-f]*\)"$/\1/p' termux-linux-setup.sh)
+          shipped=$(sed -n 's/^DRIVER_SHA256="\([0-9a-f]*\)"$/\1/p' termux-linux-setup.sh | tail -1)
           [ -n "$shipped" ] || { echo "::error::DRIVER_SHA256 not found in termux-linux-setup.sh"; exit 1; }
           echo "built:   $built"
           echo "shipped: $shipped"

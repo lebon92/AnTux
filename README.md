@@ -27,18 +27,39 @@ Programs run directly on Android's kernel, with no emulator and no virtual machi
 
 ## Results
 
-Measured with AnTux 2.1.1 on two real devices with 120 Hz screens, on 24 December 2026, each after a new install. The browsers scrolled the
-same long page. Pictures per second, higher is better; 120 is the most the screens can show.
+Measured on two real devices with 120 Hz screens: the tablet with AnTux 2.1.2 on 26 and 27 December 2026, the phone with 2.1.1 on 24 December.
+2.1.2 leaves the drivers and settings for Snapdragon as they are. The browsers scrolled a long page. Pictures per second, higher is better;
+120 is the most the screens can show.
 
 | | Galaxy Tab S11 Ultra<br>Dimensity 9400+, Mali-G925 | Galaxy Z Fold 7, inner screen<br>Snapdragon 8 Elite, Adreno 830 |
 | --- | --- | --- |
-| **XFCE4:** Chromium / Firefox, scrolling | **116 / 119** | **117 / 119** |
-| **GNOME:** Chromium / Firefox, scrolling | **113** / 58 | **120 / 116** |
+| **XFCE4:** Chromium / Firefox, scrolling | **119 / 119** | **117 / 119** |
+| **GNOME:** Chromium / Firefox, scrolling | **119** / 65; Firefox 95 with `fast-cores on` | **120 / 116** |
 | **XFCE4:** 1080p60 video on the whole screen, 40 s | 0 pictures dropped | 0 pictures dropped |
-| **GNOME:** CPU use when idle (100% = one core) | 5% | 2% |
-| **Setup** (fast Wi-Fi; XFCE4 in an empty Termux, GNOME after removing XFCE4) | XFCE4 3.5 min, GNOME 6.5 min | XFCE4 3 min, GNOME 5 min |
+| **GNOME:** CPU use when idle (100% = one core) | 4% | 2% |
+| **Setup**, measured with 2.1.1 (fast Wi-Fi; XFCE4 in an empty Termux, GNOME after removing XFCE4) | XFCE4 3.5 min, GNOME 6.5 min | XFCE4 3 min, GNOME 5 min |
 
-What the GPU drivers change for apps installed in Ubuntu (glmark2 score):
+### New in 2.1.2: faster on MediaTek (Mali)
+
+The Galaxy Tab S11 Ultra with 2.1.1 and with 2.1.2, both with the normal setting (`fast-cores` off):
+
+| | XFCE4: 2.1.1 | XFCE4: 2.1.2 | GNOME: 2.1.1 | GNOME: 2.1.2 |
+| --- | --- | --- | --- | --- |
+| Firefox, WebGL Aquarium with 5,000 fish | 1.3 FPS | **31 FPS** | 1.4 FPS | **22 FPS** |
+| Firefox, scrolling a long page | 117 FPS | 119 FPS | 44 FPS | **65 FPS** |
+| Firefox, 300 boxes that change size | 38 FPS | **49 FPS** | 30 FPS | **48 FPS** |
+| Blender 5, rendered view | 10.5 FPS | **13.0 FPS** | 15.4 FPS | 16.7 FPS |
+| Blender 5, one 1280x720 picture (EEVEE) | 3.9 s | **3.0 s** | 4.0 s | **3.4 s** |
+| OpenGL in Ubuntu (glmark2, 6 scenes) | 247 | **345** | 340 (without a window) | 345 (without a window) |
+| OpenGL in Termux (glmark2, 6 scenes) | 355 | **484** | | |
+| Installing 6 packages in Ubuntu | 37 s | **25 s** | 33 s | **26 s** |
+
+Chromium and the processor itself are about as fast as before. All values, also with `fast-cores on`: [XFCE4](docs/xfce4.md#settings-that-matter-on-a-mali-gpu) ·
+[GNOME](docs/gnome.md#results).
+
+### GPU or CPU
+
+What the GPU drivers change for apps installed in Ubuntu (glmark2 score, measured with 2.1.1):
 
 | | Drawn by the CPU | With AnTux's driver | |
 | --- | --- | --- | --- |
@@ -46,7 +67,7 @@ What the GPU drivers change for apps installed in Ubuntu (glmark2 score):
 | Adreno 830 (XFCE4) | 82 | **573** | 7 times faster |
 
 The two rows were measured with different settings, so compare only within a row. Blender 5 on the Mali tablet turns a rendered view at
-23 instead of 1.4 pictures per second. Older and more detailed measurements: [GNOME](docs/gnome.md#results) ·
+23 instead of 1.4 pictures per second (an earlier test with another scene). Older and more detailed measurements: [GNOME](docs/gnome.md#results) ·
 [XFCE4](docs/xfce4.md) · [Mali driver for Ubuntu apps](docs/mali-panvk.md) · [Mali driver for Termux](docs/termux-panvk.md).
 
 ## Which desktop?
@@ -211,9 +232,10 @@ flowchart TB
 
 Android has no `/dev/dri`, no systemd and its own graphics buffers, so a normal Linux desktop doesn't run well there. AnTux adds:
 
-- **A patched Mali driver** ([patches](patches/mali-panvk)): no black or frozen pictures, correct shadows in Blender, and full-screen video
-  without CPU copies on XFCE4.
+- **A patched Mali driver** ([patches](patches/mali-panvk)): no black or frozen pictures, correct shadows in Blender, Mesa's newer shader
+  compiler, and window pictures that Termux:X11 can copy several times as fast.
 - **A window manager that rests:** GNOME's Mutter, changed to draw only when something moves. It took idle CPU use from 74% to 7% of a core.
+  On Mali it also keeps the windows of fast OpenGL programs from flickering.
 - **Five small helpers** ([sources](docs/gnome.md#how-it-works)): they stand in for the graphics device that Chromium expects, keep the sound
   server from freezing, and let GNOME rest on phones whose screen changes its refresh rate.
 - **Safety checks:** every download is compared with a fixed SHA-256 sum, a GPU driver is used only after it has answered on your device, and
@@ -251,6 +273,7 @@ bash tests/sandbox-tests.sh     # the generated scripts in throwaway folders, wi
 | Script | Builds | Where |
 | --- | --- | --- |
 | [`build-mali-panvk.sh`](scripts/build-mali-panvk.sh) | Mali driver for Ubuntu | Ubuntu 26.04 on ARM, or the [workflow](.github/workflows/build-mali-panvk.yml) |
+| [`build-mali-zink.sh`](scripts/build-mali-zink.sh) | The newer Zink for Ubuntu's OpenGL programs on XFCE4 | Ubuntu 26.04 on ARM |
 | [`build-mali-panvk-termux.sh`](scripts/build-mali-panvk-termux.sh) | Mali driver for Termux | Termux |
 | [`build-gnome-mutter.sh`](scripts/build-gnome-mutter.sh) | GNOME's window manager | Ubuntu 26.04 on ARM |
 | [`build-gnome-helpers.sh`](scripts/build-gnome-helpers.sh) | The five helpers, and compares them with the setup's | Ubuntu 26.04 on ARM, Termux |

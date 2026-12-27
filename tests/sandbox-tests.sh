@@ -223,7 +223,7 @@ test_gnome() {
     ff() { env -u ZINK_DEBUG "$@" ANTUX_PANVK_DIR="$d/ffdrv" sh "$d/ffbin/start" "a b"; }; mkdir -p "$d/ffdrv"; echo old > "$d/ffdrv/libvulkan_panfrost.so"
     same "GNOME: Firefox draws without flicker, in GNOME only" "norp,sync a b|none a b|mine a b" "$(ff ANTUX_GNOME=1)|$(ff -u ANTUX_GNOME)|$(ff ANTUX_GNOME=1 ZINK_DEBUG=mine)"
     echo "x ANTUX_RP_BARRIER x" > "$d/ffdrv/libvulkan_panfrost.so"; same "GNOME: faster WebGL in Firefox with the newer driver" "norp a b" "$(ff ANTUX_GNOME=1)"
-    dr() { ( unset ANTUX_DELAY_RELEASE; ANTUX_GPU_ACTIVE=$1; eval "$(grep '^\[ .*ANTUX_DELAY_RELEASE=0$' "$g/bin/antux-gnome-session")"; echo "${ANTUX_DELAY_RELEASE:-on}" ); }
+    dr() { ( unset ANTUX_DELAY_RELEASE; export ANTUX_GPU_ACTIVE=$1; eval "$(grep '^\[ .*ANTUX_DELAY_RELEASE=0$' "$g/bin/antux-gnome-session")"; echo "${ANTUX_DELAY_RELEASE:-on}" ); }
     same "GNOME: the window manager holds pictures back on Mali only" "on 0" "$(dr panvk) $(dr adreno)"
     same "GNOME: the driver's extra wait is for Firefox only" "0 1" "$(sed -n 's/^export ANTUX_RP_BARRIER="${ANTUX_RP_BARRIER:-\(.\)}"$/\1/p' "$g/bin/antux-gnome-session") $(sed -n 's/.*ANTUX_RP_BARRIER=\(.\)$/\1/p' "$g/bin/firefox")"
     same "GNOME: the small window is off" "no" "$([ -e "$g/share/antux/fast-cores-on" ] && echo yes || echo no)"
@@ -414,7 +414,7 @@ test_mali_panvk() {
         env -u GLIBC_TUNABLES -u LD_LIBRARY_PATH ANTUX_KGSL="$d/kgsl0" ANTUX_TURNIP="$d/turnip0" ANTUX_XFCE4_MARK="$d/xfce4" ANTUX_PANVK_DIR="$d/drv" \
         bash -c '. "$1"; echo "$ANTUX_GPU_ACTIVE ${LD_LIBRARY_PATH:-none} ${GLIBC_TUNABLES:-none} ${ANTUX_WSI_CACHED:-none}"' _ "$d/envs.sh")"
     # What the installer writes into Ubuntu for apt and the driver tools
-    boot() { rm -rf "$d/root"; mkdir -p "$d/root/etc/apt/apt.conf.d" "$d/root/usr/local/lib"
+    boot() { rm -rf "${d:?}/root"; mkdir -p "$d/root/etc/apt/apt.conf.d" "$d/root/usr/local/lib"
         { echo "MALI=$1 GNOME=${2:-false}"; sed -n '/^if \[ "\$MALI" = true \]; then$/,/^APT_OPTS=/p' "$SETUP" | sed '$d' | sed "s#/usr/local/lib/antux/#$d/root&#g;s#mkdir -p /usr#mkdir -p $d/root/usr#;s#/etc/apt/apt.conf.d/98#$d/root&#g"; } > "$d/boot.sh"
         bash "$d/boot.sh"; (cd "$d/root" && find . -type f | sort | tr '\n' ' '); }
     same "Ubuntu of XFCE4 on Mali: one core for apt" "./etc/apt/apt.conf.d/98-antux-one-core ./usr/local/lib/antux/one-core ./usr/local/lib/antux/xfce4 " "$(boot true)"

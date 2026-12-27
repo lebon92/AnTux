@@ -5,29 +5,29 @@ DroidDesk: [docs/changelog-before-antux.md](docs/changelog-before-antux.md).
 
 ---
 
-## [Unreleased: v2.1.2]
+## [v2.1.2] - 2026-12-27
 
 XFCE4 and GNOME on Mali GPUs. Qualcomm Adreno keeps its drivers and settings; Chromium is new in every XFCE4 install.
 
 ### Changed
-- Ubuntu's and Termux's apps show their pictures faster: they are in cached memory now. On a Galaxy Tab S11 Ultra, glmark2 went from 247 to 345
+- XFCE4: Ubuntu's and Termux's apps show their pictures faster: they are in cached memory now. On a Galaxy Tab S11 Ultra, glmark2 went from 247 to 345
   in Ubuntu (with the newer Zink below) and from 355 to 484 in Termux.
-- The Mali drivers use Mesa's newer shader compiler (Kraid). Blender's rendered view is about 24% faster and renders take about 23% less time.
-- Ubuntu's OpenGL programs use a newer Zink (Mesa's development version of 2026-12-26) than Ubuntu's own. `ANTUX_ZINK=0` goes back to Ubuntu's.
+- The Mali drivers use Mesa's newer shader compiler (Kraid). On XFCE4, Blender's rendered view is about 24% faster and renders take about 23% less time.
+- XFCE4: Ubuntu's OpenGL programs use a newer Zink (Mesa's development version of 2026-12-26) than Ubuntu's own. `ANTUX_ZINK=0` goes back to Ubuntu's.
 - Installing packages in Ubuntu takes about a quarter to a third less time, and half with `fast-cores on`: apt, dpkg and PRoot share one CPU core
   while they work. On XFCE4 and GNOME; GNOME's own PRoot is left alone.
-- Ubuntu's programs keep freed memory for the next request (`GLIBC_TUNABLES`), which is about 10% faster in a program that uses a lot of memory, and takes up to about 100 MB more there.
-- `fast-cores on` keeps the display server on the slow cores, which costs less graphics speed than before. It stays off by default.
-- Chromium is installed next to Firefox, also on Qualcomm Adreno.
-- The Mali drivers for XFCE4 contain six fixes from Mesa 26.3.0 to 26.3.3. Both desktops use the same file for Ubuntu.
+- XFCE4: Ubuntu's programs keep freed memory for the next request (`GLIBC_TUNABLES`), which is about 10% faster in a program that uses a lot of memory, and takes up to about 100 MB more there.
+- XFCE4: `fast-cores on` keeps the display server on the slow cores, which costs less graphics speed than before. It stays off by default.
+- XFCE4: Chromium is installed next to Firefox, also on Qualcomm Adreno.
+- The Mali drivers contain six fixes from Mesa 26.3.0 to 26.3.3. Both desktops use the same file for Ubuntu.
 - GNOME: the newer Mali driver too. Firefox scrolls about 1.5 times as fast (65 instead of 44 FPS), and Blender's pictures take about 15 to 20% less time.
 
 ### Fixed
-- GNOME: windows of OpenGL programs that draw faster than the screen had black parts for a moment, for example glmark2's `terrain`: 2 to 50 pictures
-  in 3 seconds, now none in 18 recordings. It needs a new build of the window manager in the release.
-- GNOME: WebGL in Firefox was about 15 times slower than it has to be: 1.4 instead of 22 pictures per second in the WebGL Aquarium.
-- WebGL in Firefox was about 20 times slower than it has to be: 1.4 instead of 31 pictures per second in the WebGL Aquarium with 5,000 fish.
-- mpv flickered black on the whole screen with `--video-sync=display-resample`. Termux's mpv skips some pictures in that mode instead.
+- GNOME on Mali: windows of OpenGL programs that draw faster than the screen had black parts for a moment, for example glmark2's `terrain`: 2 to 50 pictures
+  in 3 seconds, now none in 18 recordings.
+- GNOME on Mali: WebGL in Firefox was about 15 times slower than it has to be: 1.4 instead of 22 pictures per second in the WebGL Aquarium.
+- XFCE4 on Mali: WebGL in Firefox was about 20 times slower than it has to be: 1.4 instead of 31 pictures per second in the WebGL Aquarium with 5,000 fish.
+- XFCE4 on Mali: mpv flickered black on the whole screen with `--video-sync=display-resample`. Termux's mpv skips some pictures in that mode instead.
 
 ---
 

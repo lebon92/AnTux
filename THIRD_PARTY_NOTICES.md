@@ -31,15 +31,15 @@ Relevant upstream projects include:
 ### mali-panvk (ARM Mali GPU driver)
 
 AnTux's releases redistribute a prebuilt Vulkan driver, for Ubuntu
-(`mali-panvk-glibc-*-antux.zip`) and for Termux (`mali-panvk-termux-*-antux-r4.zip`).
+(`mali-panvk-glibc-*-antux-xfce4.zip`) and for Termux (`mali-panvk-termux-*-antux-r4.zip`).
 Both are built from
 <https://github.com/JimVulkan/mali-panvk> `v1.7.0` (`f434375`), a subset of Mesa
 with changes by JimVulkan (MIT license; other components are listed in its
-notices), plus AnTux's source patch in
+notices), plus AnTux's source patches in
 [`patches/mali-panvk/`](patches/mali-panvk/).
 [`scripts/build-mali-panvk.sh`](scripts/build-mali-panvk.sh) and
 [`scripts/build-mali-panvk-termux.sh`](scripts/build-mali-panvk-termux.sh) rebuild them.
-XFCE4's file for Ubuntu (`-antux-xfce4.zip`) also contains Mesa's Zink, EGL and GLX libraries (MIT), unchanged, from
+The file for Ubuntu also contains Mesa's Zink, EGL and GLX libraries (MIT), unchanged, from
 <https://gitlab.freedesktop.org/mesa/mesa> commit `83f308a5`; [`scripts/build-mali-zink.sh`](scripts/build-mali-zink.sh) rebuilds them.
 
 The setup downloads the driver and turns it on automatically on MediaTek devices
@@ -59,7 +59,8 @@ TUR and downloads a build of Mutter and Xwayland from the releases of
 Xwayland is MIT), checked against fixed SHA-256 sums. AnTux does not
 redistribute these. Its releases carry a build of its own of the same Mutter
 (`mutter-quiet-*.tar.gz`, GPL-2.0-or-later), made from <https://github.com/lfdevs/mutter>
-with [`docs/gnome-mutter-idle.patch`](docs/gnome-mutter-idle.patch) by
+with [`docs/gnome-mutter-idle.patch`](docs/gnome-mutter-idle.patch) and
+[`docs/gnome-mutter-delay-release.patch`](docs/gnome-mutter-delay-release.patch) by
 [`scripts/build-gnome-mutter.sh`](scripts/build-gnome-mutter.sh).
 On Qualcomm Adreno, the setup downloads Mesa (MIT) from the releases of
 <https://github.com/lfdevs/mesa-for-android-container>. The device owner installs the Anland Termux app from that

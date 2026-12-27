@@ -121,5 +121,5 @@ Measured on a Galaxy Z Fold 7 (Snapdragon 8 Elite, Adreno 830), inner screen. Al
   `fast-cores`; on the cover screen it reached all 120. The driver that avoids these copies exists only for Mali so far.
 - Termux has two builds of mpv: `pkg install mpv-x` is the one for X11. The plain `mpv` has no Vulkan.
 - mpv's own counters can be wrong here: with `vulkan-swap-mode=mailbox` it reports no dropped pictures, but fewer reach the screen (25).
-- While another app is in front, Android gives XFCE4 only the slow CPU cores, except on tablets with a Mali GPU (see above). Scrolling and video don't suffer; opening
+- While another app is in front, Android gives XFCE4 only the slow CPU cores. Scrolling and video don't suffer; opening
   programs takes about twice as long. See `fast-cores`.
