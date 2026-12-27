@@ -415,9 +415,11 @@ test_mali_panvk() {
         bash -c '. "$1"; echo "$ANTUX_GPU_ACTIVE ${LD_LIBRARY_PATH:-none} ${GLIBC_TUNABLES:-none} ${ANTUX_WSI_CACHED:-none}"' _ "$d/envs.sh")"
     # What the installer writes into Ubuntu for apt and the driver tools
     boot() { rm -rf "$d/root"; mkdir -p "$d/root/etc/apt/apt.conf.d" "$d/root/usr/local/lib"
-        { echo "XFCE4_MALI=$1"; sed -n '/^if \[ "\$XFCE4_MALI" = true \]; then$/,/^APT_OPTS=/p' "$SETUP" | sed '$d' | sed "s#/usr/local/lib/antux/#$d/root&#g;s#mkdir -p /usr#mkdir -p $d/root/usr#;s#/etc/apt/apt.conf.d/98#$d/root&#g"; } > "$d/boot.sh"
+        { echo "MALI=$1 GNOME=${2:-false}"; sed -n '/^if \[ "\$MALI" = true \]; then$/,/^APT_OPTS=/p' "$SETUP" | sed '$d' | sed "s#/usr/local/lib/antux/#$d/root&#g;s#mkdir -p /usr#mkdir -p $d/root/usr#;s#/etc/apt/apt.conf.d/98#$d/root&#g"; } > "$d/boot.sh"
         bash "$d/boot.sh"; (cd "$d/root" && find . -type f | sort | tr '\n' ' '); }
     same "Ubuntu of XFCE4 on Mali: one core for apt" "./etc/apt/apt.conf.d/98-antux-one-core ./usr/local/lib/antux/one-core ./usr/local/lib/antux/xfce4 " "$(boot true)"
+    same "Ubuntu of GNOME on Mali: one core for apt, without XFCE4's settings" "./etc/apt/apt.conf.d/98-antux-one-core ./usr/local/lib/antux/one-core " "$(boot true true)"
+    has "GNOME's own PRoot is never limited to one core" "pgrep -x gnome-shell" "$(cat "$d/root/usr/local/lib/antux/one-core")"
     same "Ubuntu elsewhere: no such files" "" "$(boot false)"
     zip_for() { ANTUX_XFCE4_MARK="$d/$1" bash -c '. <(sed -n "/^DRIVER_REV=/,/^DRIVER_SHA256=/p" "$1"); echo "$DRIVER_REV $RELEASE $ZIP_NAME"' _ "$d/tool.sh"; }
     same "XFCE4 and GNOME use the same driver file" "7 v2.1.2 mali-panvk-glibc-27.0.0-devel-f434375-antux-xfce4.zip|same" "$(zip_for xfce4)|$([ "$(zip_for xfce4)" = "$(zip_for gnome)" ] && echo same)"

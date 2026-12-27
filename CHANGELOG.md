@@ -14,7 +14,8 @@ XFCE4 and GNOME on Mali GPUs. Qualcomm Adreno keeps its drivers and settings; Ch
   in Ubuntu (with the newer Zink below) and from 355 to 484 in Termux.
 - The Mali drivers use Mesa's newer shader compiler (Kraid). Blender's rendered view is about 24% faster and renders take about 23% less time.
 - Ubuntu's OpenGL programs use a newer Zink (Mesa's development version of 2026-12-26) than Ubuntu's own. `ANTUX_ZINK=0` goes back to Ubuntu's.
-- Installing packages in Ubuntu takes about a third less time: apt, dpkg and PRoot share one CPU core while they work.
+- Installing packages in Ubuntu takes about a quarter to a third less time, and half with `fast-cores on`: apt, dpkg and PRoot share one CPU core
+  while they work. On XFCE4 and GNOME; GNOME's own PRoot is left alone.
 - Ubuntu's programs keep freed memory for the next request (`GLIBC_TUNABLES`), which is about 10% faster in a program that uses a lot of memory, and takes up to about 100 MB more there.
 - `fast-cores on` keeps the display server on the slow cores, which costs less graphics speed than before. It stays off by default.
 - Chromium is installed next to Firefox, also on Qualcomm Adreno.

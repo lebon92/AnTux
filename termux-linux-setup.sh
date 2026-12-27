@@ -1221,17 +1221,17 @@ step_proot() {
     cat > "$bootstrap_host" << 'BOOTEOF'
 #!/bin/bash
 set -e
-SKIP_PROOT_UPGRADE="${1:-0}" GNOME="${2:-false}" ASIAN_FONT="${3:-}" XFCE4_MALI="${4:-false}"
+SKIP_PROOT_UPGRADE="${1:-0}" GNOME="${2:-false}" ASIAN_FONT="${3:-}" MALI="${4:-false}"
 export DEBIAN_FRONTEND=noninteractive
 mkdir -p /etc/apt/apt.conf.d /etc/apt/preferences.d /etc/apt/keyrings
 # Snap packages can't run in PRoot, and a half-installed snapd blocks apt (the same file as in GNOME's part)
 printf 'Package: snapd\nPin: release *\nPin-Priority: -1\n' > /etc/apt/preferences.d/no-snapd
 echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-disable-sandbox
 echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99-force-ipv4
-# XFCE4 on a Mali GPU only. The file xfce4 tells the driver tools and gpu-env.sh that this Ubuntu gets XFCE4's driver and settings.
-if [ "$XFCE4_MALI" = true ]; then
+# On a Mali GPU only. The file xfce4 tells the driver tools and gpu-env.sh that this Ubuntu gets XFCE4's settings; GNOME has no such file.
+if [ "$MALI" = true ]; then
     mkdir -p /usr/local/lib/antux
-    : > /usr/local/lib/antux/xfce4
+    if [ "$GNOME" = true ]; then rm -f /usr/local/lib/antux/xfce4; else : > /usr/local/lib/antux/xfce4; fi
     cat > /usr/local/lib/antux/one-core << 'ONECORE'
 #!/bin/sh
 # AnTux: while apt installs packages, apt, dpkg and PRoot share one CPU core. PRoot handles every file access of dpkg, and most of
@@ -1241,6 +1241,8 @@ command -v taskset >/dev/null 2>&1 || exit 0
 status() { sed -n "s/^$2:[[:space:]]*//p" "/proc/$1/status" 2>/dev/null; }
 tracer=$(status self TracerPid) apt=$(status "${2:-0}" PPid)
 [ "${tracer:-0}" -gt 0 ] && [ "${apt:-0}" -gt 1 ] || exit 0
+# The whole GNOME desktop runs in one PRoot. If apt was started in that one, it stays free
+for p in $(pgrep -x gnome-shell 2>/dev/null); do [ "$(status "$p" TracerPid)" != "$tracer" ] || exit 0; done
 pin() { for p in "$tracer" "$apt"; do taskset -a -cp "$1" "$p" >/dev/null 2>&1; done; }
 all=0-$(($(ls -d /sys/devices/system/cpu/cpu[0-9]* | wc -l) - 1))
 [ "${1:-}" = on ] || { pin "$all"; exit 0; }
@@ -1298,7 +1300,7 @@ BOOTEOF
     chmod +x "$bootstrap_host"
     run_logged "Updating, upgrading & bootstrapping ${PROOT_LABEL} packages..." \
         proot-distro login "$PROOT_DISTRO" --shared-tmp -- bash "$bootstrap_guest" "${ANTUX_SKIP_PROOT_UPGRADE:-0}" "$WANT_GNOME" "$ASIAN_FONT" \
-        "$([ "$WANT_GNOME" = false ] && [ "$GPU_DRIVER" = mali_virgl ] && echo true || echo false)" || \
+        "$([ "$GPU_DRIVER" = mali_virgl ] && echo true || echo false)" || \
         note_failed "${PROOT_LABEL}'s basic packages"
     rm -f "$bootstrap_host"
 

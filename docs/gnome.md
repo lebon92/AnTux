@@ -43,6 +43,8 @@ antux-gnome software on              # show Software again
 
 Install and remove apps with `sudo apt install <package>` in **Ubuntu Terminal**, or in **Software** once it is on; they
 appear in GNOME's app list. Update everything with `sudo apt update && sudo apt upgrade`: Software can't do that in PRoot.
+On Mali, apt and dpkg of a terminal share one CPU core with their PRoot while they install, which is faster ([why](xfce4.md#settings-that-matter-on-a-mali-gpu)). Firefox scrolls less smoothly meanwhile,
+as during any installation. Delete `/etc/apt/apt.conf.d/98-antux-one-core` to turn this off.
 Snap packages don't work without systemd, so Firefox comes from Mozilla's repository and Chromium from
 [xtradeb](https://launchpad.net/~xtradeb/+archive/ubuntu/apps), an unofficial one that may only supply Chromium here. To do without: `sudo apt remove chromium`.
 
@@ -101,7 +103,7 @@ Galaxy Tab S11 Ultra (MediaTek MT6991, Mali-G925), Android 17, 2960x1848 at 120 
 | glmark2, 6 scenes, 1280x720, off-screen | 340 | 315 | 345 | 318 |
 | JavaScript test, Firefox / Chromium | 932 / 989 | 2024 / 1798 | 922 / 1000 | 2112 / 1800 |
 | Python loop, one process / eight processes | 3.1 s / 4.4 s | 1.9 s / 2.2 s | 3.2 s / 4.4 s | 1.9 s / 2.2 s |
-| apt installs 6 packages from files | 33 s | 21 s | 34 s | 24 s |
+| apt installs 6 packages from files | 33 s | 21 s | 26 s | 10 s |
 | mpv, `display-resample`, whole screen: skipped in 9 s | 3-5 | 2-4 | 4 | 2-4 |
 | CPU use of GNOME Shell when idle, 100% = one core | 1.3% | 5% | 1.3% | 4% |
 
